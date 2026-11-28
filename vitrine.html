@@ -532,6 +532,16 @@ Content-Type: application/json
     <label class="foto-ou">Pedido por alguns sistemas da Receita/contador quando a empresa emite nota fiscal de verdade. Não preenche sozinho — se você não sabe, deixa em branco e pergunta pro seu contador quando for emitir nota.</label>
   </div>
   <div class="field">
+    <label for="p-cfop">CFOP (opcional)</label>
+    <input id="p-cfop" inputmode="numeric" maxlength="4" placeholder="Ex: 5102 — deixe vazio se não souber">
+    <label class="foto-ou">Usado na nota fiscal. Vazio = 5102 (venda comum no varejo). Na dúvida, pergunte pro seu contador.</label>
+  </div>
+  <div class="field">
+    <label for="p-csosn-cst">CSOSN / CST do ICMS (opcional)</label>
+    <input id="p-csosn-cst" inputmode="numeric" maxlength="3" placeholder="Ex: 102 — deixe vazio se não souber">
+    <label class="foto-ou">Usado na nota fiscal. Vazio = o padrão do seu regime (Simples Nacional ou normal). Na dúvida, pergunte pro seu contador.</label>
+  </div>
+  <div class="field">
     <label for="p-marca">Marca (opcional)</label>
     <input id="p-marca" placeholder="Ex: Nestlé, marca própria...">
   </div>
