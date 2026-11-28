@@ -1157,10 +1157,49 @@ async function gerarFotoProdutoComIA(){
   }
 }
 
+// O formulário usa "novalidate": a validação do próprio navegador mostrava
+// o aviso lá no topo do formulário (fora da tela no celular) e o botão
+// "Salvar produto" parecia não fazer nada. Agora o aviso aparece do lado
+// do botão e a tela rola até o campo com problema.
+function avisarCampoProduto(campoId, texto){
+  const msg = document.getElementById('p-msg');
+  msg.textContent = texto;
+  msg.style.color = '#a4402f';
+  const campo = document.getElementById(campoId);
+  if(campo){
+    campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => { try{ campo.focus(); } catch(e){} }, 400);
+  }
+  return false;
+}
+
 async function salvarProduto(e){
   e.preventDefault();
   const msg = document.getElementById('p-msg');
+  msg.style.color = '';
+  try{
+    return await salvarProdutoNucleo();
+  } catch(err){
+    // Antes, qualquer erro aqui dentro morria em silêncio e o botão
+    // parecia travado — agora aparece a mensagem.
+    console.error('erro ao salvar produto:', err);
+    msg.style.color = '#a4402f';
+    msg.textContent = 'Erro ao salvar: ' + (err && err.message ? err.message : 'tente de novo');
+    return false;
+  }
+}
+
+async function salvarProdutoNucleo(){
+  const msg = document.getElementById('p-msg');
   const id = document.getElementById('p-id').value;
+
+  if(!document.getElementById('p-profissional').value) return avisarCampoProduto('p-profissional', 'Escolha a empresa do produto (lá no topo do formulário).');
+  if(!document.getElementById('p-nome').value.trim()) return avisarCampoProduto('p-nome', 'Preencha o nome do produto (lá no topo do formulário).');
+  const qtdTexto = document.getElementById('p-quantidade').value.trim();
+  if(document.getElementById('p-quantidade').validity.badInput || (qtdTexto !== '' && !(parseFloat(qtdTexto) >= 0))) return avisarCampoProduto('p-quantidade', 'A quantidade precisa ser um número (ex: 1 ou 0.5).');
+  const estoqueCampo = document.getElementById('p-estoque');
+  const estoqueTexto = estoqueCampo.value.trim();
+  if(estoqueCampo.validity.badInput || (estoqueTexto !== '' && !/^\d+$/.test(estoqueTexto))) return avisarCampoProduto('p-estoque', 'O estoque precisa ser um número inteiro (ex: 20), sem vírgula — ou deixe vazio.');
 
   const payload = {
     profissional_id: document.getElementById('p-profissional').value,
