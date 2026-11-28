@@ -1806,7 +1806,11 @@ async function finalizarPedidoCarrinho(profissionalId){
         document.getElementById('overlay-calculando-frete').style.display = 'none';
 
         if(!dadosFrete.encontrado){
-          alert('⚠️ Não conseguimos calcular o frete pra esse endereço. O pedido vai ser feito como retirada — combine a entrega direto com o vendedor pelo Papo.');
+          // Mostra o motivo que a function devolveu (ex: "empresa sem
+          // localização cadastrada" ou "endereço não localizado") — antes
+          // aparecia sempre a mesma mensagem e não dava pra saber o porquê.
+          const motivoFrete = dadosFrete.motivo || dadosFrete.error || '';
+          alert('⚠️ Não conseguimos calcular o frete pra esse endereço' + (motivoFrete ? ' (' + motivoFrete + ')' : '') + '. O pedido vai ser feito como retirada — combine a entrega direto com o vendedor pelo Papo.');
         } else {
           taxaEntrega = dadosFrete.valorFrete;
           enderecoEntrega = endereco;
