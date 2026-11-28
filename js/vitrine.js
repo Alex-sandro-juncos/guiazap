@@ -1239,7 +1239,12 @@ async function salvarProdutoNucleo(){
   } else {
     ({ error } = await supabaseClientV.from('produtos').insert(payload));
   }
-  if(error){ console.error(error); msg.textContent = 'erro ao salvar produto'; return false; }
+  if(error){
+    console.error(error);
+    msg.style.color = '#a4402f';
+    msg.textContent = 'Erro ao salvar produto: ' + (error.message || error.details || error.code || 'tente de novo');
+    return false;
+  }
 
   // Contribui com o catálogo colaborativo de código de barras, pra ajudar outras empresas depois
   if(payload.codigo_barras){
