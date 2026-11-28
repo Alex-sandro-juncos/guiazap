@@ -97,16 +97,32 @@ async function initMeusPedidos(){
   await carregarMeusPedidos();
 }
 
+// O código de confirmação não vem mais junto com o pedido (o entregador
+// também consegue ler a tabela de pedidos) — vem por uma função do banco
+// que só devolve o código pra quem é o cliente do pedido ou o dono da loja.
+async function preencherCodigosMeusPedidos(lista){
+  const ids = (lista || []).map(p => p.id);
+  if(!ids.length) return;
+  try{
+    const { data, error } = await supabaseClientMeusPedidos.rpc('codigos_confirmacao_pedidos', { p_ids: ids });
+    if(error){ console.error('erro ao buscar códigos', error); return; }
+    const porId = {};
+    (data || []).forEach(c => { porId[c.pedido_id] = c.codigo; });
+    lista.forEach(p => { if(porId[p.id]) p.codigo_confirmacao = porId[p.id]; });
+  } catch(e){ console.error(e); }
+}
+
 async function carregarMeusPedidos(){
   const { data, error } = await supabaseClientMeusPedidos
     .from('pedidos')
-    .select('*, profissionais(id, name)')
+    .select('id, conversa_id, profissional_id, cliente_user_id, itens, subtotal, taxa_entrega, total, status, created_at, updated_at, forma_pagamento, mp_preference_id, pago_em, mp_payment_id, endereco_entrega, motoboy_user_id, latitude_entrega, longitude_entrega, motoboy_escolhido_id, profissionais(id, name)')
     .eq('cliente_user_id', currentUserMeusPedidos.id)
     .order('created_at', { ascending: false });
 
   if(error){ console.error(error); document.getElementById('lista-meus-pedidos').innerHTML = '<div class="vazio-pedidos">Erro ao carregar pedidos.</div>'; return; }
 
   todosMeusPedidos = data || [];
+  await preencherCodigosMeusPedidos(todosMeusPedidos);
   renderMeusPedidos();
   carregarProgressoFidelidade();
 }

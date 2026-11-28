@@ -48,7 +48,10 @@ async function init(){
     btn.disabled = true;
     btn.textContent = 'Confirmando...';
 
-    const { error } = await supabaseClientCancelar.from('conversas').update({ aceita_mensagens_massa: false }).eq('id', conversaId);
+    // Função própria no banco que só desliga os avisos dessa conversa (antes
+    // era um update direto na tabela, que exigia deixar a tabela aberta).
+    const { data: okCancelar, error: erroRpc } = await supabaseClientCancelar.rpc('cancelar_avisos_conversa', { p_conversa: conversaId });
+    const error = erroRpc || (okCancelar === false ? { message: 'conversa não encontrada' } : null);
 
     const msg = document.getElementById('msg-resultado');
     if(error){

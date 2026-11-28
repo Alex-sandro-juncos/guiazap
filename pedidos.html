@@ -175,17 +175,33 @@ async function initPedidos(){
     .subscribe();
 }
 
+// O código de confirmação não vem mais junto com o pedido (o entregador
+// também consegue ler a tabela de pedidos) — vem por uma função do banco
+// que só devolve o código pra quem é o dono da loja ou o cliente.
+async function preencherCodigosPedidos(lista){
+  const ids = (lista || []).map(p => p.id);
+  if(!ids.length) return;
+  try{
+    const { data, error } = await supabaseClientPedidos.rpc('codigos_confirmacao_pedidos', { p_ids: ids });
+    if(error){ console.error('erro ao buscar códigos', error); return; }
+    const porId = {};
+    (data || []).forEach(c => { porId[c.pedido_id] = c.codigo; });
+    lista.forEach(p => { if(porId[p.id]) p.codigo_confirmacao = porId[p.id]; });
+  } catch(e){ console.error(e); }
+}
+
 async function carregarPedidos(){
   const idsEmpresas = minhasEmpresasPedidos.map(e => e.id);
   const { data, error } = await supabaseClientPedidos
     .from('pedidos')
-    .select('*, profissionais(name, cidade)')
+    .select('id, conversa_id, profissional_id, cliente_user_id, itens, subtotal, taxa_entrega, total, status, created_at, updated_at, forma_pagamento, mp_preference_id, pago_em, mp_payment_id, endereco_entrega, motoboy_user_id, latitude_entrega, longitude_entrega, motoboy_escolhido_id, profissionais(name, cidade)')
     .in('profissional_id', idsEmpresas)
     .order('created_at', { ascending: false });
 
   if(error){ console.error(error); document.getElementById('lista-pedidos').innerHTML = '<div class="vazio-pedidos">Erro ao carregar pedidos.</div>'; return; }
 
   todosPedidos = data || [];
+  await preencherCodigosPedidos(todosPedidos);
   renderPedidos();
 }
 
@@ -398,11 +414,21 @@ async function recusarPedidoPorVoz(pedidoId){
   return resultado;
 }
 
-async function mudarStatusPedidoNucleo(pedidoId, novoStatus){
+async function mudarStatusPedidoNucleo(pedidoId, novoStatus, codigoDigitado){
   const pedido = todosPedidos.find(p => p.id === pedidoId);
 
-  const { error } = await supabaseClientPedidos.from('pedidos').update({ status: novoStatus, updated_at: new Date().toISOString() }).eq('id', pedidoId);
-  if(error){ console.error(error); return { ok: false, error: 'Erro ao atualizar pedido.' }; }
+  if(novoStatus === 'concluido' && pedido && pedido.codigo_confirmacao){
+    // Pedido com código: quem confere é o BANCO (confirmar_entrega_pedido),
+    // não o navegador — e o banco recusa concluir de outro jeito.
+    const { data: resultado, error: erroRpc } = await supabaseClientPedidos.rpc('confirmar_entrega_pedido', { p_pedido: pedidoId, p_codigo: (codigoDigitado || '').trim() });
+    if(erroRpc){ console.error(erroRpc); return { ok: false, error: 'Erro ao atualizar pedido.' }; }
+    if(!resultado || !resultado.ok){
+      return { ok: false, codigoIncorreto: !!(resultado && resultado.codigo_incorreto), error: '❌ ' + ((resultado && resultado.erro) || 'Não deu pra concluir.') };
+    }
+  } else {
+    const { error } = await supabaseClientPedidos.from('pedidos').update({ status: novoStatus, updated_at: new Date().toISOString() }).eq('id', pedidoId);
+    if(error){ console.error(error); return { ok: false, error: 'Erro ao atualizar pedido.' }; }
+  }
 
   // Avisa o cliente no Papo sobre a mudança de status
   if(pedido && pedido.conversa_id){
@@ -434,23 +460,21 @@ async function mudarStatusPedido(pedidoId, novoStatus){
 
   // Antes de marcar como concluído (entregue/retirado), confere o código
   // de confirmação — garante que é realmente a pessoa certa recebendo
+  let digitado = null;
   if(novoStatus === 'concluido' && pedido && pedido.codigo_confirmacao){
-    const digitado = prompt(`Peça pro cliente informar o código de confirmação dele, e digite aqui:`);
+    digitado = prompt(`Peça pro cliente informar o código de confirmação dele, e digite aqui:`);
     if(digitado === null) return; // cancelou
-    if(digitado.trim() !== pedido.codigo_confirmacao){
-      alert('❌ Código incorreto! Confira com o cliente antes de confirmar a entrega.');
-      return;
-    }
   }
 
-  const resultado = await mudarStatusPedidoNucleo(pedidoId, novoStatus);
+  // O código é conferido no banco (dentro do mudarStatusPedidoNucleo)
+  const resultado = await mudarStatusPedidoNucleo(pedidoId, novoStatus, digitado);
   if(!resultado.ok) alert(resultado.error);
 }
 
 // Versão pro modo voz — sem prompt(). O código já vem conferido de fora
 // (a pessoa falou o código, e o comparamos ANTES de chamar essa função).
-async function mudarStatusPedidoPorVoz(pedidoId, novoStatus){
-  return await mudarStatusPedidoNucleo(pedidoId, novoStatus);
+async function mudarStatusPedidoPorVoz(pedidoId, novoStatus, codigoFalado){
+  return await mudarStatusPedidoNucleo(pedidoId, novoStatus, codigoFalado);
 }
 
 async function notificarMotoboysDisponiveis(pedido, todasAsCidades){
@@ -845,7 +869,7 @@ async function executarAcaoVozPedidos(resultado){
 
       if(proximoStatus === 'concluido' && pedido.codigo_confirmacao){
         // Não conclui direto — pede o código de confirmação por voz primeiro
-        _aguardandoCodigoConfirmacaoVoz = { pedidoId: params.id, codigoEsperado: pedido.codigo_confirmacao };
+        _aguardandoCodigoConfirmacaoVoz = { pedidoId: params.id };
         falarVozPedidos('Pede pro cliente falar o código de confirmação dele, e repete os números pra mim.');
         return;
       }
@@ -867,23 +891,30 @@ async function processarCodigoConfirmacaoVoz(transcricao){
   const digitosFalados = extrairDigitosDaFalaPedidos(transcricao);
   const dados = _aguardandoCodigoConfirmacaoVoz;
 
+  if(normalizarTextoPedidos(transcricao).includes('cancelar')){
+    _aguardandoCodigoConfirmacaoVoz = null;
+    falarVozPedidos('Cancelado.');
+    return;
+  }
+
   if(!digitosFalados){
     falarVozPedidos('Não entendi os números. Fala de novo, um por um.');
     return;
   }
 
-  if(digitosFalados !== dados.codigoEsperado){
-    falarVozPedidos('Código incorreto. Confere com o cliente e fala de novo — ou fala "cancelar" pra desistir.');
-    if(normalizarTextoPedidos(transcricao).includes('cancelar')){
+  // Quem confere o código é o banco (confirmar_entrega_pedido)
+  const pedidoId = dados.pedidoId;
+  const resultado = await mudarStatusPedidoPorVoz(pedidoId, 'concluido', digitosFalados);
+  if(!resultado.ok){
+    if(resultado.codigoIncorreto){
+      falarVozPedidos('Código incorreto. Confere com o cliente e fala de novo — ou fala "cancelar" pra desistir.');
+    } else {
       _aguardandoCodigoConfirmacaoVoz = null;
-      falarVozPedidos('Cancelado.');
+      falarVozPedidos(String(resultado.error || 'Não deu pra concluir.').replace('❌ ', ''));
     }
     return;
   }
-
-  const pedidoId = dados.pedidoId;
   _aguardandoCodigoConfirmacaoVoz = null;
-  await mudarStatusPedidoPorVoz(pedidoId, 'concluido');
   falarVozPedidos('Código certo! Pedido concluído.');
 }
 

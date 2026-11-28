@@ -111,7 +111,7 @@ async function salvarChavePix(){
 async function carregarEntregas(){
   const { data: disponiveis } = await supabaseClientEntregas
     .from('pedidos')
-    .select('*, profissionais(name)')
+    .select('id, conversa_id, profissional_id, cliente_user_id, itens, subtotal, taxa_entrega, total, status, created_at, updated_at, forma_pagamento, mp_preference_id, pago_em, mp_payment_id, endereco_entrega, motoboy_user_id, latitude_entrega, longitude_entrega, motoboy_escolhido_id, profissionais(name)')
     .eq('status', 'pronto')
     .is('motoboy_user_id', null)
     .gt('taxa_entrega', 0)
@@ -120,7 +120,7 @@ async function carregarEntregas(){
 
   const { data: minhas } = await supabaseClientEntregas
     .from('pedidos')
-    .select('*, profissionais(name)')
+    .select('id, conversa_id, profissional_id, cliente_user_id, itens, subtotal, taxa_entrega, total, status, created_at, updated_at, forma_pagamento, mp_preference_id, pago_em, mp_payment_id, endereco_entrega, motoboy_user_id, latitude_entrega, longitude_entrega, motoboy_escolhido_id, profissionais(name)')
     .eq('motoboy_user_id', currentUserEntregas.id)
     .in('status', ['pronto', 'saiu_entrega'])
     .order('created_at', { ascending: true });
@@ -221,7 +221,7 @@ async function aceitarEntrega(pedidoId){
     .update({ motoboy_user_id: currentUserEntregas.id })
     .eq('id', pedidoId)
     .is('motoboy_user_id', null)
-    .select();
+    .select('id');
 
   if(error || !data || data.length === 0){
     alert('Ops! Essa entrega já foi aceita por outro motoboy.');
@@ -245,27 +245,20 @@ async function concluirEntrega(pedidoId){
 
   const digitado = prompt('Peça pro cliente informar o código de confirmação dele, e digite aqui:');
   if(digitado === null) return;
-  if(digitado.trim() !== pedido.codigo_confirmacao){
-    alert('❌ Código incorreto! Confira com o cliente antes de confirmar.');
+
+  // O código é conferido no BANCO (função confirmar_entrega_pedido) — o
+  // app do entregador nem recebe mais o código. Se estiver certo, o banco
+  // já conclui o pedido e cria o "valor a receber" de uma vez só.
+  const { data: resultado, error } = await supabaseClientEntregas.rpc('confirmar_entrega_pedido', { p_pedido: pedidoId, p_codigo: digitado.trim() });
+  if(error){ console.error(error); alert('Erro ao concluir. Tente de novo.'); return; }
+  if(!resultado || !resultado.ok){
+    alert('❌ ' + ((resultado && resultado.erro) || 'Não deu pra concluir.') + (resultado && resultado.codigo_incorreto ? ' Confira com o cliente antes de confirmar.' : ''));
     return;
   }
 
-  const { error } = await supabaseClientEntregas.from('pedidos').update({ status: 'concluido' }).eq('id', pedidoId).eq('motoboy_user_id', currentUserEntregas.id);
-  if(error){ alert('Erro ao concluir. Tente de novo.'); return; }
-
-  // Gera o registro de "valor a receber" — a política de segurança do banco
-  // só deixa isso acontecer se o pedido realmente foi concluído por você e
-  // o valor bate certinho com a taxa de entrega
-  const { error: erroRepasse } = await supabaseClientEntregas.from('repasses_motoboy').insert({
-    motoboy_user_id: currentUserEntregas.id,
-    pedido_id: pedidoId,
-    profissional_id: pedido.profissional_id,
-    valor: pedido.taxa_entrega,
-    status: 'pendente'
-  });
-  if(erroRepasse) console.error('erro ao gerar repasse', erroRepasse);
-
-  alert('🎉 Entrega concluída! O valor de R$ ' + Number(pedido.taxa_entrega).toFixed(2).replace('.', ',') + ' foi registrado como "a receber".');
+  alert(resultado.repasse
+    ? '🎉 Entrega concluída! O valor de R$ ' + Number(resultado.valor || pedido.taxa_entrega).toFixed(2).replace('.', ',') + ' foi registrado como "a receber".'
+    : '🎉 Entrega concluída!');
   await carregarEntregas();
 }
 
