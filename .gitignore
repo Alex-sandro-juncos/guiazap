@@ -4,3 +4,5 @@
 # Dependências (a Netlify instala sozinha no build, não precisa
 # comitar — e o ffmpeg-static sozinho tem quase 80MB de binário)
 node_modules
+# Backup local do histórico do Git — nunca subir pro repositório
+.git.zip

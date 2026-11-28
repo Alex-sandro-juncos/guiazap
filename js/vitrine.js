@@ -593,7 +593,10 @@ async function buscarInfoLinkExterno(){
   msg.textContent = 'Tentando preencher automaticamente...';
 
   try{
-    const resp = await fetch(`/.netlify/functions/buscar-info-link-externo?url=${encodeURIComponent(url)}`);
+    const { data: { session: sessaoLinkExterno } } = await supabaseClientV.auth.getSession();
+    const resp = await fetch(`/.netlify/functions/buscar-info-link-externo?url=${encodeURIComponent(url)}`, {
+      headers: { Authorization: `Bearer ${sessaoLinkExterno ? sessaoLinkExterno.access_token : ''}` }
+    });
     const data = await resp.json();
 
     if(!data.encontrado){
@@ -669,7 +672,10 @@ async function buscarProdutoPorCodigoBarras(codigo){
   // 2. Se não achou no nosso catálogo, chama nossa função no servidor
   // (que tenta o Bluesoft Cosmos primeiro, e cai pro Open Food Facts se não achar)
   try{
-    const resp = await fetch(`/.netlify/functions/buscar-codigo-barras?codigo=${codigo}`);
+    const { data: { session: sessaoCodigoBarras } } = await supabaseClientV.auth.getSession();
+    const resp = await fetch(`/.netlify/functions/buscar-codigo-barras?codigo=${encodeURIComponent(codigo)}`, {
+      headers: { Authorization: `Bearer ${sessaoCodigoBarras ? sessaoCodigoBarras.access_token : ''}` }
+    });
     const data = await resp.json();
 
     if(data.encontrado){

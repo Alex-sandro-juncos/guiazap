@@ -698,7 +698,7 @@ function toggleVerAvaliacoes(profissionalId){
     fetch('/.netlify/functions/resumir-avaliacoes-ia', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comentarios: comComentario.map(a => ({ nota: a.nota, comentario: a.comentario })) })
+      body: JSON.stringify({ profissionalId })
     })
       .then(r => r.json())
       .then(resultado => {

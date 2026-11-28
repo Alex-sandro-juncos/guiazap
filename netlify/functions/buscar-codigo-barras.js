@@ -2,14 +2,31 @@
 // 1. Tenta primeiro o Bluesoft Cosmos (base brasileira, mais completa pra produtos daqui).
 // 2. Se não achar, cai pro Open Food Facts (base internacional, gratuita, sem precisar de chave).
 
+//
+// ⚠️ SEGURANÇA: exige login (o token do Cosmos tem cota limitada — sem isso
+// qualquer um na internet gastava a cota do GuiaZap) e só aceita código
+// com 8 a 14 dígitos (o código entra no endereço da API do Cosmos, então
+// não pode aceitar barra, ponto ou outro caractere).
+
+const { exigirLogin } = require('./exigir-login-helper');
+
 const COSMOS_TOKEN = process.env.COSMOS_TOKEN;
 const COSMOS_USER_AGENT = process.env.COSMOS_USER_AGENT;
 
 exports.handler = async function (event) {
   try {
-    const codigo = event.queryStringParameters && event.queryStringParameters.codigo;
+    const login = await exigirLogin(event);
+    if (!login.ok) {
+      return { statusCode: login.statusCode, body: JSON.stringify({ error: login.error }) };
+    }
+
+    const codigoBruto = event.queryStringParameters && event.queryStringParameters.codigo;
+    const codigo = String(codigoBruto || '').trim();
     if (!codigo) {
       return { statusCode: 400, body: JSON.stringify({ error: 'código não informado' }) };
+    }
+    if (!/^\d{8,14}$/.test(codigo)) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'código de barras inválido' }) };
     }
 
     // 1. Tenta o Bluesoft Cosmos primeiro (se tivermos token configurado)

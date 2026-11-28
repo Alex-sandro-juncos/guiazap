@@ -177,7 +177,7 @@ async function carregarCorridas(){
   const idsPedidos = [...new Set(corridas.map(c => c.pedido_id).filter(Boolean))];
   let pedidosPorId = {};
   if(idsPedidos.length > 0){
-    const { data: pedidos } = await supabaseClientCorridas.from('pedidos').select('id, profissional_id, endereco_entrega, total, taxa_entrega, codigo_confirmacao').in('id', idsPedidos);
+    const { data: pedidos } = await supabaseClientCorridas.from('pedidos').select('id, profissional_id, endereco_entrega, total, taxa_entrega').in('id', idsPedidos);
     (pedidos || []).forEach(p => { pedidosPorId[p.id] = p; });
   }
 
@@ -301,7 +301,6 @@ function cardCorrida(c){
       <div class="empresa-nome">${escapeHtmlCorridas(c.empresaNome)}</div>
       ${enderecoTexto ? `<div class="linha">📍 <span>${escapeHtmlCorridas(enderecoTexto)}</span></div>` : ''}
       <div class="linha">💰 <b>R$ ${valor}</b>${taxa !== null ? ` total (frete: R$ ${taxa})` : ''}</div>
-      ${pedido && pedido.codigo_confirmacao ? `<div class="linha">🔑 Código: <b>${escapeHtmlCorridas(pedido.codigo_confirmacao)}</b></div>` : ''}
       <span class="status-tag status-${c.status}">${NOMES_STATUS[c.status] || c.status}</span>
       ${botoes}
     </div>
