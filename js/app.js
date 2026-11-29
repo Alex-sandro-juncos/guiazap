@@ -341,6 +341,70 @@ async function oferecerConfigurarPinLogin(){
   }
 }
 
+// "Esqueci / trocar PIN" — o PIN nunca fica guardado de um jeito que dê
+// pra "ler de volta" (só a versão embaralhada), então não tem como
+// RECUPERAR o PIN antigo. O que dá pra fazer é criar um NOVO: quem está
+// logado na própria conta (e-mail e senha, ou pelo "Esqueci minha senha")
+// já provou que é o dono, então pode trocar sem saber o PIN antigo.
+// Troca nos dois lugares de uma vez: PIN de voz (pagar por voz) e PIN de
+// login rápido deste aparelho — são o mesmo PIN.
+async function hashPinLocalIndex(pin, userId){
+  const data = new TextEncoder().encode(String(pin) + ':' + String(userId));
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function trocarPinEsquecido(){
+  const { data: { session } } = await supabaseClient.auth.getSession();
+  if(!session || !session.user){
+    alert('Pra criar um PIN novo, entra primeiro na sua conta com e-mail e senha. Se não lembrar a senha, usa o "Esqueci minha senha".');
+    return;
+  }
+
+  const pin = prompt('Digite o NOVO PIN (de 4 a 6 números):');
+  if(pin === null) return;
+  if(!/^\d{4,6}$/.test(pin.trim())){ alert('O PIN precisa ter de 4 a 6 números.'); return; }
+  const pin2 = prompt('Digite o novo PIN de novo, pra confirmar:');
+  if(pin2 === null) return;
+  if(pin2.trim() !== pin.trim()){ alert('Os dois PINs ficaram diferentes. Tenta de novo.'); return; }
+  const pinFinal = pin.trim();
+
+  try{
+    const resultados = await Promise.allSettled([
+      fetch('/.netlify/functions/definir-pin-voz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ pin: pinFinal, access_token: session.access_token })
+      }),
+      fetch('/.netlify/functions/definir-pin-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+        body: JSON.stringify({ pin: pinFinal, deviceToken: obterDeviceTokenPin() })
+      })
+    ]);
+    const vozOk = resultados[0].status === 'fulfilled' && resultados[0].value.ok;
+    const loginOk = resultados[1].status === 'fulfilled' && resultados[1].value.ok;
+
+    if(!vozOk && !loginOk){
+      alert('Não consegui salvar o PIN novo agora. Confere a internet e tenta de novo.');
+      return;
+    }
+
+    // Atualiza também a cópia que fica neste aparelho (usada pra destravar
+    // o modo somente voz e conferir o PIN no Papo)
+    localStorage.setItem('guiazap_pin_hash_' + session.user.id, await hashPinLocalIndex(pinFinal, session.user.id));
+    if(loginOk) localStorage.setItem('pin_login_configurado_neste_aparelho', '1');
+
+    alert(vozOk && loginOk
+      ? '✓ PIN novo salvo! Ele já vale pra pagar por voz e pra entrar com PIN neste aparelho.'
+      : (vozOk ? '✓ PIN de voz trocado. O login rápido com PIN neste aparelho não foi atualizado agora — tenta de novo mais tarde.'
+               : '✓ PIN de login rápido trocado. O PIN de voz não foi atualizado agora — tenta de novo mais tarde.'));
+  } catch(e){
+    console.error(e);
+    alert('Erro ao trocar o PIN. Tenta de novo.');
+  }
+}
+
 async function entrarComPin(){
   const pin = prompt('Digite seu PIN de login:');
   if(!pin) return;
@@ -356,7 +420,7 @@ async function entrarComPin(){
     });
     const data = await resp.json();
 
-    if(!resp.ok){ alert(data.error || 'Erro ao entrar com PIN.'); return; }
+    if(!resp.ok){ alert((data.error || 'Erro ao entrar com PIN.') + '\n\nEsqueceu o PIN? Entra com e-mail e senha e toca em "🔢 Esqueci / trocar PIN" pra criar um novo.'); return; }
 
     const { error } = await supabaseClient.auth.verifyOtp({ email: data.email, token: data.hashedToken, type: 'magiclink' });
     if(error){ alert('PIN certo, mas houve um erro ao completar o login: ' + error.message); return; }
