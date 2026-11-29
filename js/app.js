@@ -4133,6 +4133,9 @@ function _criarReconhecimentoIndex(SpeechRecognitionApi){
   _vozIndexReconhecimento.lang = 'pt-BR';
   _vozIndexReconhecimento.continuous = true;
   _vozIndexReconhecimento.interimResults = false;
+  // Pede até 4 versões do que foi ouvido e escolhe a que mais combina com
+  // os nomes das empresas e os comandos (ver melhorTranscricaoVoz)
+  _vozIndexReconhecimento.maxAlternatives = 4;
 
   _vozIndexReconhecimento.onstart = () => {
     _vozIndexUltimoSinalDeVida = Date.now();
@@ -4142,7 +4145,10 @@ function _criarReconhecimentoIndex(SpeechRecognitionApi){
   _vozIndexReconhecimento.onresult = (event) => {
     _vozIndexUltimoSinalDeVida = Date.now();
     if(!_vozIndexAtiva) return;
-    const transcricao = event.results[event.results.length - 1][0].transcript.trim();
+    const _resultadoIndex = event.results[event.results.length - 1];
+    const transcricao = (typeof melhorTranscricaoVoz === 'function')
+      ? melhorTranscricaoVoz(_resultadoIndex, (entries || []).map(e => e.name).concat((produtosParaBuscaPrincipal || []).map(p => p && p.nome).filter(Boolean)))
+      : _resultadoIndex[0].transcript.trim();
     document.getElementById('voz-index-transcricao').textContent = '🗣️ "' + transcricao + '"';
 
     if(_aguardandoAtivacaoIndex){

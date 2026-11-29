@@ -3012,6 +3012,9 @@ function _criarReconhecimentoVitrine(SpeechRecognitionApi){
   _vozVitrineReconhecimento = new SpeechRecognitionApi();
   _vozVitrineReconhecimento.lang = 'pt-BR';
   _vozVitrineReconhecimento.continuous = true;
+  // Pede até 4 versões do que foi ouvido e escolhe a que mais combina com
+  // os nomes dos produtos/empresas e os comandos (ver melhorTranscricaoVoz)
+  _vozVitrineReconhecimento.maxAlternatives = 4;
   _vozVitrineReconhecimento.interimResults = false;
 
   _vozVitrineReconhecimento.onstart = () => {
@@ -3028,7 +3031,13 @@ function _criarReconhecimentoVitrine(SpeechRecognitionApi){
     // — se o modo já foi desligado nesse meio tempo, ignora completamente
     if(!_vozVitrineAtiva) return;
 
-    const transcricao = event.results[event.results.length - 1][0].transcript.trim();
+    const _resultadoVitrine = event.results[event.results.length - 1];
+    const _nomesVitrine = (produtos || []).map(p => p.nome)
+      .concat((produtos || []).map(p => p.profissionais && p.profissionais.name).filter(Boolean))
+      .concat(carrinhoV.map(i => i.nome));
+    const transcricao = (typeof melhorTranscricaoVoz === 'function')
+      ? melhorTranscricaoVoz(_resultadoVitrine, _nomesVitrine)
+      : _resultadoVitrine[0].transcript.trim();
     document.getElementById('voz-vitrine-transcricao').textContent = '🗣️ "' + transcricao + '"';
 
     if(_aguardandoAtivacaoVitrine){

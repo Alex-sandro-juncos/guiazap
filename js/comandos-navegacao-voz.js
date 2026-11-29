@@ -275,3 +275,65 @@ async function verificarNavegacaoUniversalPorVozComIA(textoNormalizado, textoOri
     return null;
   }
 }
+// ---------- ESCOLHER A MELHOR TRANSCRIÇÃO ----------
+// O reconhecimento de voz do celular pode devolver VÁRIAS versões do que
+// ouviu (ex: "quero um bolo" / "quero um polo" / "quero um volume"). Antes
+// a gente usava sempre a primeira, que nem sempre é a certa — principalmente
+// com nome de produto/empresa, que o celular não conhece.
+// Essa função dá nota pra cada versão: quanto mais palavras ela tiver que
+// existem no GuiaZap (comandos + nomes da tela atual), maior a nota. Empate
+// fica com a versão que o celular achou mais provável.
+//
+// Uso no onresult: const texto = melhorTranscricaoVoz(event.results[event.results.length - 1], listaDeNomes);
+// (e no reconhecimento: .maxAlternatives = 4)
+
+const _PALAVRAS_COMANDO_VOZ = [
+  'ativar','desativar','desligar','sair','parar','sim','nao','cancelar','finalizar','fechar','pedido','pedidos',
+  'carrinho','comprar','quero','adicionar','tirar','remover','so','somente','apenas','um','uma','dois','duas',
+  'tres','quatro','cinco','seis','sete','oito','nove','dez','zero','retirar','retirada','entrega','casa','receber',
+  'buscar','procurar','vitrine','inicio','pagina','papo','chat','mensagem','ligar','cardapio','menu','pin',
+  'endereco','rua','numero','bairro','cidade','esvaziar','limpar','descartar','ver','abrir','voltar','proximo','anterior'
+];
+
+let _cacheVocabularioVoz = { chave: null, palavras: null };
+
+function _normalizarVozAlt(texto){
+  return (texto || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.,!?;:]/g, ' ');
+}
+
+function _montarVocabularioVoz(nomesExtras){
+  const lista = Array.isArray(nomesExtras) ? nomesExtras : [];
+  const chave = lista.length + ':' + (lista[0] || '') + ':' + (lista[lista.length - 1] || '');
+  if(_cacheVocabularioVoz.chave === chave && _cacheVocabularioVoz.palavras) return _cacheVocabularioVoz.palavras;
+  const palavras = new Set(_PALAVRAS_COMANDO_VOZ);
+  lista.forEach(nome => {
+    _normalizarVozAlt(nome).split(/\s+/).forEach(w => { if(w.length >= 3) palavras.add(w); });
+  });
+  _cacheVocabularioVoz = { chave, palavras };
+  return palavras;
+}
+
+function melhorTranscricaoVoz(resultado, nomesExtras){
+  if(!resultado || !resultado.length) return '';
+  const primeira = (resultado[0].transcript || '').trim();
+  if(resultado.length === 1) return primeira;
+
+  const vocabulario = _montarVocabularioVoz(nomesExtras);
+  let melhor = primeira;
+  let melhorNota = -1;
+
+  for(let i = 0; i < resultado.length; i++){
+    const alt = resultado[i];
+    const texto = (alt.transcript || '').trim();
+    if(!texto) continue;
+    const palavras = _normalizarVozAlt(texto).split(/\s+/).filter(Boolean);
+    if(palavras.length === 0) continue;
+    const conhecidas = palavras.filter(w => vocabulario.has(w) || vocabulario.has(w.replace(/s$/, ''))).length;
+    // nota: proporção de palavras conhecidas + um pouco da confiança do
+    // celular + um bônus pequeno pra ordem original (desempate)
+    const confianca = typeof alt.confidence === 'number' && alt.confidence > 0 ? alt.confidence : 0;
+    const nota = (conhecidas / palavras.length) * 10 + confianca + (resultado.length - i) * 0.01;
+    if(nota > melhorNota){ melhorNota = nota; melhor = texto; }
+  }
+  return melhor;
+}
