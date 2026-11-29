@@ -1173,6 +1173,22 @@ function avisarCampoProduto(campoId, texto){
   return false;
 }
 
+// Quando o estoque zera, o produto vai sozinho pra "Em exposição" (sem
+// botão de carrinho). Antes, ao repor o estoque, ele continuava em
+// exposição até a pessoa achar e marcar de novo "Este produto está à
+// venda". Agora: se o produto estava SEM estoque (0) e o dono colocou
+// estoque maior que zero, volta a ficar à venda automaticamente.
+function _disponivelVendaAoSalvarV(id){
+  const marcado = document.getElementById('p-disponivel-venda').checked;
+  if(marcado || !id) return marcado;
+  const estoqueTexto = document.getElementById('p-estoque').value.trim();
+  const estoqueNovo = estoqueTexto === '' ? null : parseInt(estoqueTexto, 10);
+  const antes = (produtos || []).find(p => p.id === id);
+  const estavaZerado = antes && antes.estoque_quantidade === 0;
+  if(estavaZerado && estoqueNovo > 0) return true;
+  return marcado;
+}
+
 async function salvarProduto(e){
   e.preventDefault();
   const msg = document.getElementById('p-msg');
@@ -1217,7 +1233,7 @@ async function salvarProdutoNucleo(){
     foto: document.getElementById('p-foto').value.trim() || null,
     codigo_barras: document.getElementById('p-codigo-barras').value.trim() || null,
     link_externo: document.getElementById('p-link-externo').value.trim() || null,
-    disponivel_venda: document.getElementById('p-disponivel-venda').checked,
+    disponivel_venda: _disponivelVendaAoSalvarV(id),
     visivel_guiazap: document.getElementById('p-visivel-guiazap-interno').checked ? false : true,
     no_cardapio_bot: document.getElementById('p-cardapio-bot').checked,
     variacoes: coletarVariacoesProduto(),
