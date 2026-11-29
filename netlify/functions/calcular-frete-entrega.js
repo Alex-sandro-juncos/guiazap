@@ -10,6 +10,7 @@ function normalizarEnderecoChaveFrete(rua, numero, cidade, estado){
 }
 
 const { limiteKmDaConfig } = require('./frete-helper');
+const { localizacaoDaEmpresa } = require('./geocodificar-helper');
 
 exports.handler = async function (event) {
   try {
@@ -36,8 +37,8 @@ exports.handler = async function (event) {
     }
 
     // 1. Dados da empresa (localização + config de entrega)
-    const empresas = await buscar('profissionais', `id=eq.${profissionalId}&select=latitude,longitude,name`);
-    const empresa = empresas[0];
+    // Empresa sem localização: estima pelo endereço do cadastro e já salva
+    const empresa = await localizacaoDaEmpresa({ SUPABASE_URL, headers, profissionalId });
 
     const configs = await buscar('atendimento_config', `profissional_id=eq.${profissionalId}&select=*`);
     const config = configs[0];

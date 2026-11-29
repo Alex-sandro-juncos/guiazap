@@ -12,6 +12,8 @@
 // Distância máxima de entrega, em km de rota. Se um dia a empresa puder
 // configurar o próprio raio (coluna raio_entrega_km em atendimento_config),
 // ele é usado no lugar desse padrão.
+const { localizacaoDaEmpresa } = require('./geocodificar-helper');
+
 const LIMITE_KM_PADRAO = 60;
 
 function distanciaLinhaRetaKm(lat1, lng1, lat2, lng2) {
@@ -37,8 +39,9 @@ async function calcularFrete({ SUPABASE_URL, headers, profissionalId, endereco, 
     return resp.ok ? resp.json() : [];
   }
 
-  const empresas = await buscar('profissionais', `id=eq.${profissionalId}&select=latitude,longitude`);
-  const empresa = empresas[0];
+  // Empresa sem localização: estima pelo endereço do cadastro e já salva
+  // (antes o frete simplesmente não calculava — "empresa sem localização")
+  const empresa = await localizacaoDaEmpresa({ SUPABASE_URL, headers, profissionalId });
   const configs = await buscar('atendimento_config', `profissional_id=eq.${profissionalId}&select=*`);
   const config = configs[0];
 

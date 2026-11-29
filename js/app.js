@@ -1179,9 +1179,12 @@ function abrirMapaLocalizacao(){
 
   // Ponto de partida: usa a lat/lng já marcada antes (se estiver editando),
   // senão tenta pela cidade digitada, senão cai num centro genérico do Brasil
-  const latAtual = parseFloat(document.getElementById('f-latitude-manual').value) || -14.235;
-  const lngAtual = parseFloat(document.getElementById('f-longitude-manual').value) || -51.9253;
-  const zoomInicial = document.getElementById('f-latitude-manual').value ? 17 : 4;
+  // (ou a localização ESTIMADA pelo endereço, quando veio do aviso
+  // "marcar a localização certa" — já abre perto, em vez do Brasil inteiro)
+  const estimada = window._pontoInicialMapaEmpresa || null;
+  const latAtual = parseFloat(document.getElementById('f-latitude-manual').value) || (estimada && estimada.lat) || -14.235;
+  const lngAtual = parseFloat(document.getElementById('f-longitude-manual').value) || (estimada && estimada.lng) || -51.9253;
+  const zoomInicial = document.getElementById('f-latitude-manual').value ? 17 : (estimada ? 15 : 4);
 
   setTimeout(() => {
     if(!_mapaLocalizacaoCadastro){
@@ -1382,7 +1385,13 @@ async function saveEntry(e){
     error = errInsert;
     novoCadastroId = inserido ? inserido.id : null;
   }
-  if(error){ console.error(error); msg.textContent = 'erro ao salvar'; return false; }
+  if(error){
+    console.error(error);
+    // Mensagem que vem do próprio banco (ex: CPF/CNPJ já usado por outra conta)
+    const textoErro = String(error.message || '');
+    msg.textContent = textoErro.includes('CPF/CNPJ') ? textoErro : 'erro ao salvar';
+    return false;
+  }
   closeForm();
   await loadEntries();
   populateBairrosFiltro();
@@ -2143,6 +2152,14 @@ function renderProdutosDestaque(){
   }
 
   container.innerHTML = fileiras.map(fileira => `<div class="destaque-scroll">${fileira.map(cardHtml).join('')}</div>`).join('');
+}
+
+// Abre o cadastro da empresa já com o mapa de localização aberto
+function confirmarLocalizacaoEmpresa(id){
+  const en = entries.find(x => x.id === id);
+  window._pontoInicialMapaEmpresa = (en && en.latitude != null && en.longitude != null) ? { lat: en.latitude, lng: en.longitude } : null;
+  editEntry(id);
+  setTimeout(() => { try{ abrirMapaLocalizacao(); } catch(e){ console.warn(e); } }, 400);
 }
 
 function editEntry(id){
@@ -3532,6 +3549,10 @@ function render(){
         <div class="lista-avaliacoes" id="lista-avaliacoes-${e.id}" style="display:none;"></div>
         ${isOwner ? `<div class="stat-visualizacoes">👁️ ${e.visualizacoes || 0} visualizaç${(e.visualizacoes || 0) === 1 ? 'ão' : 'ões'} no total <span id="vistas-hoje-${e.id}" style="color:#888;"></span></div>
         <div class="stat-visualizacoes" id="cliques-whatsapp-${e.id}" style="display:none;"></div>` : ''}
+        ${isOwner && !e.localizacao_confirmada_manualmente ? `<div style="background:#fff3cd; border:1px solid #f0c36d; color:#7c4a03; border-radius:8px; padding:8px 10px; margin:8px 0; font-size:0.8rem;">
+          📍 ${e.latitude == null ? '<b>Sua empresa está sem localização no mapa.</b> Sem ela o frete das entregas não calcula.' : '<b>A localização da sua empresa foi estimada pelo endereço</b> e pode estar alguns quarteirões (ou até no centro da cidade) longe do lugar certo — o frete usa ela.'}
+          <button type="button" class="btn-auth-outline" style="display:block; width:100%; margin-top:6px;" onclick="confirmarLocalizacaoEmpresa('${e.id}')">📍 Marcar a localização certa no mapa</button>
+        </div>` : ''}
         ${isOwner ? `<div class="acoes-conta-owner">
           ${!pendente ? `<button type="button" class="link-cancelar" onclick="cancelarAssinatura()">Desativar cadastro</button>` : ''}
           <a href="excluir-conta.html" class="link-cancelar">Excluir conta e dados</a>

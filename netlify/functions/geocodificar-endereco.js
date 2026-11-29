@@ -2,12 +2,13 @@
 // confirmou EXATAMENTE esse endereço no mapa antes (rede compartilhada de
 // localizações verificadas — muito mais preciso, especialmente em bairros
 // rurais onde o mapa público costuma ser impreciso). Se não achar, cai pro
-// Nominatim (motor de geocodificação gratuito do OpenStreetMap).
+// Nominatim (motor de geocodificação gratuito do OpenStreetMap) — e, no
+// último caso, pelo menos o centro da cidade (antes, se nem rua nem bairro
+// fossem achados, a empresa ficava SEM localização e o frete não calculava).
+//
+// A lógica fica no geocodificar-helper.js (a mesma usada pelo frete).
 
-function normalizarEnderecoChaveServidor(rua, numero, cidade, estado){
-  const partes = [rua, numero, cidade, estado].map(p => (p || '').toString().trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '));
-  return partes.filter(Boolean).join('|');
-}
+const { geocodificarEndereco } = require('./geocodificar-helper');
 
 exports.handler = async function (event) {
   try {
@@ -24,55 +25,8 @@ exports.handler = async function (event) {
       'Content-Type': 'application/json'
     };
 
-    // 1. Confere primeiro na rede de endereços já confirmados por alguém
-    if (rua) {
-      const chave = normalizarEnderecoChaveServidor(rua, numero, cidade, estado);
-      const respRede = await fetch(`${SUPABASE_URL}/rest/v1/enderecos_confirmados_mapa?endereco_normalizado=eq.${encodeURIComponent(chave)}&select=latitude,longitude`, { headers });
-      const dadosRede = await respRede.json();
-
-      if (dadosRede && dadosRede.length > 0) {
-        return {
-          statusCode: 200,
-          body: JSON.stringify({ encontrado: true, latitude: dadosRede[0].latitude, longitude: dadosRede[0].longitude, fonte: 'rede_confirmada' })
-        };
-      }
-    }
-
-    // 2. Não achou na rede — tenta pelo Nominatim (geocodificação pública)
-    // Monta o endereço mais completo possível — se tiver rua/número, usa
-    // eles (muito mais preciso); senão, cai pra cidade/bairro só mesmo
-    const partesEndereco = [];
-    if (rua) partesEndereco.push(numero ? `${rua}, ${numero}` : rua);
-    if (bairro) partesEndereco.push(bairro);
-    partesEndereco.push(cidade, estado, 'Brasil');
-
-    const enderecoCompleto = partesEndereco.join(', ');
-
-    const urlGeo = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(enderecoCompleto)}`;
-    const respGeo = await fetch(urlGeo, { headers: { 'User-Agent': 'GuiaZap/1.0 (contato@guiazap.shop)' } });
-    let dadosGeo = respGeo.ok ? await respGeo.json() : [];
-
-    // Se não achou nada com o endereço completo (rua/número podem ter erro
-    // de digitação, ou não estar no mapa), tenta de novo só com cidade/bairro
-    if ((!dadosGeo || dadosGeo.length === 0) && rua) {
-      const urlGeoSimples = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent([bairro, cidade, estado, 'Brasil'].filter(Boolean).join(', '))}`;
-      const respGeoSimples = await fetch(urlGeoSimples, { headers: { 'User-Agent': 'GuiaZap/1.0 (contato@guiazap.shop)' } });
-      dadosGeo = respGeoSimples.ok ? await respGeoSimples.json() : [];
-    }
-
-    if (!dadosGeo || dadosGeo.length === 0) {
-      return { statusCode: 200, body: JSON.stringify({ encontrado: false }) };
-    }
-
-    return {
-      statusCode: 200,
-      body: JSON.stringify({
-        encontrado: true,
-        latitude: parseFloat(dadosGeo[0].lat),
-        longitude: parseFloat(dadosGeo[0].lon),
-        fonte: 'nominatim'
-      })
-    };
+    const resultado = await geocodificarEndereco({ SUPABASE_URL, headers, rua, numero, bairro, cidade, estado });
+    return { statusCode: 200, body: JSON.stringify(resultado) };
   } catch (err) {
     console.error(err);
     return { statusCode: 500, body: JSON.stringify({ error: 'erro ao geocodificar endereço' }) };
