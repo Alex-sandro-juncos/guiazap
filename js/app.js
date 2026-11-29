@@ -2874,6 +2874,15 @@ let storyTimer = null;
 let contatosSalvosUserIds = new Set();
 let contatosSalvosProfissionalIds = new Set();
 
+// A consulta de CNPJ na Receita só funciona pra quem está logado (pra
+// ninguém usar o site como consulta grátis). Manda o login junto.
+async function cabecalhoLoginCnpj(){
+  try{
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    return session ? { Authorization: `Bearer ${session.access_token}` } : {};
+  }catch(e){ return {}; }
+}
+
 async function renderPainelVerificacao(profissionalId){
   const container = document.getElementById('painel-verificacao-' + profissionalId);
   if(!container) return;
@@ -2893,7 +2902,7 @@ async function renderPainelVerificacao(profissionalId){
   if(digitos.length === 14){
     statusDocumento = validarCNPJ(digitos) ? '✓ CNPJ válido (conferindo na Receita...)' : '⚠️ CNPJ inválido';
     if(validarCNPJ(digitos)){
-      fetch(`/.netlify/functions/verificar-cnpj-real?cnpj=${digitos}`).then(r => r.json()).then(data => {
+      cabecalhoLoginCnpj().then(h => fetch(`/.netlify/functions/verificar-cnpj-real?cnpj=${digitos}`, { headers: h })).then(r => r.json()).then(data => {
         const el = document.querySelector(`#painel-verificacao-${profissionalId} .status-documento-real`);
         if(!el) return;
         if(data.encontrado === false) el.textContent = ' — ⚠️ não encontrado na Receita Federal';
@@ -3788,7 +3797,7 @@ async function conferirDocumentoAoSair(){
     msg.textContent = '🔍 Conferindo na Receita Federal...';
     msg.style.color = '#888';
     try{
-      const resp = await fetch(`/.netlify/functions/verificar-cnpj-real?cnpj=${digitos}`);
+      const resp = await fetch(`/.netlify/functions/verificar-cnpj-real?cnpj=${digitos}`, { headers: await cabecalhoLoginCnpj() });
       const data = await resp.json();
 
       if(data.encontrado === false){
