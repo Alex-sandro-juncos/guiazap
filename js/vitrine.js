@@ -3602,7 +3602,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
     configurarPinVozPorVoz();
     return;
   }
-  if(textoNormalizado.includes('finalizar') || textoNormalizado.includes('fechar pedido') || textoNormalizado.includes('fechar a conta')){
+  if(textoNormalizado.includes('finalizar') || textoNormalizado.includes('fechar pedido') || textoNormalizado.includes('fechar a conta') || ((textoNormalizado === 'continuar' || textoNormalizado.includes('continuar pedido') || textoNormalizado.includes('continuar o pedido')) && _finalizacaoGuardadaValidaV())){
     dispararFinalizarPorVoz();
     return;
   }
@@ -4561,7 +4561,86 @@ async function processarEtapaCadastroProdutoVoz(transcricao){
 let _estadoFinalizacaoVoz = null;
 // formato: { etapa: 'retirada_entrega' | 'endereco' | 'pin' | 'cvv', profissionalId, itensPayload, subtotal, taxaEntrega, enderecoEntrega, latitudeEntrega, longitudeEntrega }
 
+// ---------- RETOMAR A FINALIZAÇÃO DE ONDE PAROU ----------
+// Antes, qualquer erro (ou um "sim" mal entendido) jogava o pedido fora e
+// falar "finalizar" de novo recomeçava tudo (itens, entrega, endereço,
+// pagamento). Agora o andamento fica guardado no aparelho por 20 minutos:
+// falar "finalizar" (ou "continuar") volta pra etapa onde parou, desde que
+// o carrinho daquela loja não tenha mudado.
+const _CHAVE_FINALIZACAO_GUARDADA_V = 'guiazap_finalizacao_voz';
+
+function _assinaturaCarrinhoV(profissionalId){
+  return carrinhoV.filter(i => i.profissionalId === profissionalId)
+    .map(i => i.chaveItem + 'x' + i.quantidade).sort().join('|');
+}
+
+function guardarFinalizacaoV(){
+  if(!_estadoFinalizacaoVoz) return;
+  try{
+    localStorage.setItem(_CHAVE_FINALIZACAO_GUARDADA_V, JSON.stringify({
+      estado: _estadoFinalizacaoVoz,
+      quando: Date.now(),
+      assinatura: _assinaturaCarrinhoV(_estadoFinalizacaoVoz.profissionalId)
+    }));
+  } catch(e){}
+}
+
+function esquecerFinalizacaoV(){
+  try{ localStorage.removeItem(_CHAVE_FINALIZACAO_GUARDADA_V); } catch(e){}
+}
+
+function _finalizacaoGuardadaValidaV(){
+  try{
+    const salvo = JSON.parse(localStorage.getItem(_CHAVE_FINALIZACAO_GUARDADA_V) || 'null');
+    if(!salvo || !salvo.estado || !salvo.estado.etapa) return null;
+    if(Date.now() - salvo.quando > 20 * 60 * 1000) return null;
+    if(_assinaturaCarrinhoV(salvo.estado.profissionalId) !== salvo.assinatura) return null;
+    return salvo.estado;
+  } catch(e){ return null; }
+}
+
+// Repete a pergunta da etapa atual (usado ao retomar)
+function perguntarEtapaAtualV(prefixo){
+  const estado = _estadoFinalizacaoVoz;
+  const p = prefixo ? prefixo + ' ' : '';
+  const total = ((estado.subtotal || 0) + (estado.taxaEntrega || 0)).toFixed(2).replace('.', ',');
+  switch(estado.etapa){
+    case 'confirmar_itens': {
+      const itens = (estado.itensPayload || []).map(i => `${i.quantidade || 1} ${i.nome}`).join(', ');
+      falarVozVitrine(`${p}Vou fechar: ${itens}. Tá certo? Fala "sim", ou a quantidade certa.`); break;
+    }
+    case 'retirada_entrega': falarVozVitrine(`${p}Você quer retirar no local, ou receber em casa?`); break;
+    case 'como_endereco': falarVozVitrine(`${p}Pra onde entrega? Fala "localização atual", "endereço salvo" ou "outro endereço".`); break;
+    case 'endereco': falarVozVitrine(`${p}Fala o endereço completo de entrega: rua, número, bairro e cidade.`); break;
+    case 'forma_pagamento': perguntarFormaPagamentoV(p.trim()); break;
+    case 'confirmar_sem_cartao': falarVozVitrine(`${p}Total de ${total} reais. Confirma o pedido? Fala "sim" ou "cancelar".`); break;
+    case 'pin': falarVozVitrine(`${p}Fala seu PIN de voz pra confirmar.`); break;
+    case 'cvv': falarVozVitrine(`${p}Fala o código de segurança, o CVV do cartão salvo.`); break;
+    default: falarVozVitrine(`${p}Fala "finalizar" pra continuar.`);
+  }
+}
+
+// "sim" é muito confundido pelo reconhecimento de voz ("sem", "assim",
+// "si"...) — aceita vários jeitos de concordar. "não" sempre vence.
+function pareceSimV(t){
+  const texto = ' ' + (t || '').replace(/[.,!?]/g, ' ') + ' ';
+  if(/\s(nao|não|cancelar|cancela)\s/.test(texto)) return false;
+  return /\s(sim|sem|si|assim|isso|claro|confirmo|confirma|confirmar|pode|quero|ok|okay|beleza|certo|correto|positivo|fechado|fecha|manda|bora|finaliza|finalizar|uhum|aham|ta|tá|exato|perfeito)\s/.test(texto);
+}
+
 async function dispararFinalizarPorVoz(){
+  // Tinha um pedido pela metade (carrinho igual)? Volta de onde parou
+  if(!_estadoFinalizacaoVoz){
+    const guardado = _finalizacaoGuardadaValidaV();
+    if(guardado){
+      _estadoFinalizacaoVoz = guardado;
+      perguntarEtapaAtualV('Voltando pro seu pedido de onde parou.');
+      return;
+    }
+  } else {
+    perguntarEtapaAtualV('Seu pedido já está em andamento.');
+    return;
+  }
   if(carrinhoV.length === 0){
     falarVozVitrine('Seu carrinho está vazio, não tem o que finalizar.');
     return;
@@ -4698,9 +4777,14 @@ async function fecharPedidoSemCartaoV(){
     });
     const data = await resp.json().catch(() => ({}));
     if(!resp.ok || !data.ok){
-      falarVozVitrine('Não consegui fechar o pedido: ' + (data.erro || data.error || 'tenta de novo daqui a pouco') + '.');
-      if(data.erro && data.erro.includes('pagamento na entrega')) perguntarFormaPagamentoV('');
-      else _estadoFinalizacaoVoz = null;
+      const motivoErro = data.erro || data.error || 'deu um erro no servidor';
+      if(data.erro && data.erro.includes('pagamento na entrega')){
+        perguntarFormaPagamentoV('Não deu: ' + motivoErro + '.');
+      } else {
+        // Mantém o pedido onde está — falar "sim" tenta de novo
+        estado.etapa = 'confirmar_sem_cartao';
+        falarVozVitrine('Não consegui fechar o pedido agora: ' + motivoErro + '. Seu pedido continua guardado. Fala "sim" pra tentar de novo, ou "cancelar".');
+      }
       return;
     }
 
@@ -4720,11 +4804,20 @@ async function fecharPedidoSemCartaoV(){
     }
   } catch(e){
     console.error(e);
-    falarVozVitrine('Deu erro ao fechar o pedido. Tenta de novo.');
+    estado.etapa = 'confirmar_sem_cartao';
+    falarVozVitrine('Deu erro ao fechar o pedido. Seu pedido continua guardado. Fala "sim" pra tentar de novo, ou "cancelar".');
   }
 }
 
 async function processarEtapaFinalizacaoVoz(transcricao){
+  await _processarEtapaFinalizacaoVozInterno(transcricao);
+  // Depois de cada resposta: se o pedido continua em andamento, guarda o
+  // ponto onde está; se terminou ou foi cancelado, esquece
+  if(_estadoFinalizacaoVoz) guardarFinalizacaoV();
+  else esquecerFinalizacaoV();
+}
+
+async function _processarEtapaFinalizacaoVozInterno(transcricao){
   const estado = _estadoFinalizacaoVoz;
   const textoNorm = normalizarTextoV(transcricao);
 
@@ -4743,8 +4836,7 @@ async function processarEtapaFinalizacaoVoz(transcricao){
       falarVozVitrine('Tudo bem, não finalizei. Pode ajustar o carrinho falando, por exemplo, "só um bolo", e depois "finalizar".');
       return;
     }
-    const pareceSim = /\b(sim|sem|isso|certo|pode|confirmo|confirma|ok|beleza|correto|esta certo|ta certo)\b/.test(textoNorm);
-    if(pareceSim){
+    if(pareceSimV(textoNorm)){
       await seguirFinalizacaoDepoisDeConfirmarItensV();
       return;
     }
@@ -4829,7 +4921,7 @@ async function processarEtapaFinalizacaoVoz(transcricao){
       falarVozVitrine('Tudo bem, não finalizei o pedido.');
       return;
     }
-    if(/\b(sim|sem|isso|confirmo|confirma|pode|ok|beleza|certo)\b/.test(textoNorm)){
+    if(pareceSimV(textoNorm)){
       await fecharPedidoSemCartaoV();
       return;
     }
@@ -5002,7 +5094,11 @@ async function processarConfirmacaoCvvVoz(transcricao){
       if(data.semCartao){
         falarVozVitrine('Você ainda não tem um cartão salvo. Toca no botão de cadastrar cartão no painel de voz.');
       } else {
-        falarVozVitrine(data.error || 'Não consegui processar o pagamento. Tenta de novo.');
+        // Cartão recusado ou erro: não perde o pedido — oferece as outras
+        // formas de pagamento (Pix, dinheiro...)
+        estado.formaPagamento = null;
+        perguntarFormaPagamentoV(data.error || 'Não consegui processar o pagamento no cartão.');
+        return;
       }
       _estadoFinalizacaoVoz = null;
       return;
@@ -5017,8 +5113,8 @@ async function processarConfirmacaoCvvVoz(transcricao){
     falarVozVitrine(`Pagamento aprovado! Seu código de confirmação é ${data.codigoConfirmacao}. O pedido já foi enviado.`);
   } catch(e){
     console.error(e);
-    falarVozVitrine('Deu um erro ao processar o pagamento. Tenta de novo.');
-    _estadoFinalizacaoVoz = null;
+    estado.formaPagamento = null;
+    perguntarFormaPagamentoV('Deu um erro ao processar o pagamento no cartão.');
   }
 }
 
