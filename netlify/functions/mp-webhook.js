@@ -128,6 +128,32 @@ exports.handler = async function (event) {
     const SUPABASE_URL = process.env.SUPABASE_URL;
     const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
+    // E-mail do Mercado Pago diferente do e-mail do GuiaZap: acha a conta
+    // pelo e-mail informado no site (tabela email_pagamento_mp).
+    async function resolverEmailContaGuiaZap(emailPagador) {
+      if (!emailPagador) return emailPagador;
+      const email = String(emailPagador).trim().toLowerCase();
+      const h = { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` };
+      try {
+        const diretoResp = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?user_email=eq.${encodeURIComponent(email)}&select=id&limit=1`, { headers: h });
+        const direto = diretoResp.ok ? await diretoResp.json() : [];
+        if (direto.length > 0) return email;
+
+        const mapaResp = await fetch(`${SUPABASE_URL}/rest/v1/email_pagamento_mp?email_mp=eq.${encodeURIComponent(email)}&select=user_email`, { headers: h });
+        const mapa = mapaResp.ok ? await mapaResp.json() : [];
+        if (mapa.length === 1 && mapa[0].user_email) {
+          console.log('pagador', email, '-> conta GuiaZap', mapa[0].user_email);
+          return String(mapa[0].user_email).toLowerCase();
+        }
+        if (mapa.length > 1) {
+          console.error('ATENCAO: mais de uma conta informou o e-mail do Mercado Pago', email, '- ativar o plano manualmente pelo admin');
+        }
+      } catch (e) {
+        console.error('erro ao resolver e-mail do pagador', e);
+      }
+      return email;
+    }
+
     async function atualizarSupabase(filtroQuery, campos) {
       const url = `${SUPABASE_URL}/rest/v1/profissionais?${filtroQuery}`;
       const resp = await fetch(url, {
@@ -149,7 +175,7 @@ exports.handler = async function (event) {
         headers: { Authorization: `Bearer ${MP_ACCESS_TOKEN}` }
       });
       const payment = await mpResp.json();
-      const payerEmail = payment.payer && payment.payer.email;
+      const payerEmail = await resolverEmailContaGuiaZap(payment.payer && payment.payer.email);
 
       if (payment.status !== 'approved') {
         // Pagamento recusado, pendente ou com problema -> avisa por e-mail (se tiver e-mail e não for a primeira tentativa de um cadastro novo, que ainda nem existe)
@@ -423,7 +449,7 @@ exports.handler = async function (event) {
       });
       const subscription = await mpResp.json();
 
-      const payerEmail = subscription.payer_email;
+      const payerEmail = await resolverEmailContaGuiaZap(subscription.payer_email);
       const status = subscription.status; // "authorized", "paused", "cancelled"
 
       if (!payerEmail) {
