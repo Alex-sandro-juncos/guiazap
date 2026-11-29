@@ -1472,6 +1472,10 @@ function adicionarAoCarrinho(produtoId, varianteEscolhida, adicionaisEscolhidos)
       foto: p.foto || '',
       profissionalId: p.profissional_id,
       empresaNome: p.profissionais ? p.profissionais.name : 'Empresa',
+      // opções escolhidas, separadas — o servidor usa isso pra recalcular
+      // o preço certo (o "preco" acima é só pra mostrar no carrinho)
+      variacao: varianteEscolhida ? varianteEscolhida.nome : '',
+      adicionais: adicionaisEscolhidos.map(a => a.nome),
       quantidade: 1
     });
   }
@@ -1774,7 +1778,7 @@ async function finalizarPedidoCarrinho(profissionalId){
   const itensDaEmpresa = carrinhoV.filter(i => i.profissionalId === profissionalId);
   if(itensDaEmpresa.length === 0) return;
 
-  const itensPayload = itensDaEmpresa.map(i => ({ id: i.produtoId, nome: i.nome, preco: i.preco }));
+  const itensPayload = itensDaEmpresa.map(i => ({ id: i.produtoId, nome: i.nome, preco: i.preco, quantidade: i.quantidade || 1, variacao: (typeof i.variacao === 'string' ? i.variacao : undefined), adicionais: (Array.isArray(i.adicionais) ? i.adicionais : undefined), chave: i.chaveItem }));
   const subtotal = itensDaEmpresa.reduce((soma, i) => soma + precoTextoParaNumeroV(i.preco) * i.quantidade, 0);
   const codigoConfirmacao = String(Math.floor(1000 + Math.random() * 9000));
 
@@ -3538,6 +3542,20 @@ async function _processarComandoVozVitrineInterno(transcricao){
     return;
   }
 
+  // Ajustar quantidade ("só um", "só um bolo", "tira um bolo"). Se a mesma
+  // fala também pede pra finalizar ("só um, pode finalizar"), ajusta e já
+  // segue pra finalização.
+  const _ajusteQtd = ajustarQuantidadePorVozV(textoNormalizado);
+  if(_ajusteQtd){
+    if(_ajusteQtd.ok && (textoNormalizado.includes('finalizar') || textoNormalizado.includes('fechar pedido'))){
+      falarVozVitrine(_ajusteQtd.fala);
+      setTimeout(dispararFinalizarPorVoz, 2500);
+    } else {
+      falarVozVitrine(_ajusteQtd.fala + (_ajusteQtd.ok && carrinhoV.length ? ' Quer finalizar?' : ''));
+    }
+    return;
+  }
+
   // Descartar tudo do carrinho, ou só os itens de uma empresa específica —
   // útil quando o carrinho tem produto de mais de uma empresa e a pessoa
   // quer manter só uma delas antes de finalizar.
@@ -4047,6 +4065,96 @@ function executarAcaoVozVitrine(resultado){
   falarVozVitrine(voice_response || 'Feito.');
 }
 
+// ---------- AJUSTAR QUANTIDADE POR VOZ ----------
+// "só um", "só uma", "quero só um bolo", "somente dois X", "tira um bolo".
+// Antes não existia: com 2 bolos no carrinho, falar "só um" não mudava
+// nada e a compra saía com os 2.
+const _NUMEROS_FALADOS_V = { um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10 };
+
+function _numeroFaladoV(palavra){
+  if(/^\d+$/.test(palavra)) return parseInt(palavra, 10);
+  return _NUMEROS_FALADOS_V[palavra] || null;
+}
+
+function _itensDoCarrinhoPorNomeV(nomeFalado){
+  const ignorar = ['o','a','os','as','de','do','da','dos','das','no','na','carrinho','pedido','so','somente','apenas','quero','deixa','deixar','fica','ficar','e','pra','para'];
+  const palavras = normalizarTextoV(nomeFalado || '').replace(/[.,!?]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !ignorar.includes(w));
+  if(palavras.length === 0) return null; // não falou nome nenhum
+  const alvo = palavras.join(' ');
+  let achados = carrinhoV.filter(i => normalizarTextoV(i.nome).includes(alvo));
+  if(achados.length === 0) achados = carrinhoV.filter(i => palavras.some(w => normalizarTextoV(i.nome).includes(w.replace(/s$/, ''))));
+  return achados;
+}
+
+function _totalCarrinhoTextoV(){
+  const total = carrinhoV.reduce((soma, i) => soma + precoTextoParaNumeroV(i.preco) * i.quantidade, 0);
+  return total.toFixed(2).replace('.', ',');
+}
+
+// Retorna null se a fala NÃO é um ajuste de quantidade; senão aplica e
+// retorna { ok, fala } (fala = o que responder pra pessoa).
+function ajustarQuantidadePorVozV(textoNormalizado){
+  const t = textoNormalizado.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  let modo = null; // 'definir' ou 'tirar'
+  let n = null;
+  let nomeFalado = '';
+
+  const mDefinir = t.match(/\b(?:so|somente|apenas)\s+(\S+)(?:\s+(.*))?$/);
+  const mTirar = t.match(/\b(?:tira|tirar|remove|remover)\s+(um|uma|1)\s+(?!da\b|do\b|de\b)(.+)$/);
+
+  if(mDefinir && _numeroFaladoV(mDefinir[1])){
+    modo = 'definir';
+    n = _numeroFaladoV(mDefinir[1]);
+    nomeFalado = mDefinir[2] || '';
+  } else if(mTirar){
+    modo = 'tirar';
+    n = 1;
+    nomeFalado = mTirar[2] || '';
+  } else {
+    return null;
+  }
+
+  if(carrinhoV.length === 0) return { ok: false, fala: 'Seu carrinho está vazio.' };
+
+  let alvos = _itensDoCarrinhoPorNomeV(nomeFalado);
+  if(alvos === null){
+    // Não falou o nome: só dá pra adivinhar se tiver UM produto só no
+    // carrinho, ou um só com mais de uma unidade
+    if(carrinhoV.length === 1) alvos = carrinhoV.slice();
+    else {
+      const comMaisDeUm = carrinhoV.filter(i => i.quantidade > 1);
+      alvos = comMaisDeUm.length === 1 ? comMaisDeUm : [];
+      if(alvos.length === 0){
+        return { ok: false, fala: 'De qual produto? Fala, por exemplo: só um ' + normalizarTextoV(carrinhoV[0].nome).split(' ')[0] + '.' };
+      }
+    }
+  }
+  // Falou um nome que não está no carrinho ("quero só uma coca") — não é
+  // ajuste de quantidade, deixa os outros comandos (ex: adicionar) tratarem
+  if(alvos.length === 0) return null;
+  if(alvos.length > 1){
+    return { ok: false, fala: 'Tem mais de um item parecido no carrinho: ' + alvos.map(i => i.nome).join(', ') + '. Fala o nome completo de qual você quer mudar.' };
+  }
+
+  const item = alvos[0];
+  if(modo === 'definir'){
+    item.quantidade = n;
+  } else {
+    item.quantidade -= 1;
+  }
+  if(item.quantidade <= 0){
+    carrinhoV = carrinhoV.filter(i => i.chaveItem !== item.chaveItem);
+  }
+  salvarCarrinhoV();
+  renderProdutos();
+
+  const fala = item.quantidade <= 0
+    ? `Tirei ${item.nome} do carrinho.`
+    : `Prontinho, ficou ${item.quantidade} ${item.nome}.`;
+  return { ok: true, fala: fala + (carrinhoV.length ? ` Total agora: ${_totalCarrinhoTextoV()} reais.` : ' Seu carrinho ficou vazio.') };
+}
+
 function lerCarrinhoEmVozAlta(){
   if(carrinhoV.length === 0){
     falarVozVitrine('Seu carrinho está vazio.');
@@ -4414,14 +4522,26 @@ async function dispararFinalizarPorVoz(){
 
   const profissionalId = profissionaisNoCarrinho[0];
   const itensDaEmpresa = carrinhoV.filter(i => i.profissionalId === profissionalId);
-  const itensPayload = itensDaEmpresa.map(i => ({ id: i.produtoId, nome: i.nome, preco: i.preco }));
+  const itensPayload = itensDaEmpresa.map(i => ({ id: i.produtoId, nome: i.nome, preco: i.preco, quantidade: i.quantidade || 1, variacao: (typeof i.variacao === 'string' ? i.variacao : undefined), adicionais: (Array.isArray(i.adicionais) ? i.adicionais : undefined), chave: i.chaveItem }));
   const subtotal = itensDaEmpresa.reduce((soma, i) => soma + precoTextoParaNumeroV(i.preco) * i.quantidade, 0);
 
   _estadoFinalizacaoVoz = { etapa: null, profissionalId, itensPayload, subtotal, taxaEntrega: 0, enderecoEntrega: null, latitudeEntrega: null, longitudeEntrega: null };
 
   const { data: config } = await supabaseClientV.from('atendimento_config').select('faz_entrega').eq('profissional_id', profissionalId).maybeSingle();
+  _estadoFinalizacaoVoz.fazEntrega = !!(config && config.faz_entrega);
 
-  if(config && config.faz_entrega){
+  // Antes de qualquer coisa, CONFIRMA o que vai ser comprado (quantidade
+  // de cada item) — dá chance de corrigir ("só um bolo") antes de pagar
+  const itensFalados = itensDaEmpresa.map(i => `${i.quantidade} ${i.nome}`).join(', ');
+  _estadoFinalizacaoVoz.etapa = 'confirmar_itens';
+  falarVozVitrine(`Vou fechar: ${itensFalados}. Total dos produtos: ${subtotal.toFixed(2).replace('.', ',')} reais. Tá certo? Fala "sim", ou diga a quantidade certa, por exemplo "só um".`);
+}
+
+// Continua a finalização depois que a pessoa confirmou os itens
+async function seguirFinalizacaoDepoisDeConfirmarItensV(){
+  const estado = _estadoFinalizacaoVoz;
+  const subtotal = estado.subtotal;
+  if(estado.fazEntrega){
     _estadoFinalizacaoVoz.etapa = 'retirada_entrega';
     falarVozVitrine('Você quer retirar no local, ou receber em casa?');
   } else {
@@ -4433,6 +4553,30 @@ async function dispararFinalizarPorVoz(){
 async function processarEtapaFinalizacaoVoz(transcricao){
   const estado = _estadoFinalizacaoVoz;
   const textoNorm = normalizarTextoV(transcricao);
+
+  if(estado.etapa === 'confirmar_itens'){
+    const ajuste = ajustarQuantidadePorVozV(textoNorm);
+    if(ajuste){
+      if(!ajuste.ok){ falarVozVitrine(ajuste.fala); return; }
+      _estadoFinalizacaoVoz = null;
+      if(carrinhoV.length === 0){ falarVozVitrine(ajuste.fala); return; }
+      falarVozVitrine(ajuste.fala);
+      setTimeout(dispararFinalizarPorVoz, 2500); // confirma de novo, já com a quantidade nova
+      return;
+    }
+    if(textoNorm.includes('cancelar') || textoNorm === 'nao' || textoNorm.includes('deixa pra la') || textoNorm.includes('esquece')){
+      _estadoFinalizacaoVoz = null;
+      falarVozVitrine('Tudo bem, não finalizei. Pode ajustar o carrinho falando, por exemplo, "só um bolo", e depois "finalizar".');
+      return;
+    }
+    const pareceSim = /\b(sim|sem|isso|certo|pode|confirmo|confirma|ok|beleza|correto|esta certo|ta certo)\b/.test(textoNorm);
+    if(pareceSim){
+      await seguirFinalizacaoDepoisDeConfirmarItensV();
+      return;
+    }
+    falarVozVitrine('Não entendi. Fala "sim" pra continuar, a quantidade certa, por exemplo "só um", ou "cancelar".');
+    return;
+  }
 
   if(estado.etapa === 'retirada_entrega'){
     const querEntrega = textoNorm.includes('entrega') || textoNorm.includes('casa') || textoNorm.includes('receber');
