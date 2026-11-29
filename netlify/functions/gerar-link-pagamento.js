@@ -2,6 +2,8 @@
 // de um pedido específico — diferente das assinaturas fixas, aqui cada
 // pedido tem seu próprio link com o total certo (produtos + frete).
 
+const { recalcularPedido } = require('./pedido-preco-helper');
+
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') {
@@ -79,6 +81,51 @@ exports.handler = async function (event) {
       return { statusCode: 200, body: JSON.stringify({ ok: true }) };
     }
 
+    // 3b. ⚠️ SEGURANÇA: pedido criado pelo NAVEGADOR (carrinho da Vitrine)
+    // tem preço e frete que vieram do aparelho do cliente — dava pra mexer.
+    // Recalcula tudo aqui com o preço cadastrado de cada produto e o frete
+    // calculado no servidor, e grava os valores certos no pedido antes de
+    // cobrar. (Pedido do robô de atendimento já nasce com o preço do banco,
+    // então não precisa — a coluna "origem" é preenchida pelo próprio banco
+    // e o navegador não consegue mudar.)
+    if (pedido.origem === 'navegador') {
+      const recalculo = await recalcularPedido({
+        SUPABASE_URL,
+        headers,
+        profissionalId,
+        itens: pedido.itens,
+        temEntrega: !!pedido.endereco_entrega,
+        endereco: pedido.endereco_entrega,
+        latitude: pedido.latitude_entrega,
+        longitude: pedido.longitude_entrega
+      });
+
+      if (!recalculo.ok) {
+        await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${pedido.id}`, {
+          method: 'PATCH', headers, body: JSON.stringify({ status: 'cancelado', updated_at: new Date().toISOString() })
+        });
+        await responderNoChat(`⚠️ Não consegui gerar o pagamento desse pedido: ${recalculo.erro}. Monta o carrinho de novo, por favor.`, donoUserId);
+        return { statusCode: 200, body: JSON.stringify({ ok: false, erro: recalculo.erro }) };
+      }
+
+      await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${pedido.id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({
+          itens: recalculo.itens,
+          subtotal: recalculo.subtotal,
+          taxa_entrega: recalculo.taxaEntrega,
+          total: recalculo.total,
+          latitude_entrega: recalculo.latitudeEntrega,
+          longitude_entrega: recalculo.longitudeEntrega
+        })
+      });
+      pedido.itens = recalculo.itens;
+      pedido.subtotal = recalculo.subtotal;
+      pedido.taxa_entrega = recalculo.taxaEntrega;
+      pedido.total = recalculo.total;
+    }
+
     // 4. Monta os itens para a preferência do Mercado Pago
     const itensSemPreco = [];
     const itensMp = (pedido.itens || [])
@@ -87,9 +134,11 @@ exports.handler = async function (event) {
         if (preco.includes(',')) preco = preco.replace(/\./g, '').replace(',', '.');
         const valor = parseFloat(preco) || 0;
         if (valor <= 0) itensSemPreco.push(item.nome);
+        let quantidade = parseInt(item.quantidade, 10);
+        if (!Number.isFinite(quantidade) || quantidade < 1) quantidade = 1;
         return {
           title: item.nome || 'Produto',
-          quantity: 1,
+          quantity: quantidade,
           currency_id: 'BRL',
           unit_price: valor
         };

@@ -4581,8 +4581,9 @@ async function dispararFinalizarPorVoz(){
 
   _estadoFinalizacaoVoz = { etapa: null, profissionalId, itensPayload, subtotal, taxaEntrega: 0, enderecoEntrega: null, latitudeEntrega: null, longitudeEntrega: null };
 
-  const { data: config } = await supabaseClientV.from('atendimento_config').select('faz_entrega').eq('profissional_id', profissionalId).maybeSingle();
+  const { data: config } = await supabaseClientV.from('atendimento_config').select('*').eq('profissional_id', profissionalId).maybeSingle();
   _estadoFinalizacaoVoz.fazEntrega = !!(config && config.faz_entrega);
+  _estadoFinalizacaoVoz.config = config || {};
 
   // Antes de qualquer coisa, CONFIRMA o que vai ser comprado (quantidade
   // de cada item) — dá chance de corrigir ("só um bolo") antes de pagar
@@ -4599,8 +4600,127 @@ async function seguirFinalizacaoDepoisDeConfirmarItensV(){
     _estadoFinalizacaoVoz.etapa = 'retirada_entrega';
     falarVozVitrine('Você quer retirar no local, ou receber em casa?');
   } else {
-    _estadoFinalizacaoVoz.etapa = 'pin';
-    falarVozVitrine(`Seu pedido é de ${subtotal.toFixed(2).replace('.', ',')} reais, retirada no local. Fala seu PIN de voz pra confirmar o pagamento.`);
+    perguntarFormaPagamentoV(`Seu pedido é de ${subtotal.toFixed(2).replace('.', ',')} reais, retirada no local.`);
+  }
+}
+
+// ---------- FORMA DE PAGAMENTO (voz) ----------
+// Antes, pelo modo voz só dava pra pagar com cartão salvo. Agora:
+//   Pix agora (link do Mercado Pago no Papo) — sempre disponível
+//   Dinheiro / Pix / cartão na entrega ou na retirada — se a loja aceitar
+//   Cartão salvo — se a pessoa tiver um
+function _opcoesPagamentoV(){
+  const estado = _estadoFinalizacaoVoz;
+  const cfg = estado.config || {};
+  const naHoraPode = !estado.enderecoEntrega || !!cfg.aceita_pagamento_entrega; // retirada: sempre pode pagar na hora
+  return {
+    pix: true,
+    dinheiro: naHoraPode && cfg.aceita_dinheiro !== false,
+    pix_entrega: naHoraPode && cfg.aceita_pix !== false,
+    cartao_entrega: naHoraPode && cfg.aceita_cartao !== false,
+    cartao_salvo: true
+  };
+}
+
+function perguntarFormaPagamentoV(prefixo){
+  const estado = _estadoFinalizacaoVoz;
+  estado.etapa = 'forma_pagamento';
+  const op = _opcoesPagamentoV();
+  const quando = estado.enderecoEntrega ? 'na entrega' : 'na retirada';
+  const partes = ['"Pix" pra pagar agora pelo link'];
+  if(op.dinheiro) partes.push(`"dinheiro" ${quando}`);
+  if(op.cartao_entrega) partes.push(`"cartão ${quando}"`);
+  partes.push('ou "cartão salvo"');
+  falarVozVitrine(`${prefixo ? prefixo + ' ' : ''}Como você quer pagar? Fala ${partes.join(', ')}.`);
+}
+
+function _lerFormaPagamentoV(t){
+  const naHora = t.includes('entrega') || t.includes('retirada') || t.includes('retirar') || t.includes('na hora') || t.includes('maquininha') || t.includes('chegar');
+  if(t.includes('dinheiro') || t.includes('especie') || t.includes('nota')) return 'dinheiro';
+  if(t.includes('pix') || t.includes('pics') || t.includes('piques') || t.includes('picks')) return naHora ? 'pix_entrega' : 'pix';
+  if(t.includes('cartao') || t.includes('credito') || t.includes('debito')){
+    if(naHora) return 'cartao_entrega';
+    return 'cartao_salvo';
+  }
+  return null;
+}
+
+async function processarFormaPagamentoV(transcricao){
+  const estado = _estadoFinalizacaoVoz;
+  const t = normalizarTextoV(transcricao);
+  if(t.includes('cancelar')){
+    _estadoFinalizacaoVoz = null;
+    falarVozVitrine('Tudo bem, não finalizei o pedido.');
+    return;
+  }
+  const forma = _lerFormaPagamentoV(t);
+  const op = _opcoesPagamentoV();
+  if(!forma){
+    perguntarFormaPagamentoV('Não entendi.');
+    return;
+  }
+  if(!op[forma]){
+    perguntarFormaPagamentoV('Essa loja não aceita essa forma de pagamento.');
+    return;
+  }
+  estado.formaPagamento = forma;
+  const total = (estado.subtotal + (estado.taxaEntrega || 0)).toFixed(2).replace('.', ',');
+  const nomes = { pix: 'Pix, pelo link', dinheiro: 'dinheiro', pix_entrega: 'Pix na hora', cartao_entrega: 'cartão na hora', cartao_salvo: 'cartão salvo' };
+  if(forma === 'cartao_salvo'){
+    // Cartão salvo cobra na hora — exige o PIN de voz
+    estado.etapa = 'pin';
+    falarVozVitrine(`Pagamento com cartão salvo, total de ${total} reais. Fala seu PIN de voz pra confirmar.`);
+  } else {
+    // Pix pelo link ou pagar na hora: nada é cobrado agora, então basta
+    // confirmar com "sim" (não precisa de PIN nem de cartão)
+    estado.etapa = 'confirmar_sem_cartao';
+    falarVozVitrine(`Pagamento com ${nomes[forma]}, total de ${total} reais. Confirma o pedido? Fala "sim" ou "cancelar".`);
+  }
+}
+
+// Depois do PIN certo, pra tudo que NÃO é cartão salvo
+async function fecharPedidoSemCartaoV(){
+  const estado = _estadoFinalizacaoVoz;
+  document.getElementById('voz-vitrine-status').textContent = '🛒 Fechando o pedido...';
+  try{
+    const session = await pegarSessaoVitrineValida();
+    const resp = await fetch('/.netlify/functions/criar-pedido-vitrine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session ? session.access_token : '') },
+      body: JSON.stringify({
+        profissionalId: estado.profissionalId,
+        itens: estado.itensPayload,
+        formaPagamento: estado.formaPagamento,
+        enderecoEntrega: estado.enderecoEntrega,
+        latitudeEntrega: estado.latitudeEntrega,
+        longitudeEntrega: estado.longitudeEntrega
+      })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if(!resp.ok || !data.ok){
+      falarVozVitrine('Não consegui fechar o pedido: ' + (data.erro || data.error || 'tenta de novo daqui a pouco') + '.');
+      if(data.erro && data.erro.includes('pagamento na entrega')) perguntarFormaPagamentoV('');
+      else _estadoFinalizacaoVoz = null;
+      return;
+    }
+
+    // Tira do carrinho os itens dessa loja
+    carrinhoV = carrinhoV.filter(i => i.profissionalId !== estado.profissionalId);
+    salvarCarrinhoV();
+    renderProdutos();
+    const forma = estado.formaPagamento;
+    _estadoFinalizacaoVoz = null;
+
+    const totalTexto = Number(data.total || 0).toFixed(2).replace('.', ',');
+    const codigo = String(data.codigoConfirmacao || '').split('').join(' ');
+    if(forma === 'pix'){
+      falarVozVitrine(`Pedido feito! Total de ${totalTexto} reais. Mandei o link de pagamento no Papo, a conversa com a loja. Abre ele e escolhe Pix. Fala "abrir papo" pra ir pra lá. Seu código de confirmação é ${codigo}.`);
+    } else {
+      falarVozVitrine(`Pedido feito! Total de ${totalTexto} reais, pagamento na hora. A loja vai confirmar pelo Papo. Seu código de confirmação é ${codigo}. Guarda ele pra informar quando receber.`);
+    }
+  } catch(e){
+    console.error(e);
+    falarVozVitrine('Deu erro ao fechar o pedido. Tenta de novo.');
   }
 }
 
@@ -4650,8 +4770,7 @@ async function processarEtapaFinalizacaoVoz(transcricao){
     }
 
     if(querRetirar && !querEntrega){
-      estado.etapa = 'pin';
-      falarVozVitrine(`Beleza, retirada no local. Seu pedido é de ${estado.subtotal.toFixed(2).replace('.', ',')} reais. Fala seu PIN de voz pra confirmar.`);
+      perguntarFormaPagamentoV(`Beleza, retirada no local. Seu pedido é de ${estado.subtotal.toFixed(2).replace('.', ',')} reais.`);
       return;
     }
 
@@ -4696,6 +4815,27 @@ async function processarEtapaFinalizacaoVoz(transcricao){
   if(estado.etapa === 'endereco'){
     document.getElementById('voz-vitrine-status').textContent = '📍 Calculando frete...';
     await calcularFreteEAvancarParaPin(transcricao, null, null);
+    return;
+  }
+
+  if(estado.etapa === 'forma_pagamento'){
+    await processarFormaPagamentoV(transcricao);
+    return;
+  }
+
+  if(estado.etapa === 'confirmar_sem_cartao'){
+    if(textoNorm.includes('cancelar') || textoNorm === 'nao'){
+      _estadoFinalizacaoVoz = null;
+      falarVozVitrine('Tudo bem, não finalizei o pedido.');
+      return;
+    }
+    if(/\b(sim|sem|isso|confirmo|confirma|pode|ok|beleza|certo)\b/.test(textoNorm)){
+      await fecharPedidoSemCartaoV();
+      return;
+    }
+    const outraForma = _lerFormaPagamentoV(textoNorm);
+    if(outraForma){ await processarFormaPagamentoV(transcricao); return; }
+    falarVozVitrine('Fala "sim" pra confirmar o pedido, ou "cancelar".');
     return;
   }
 
@@ -4751,10 +4891,9 @@ async function calcularFreteEAvancarParaPin(endereco, latitude, longitude){
     estado.enderecoEntrega = endereco;
     estado.latitudeEntrega = dados.latitudeCliente;
     estado.longitudeEntrega = dados.longitudeCliente;
-    estado.etapa = 'pin';
 
     const total = estado.subtotal + estado.taxaEntrega;
-    falarVozVitrine(`Frete de ${estado.taxaEntrega.toFixed(2).replace('.', ',')} reais. Total do pedido: ${total.toFixed(2).replace('.', ',')} reais. Fala seu PIN de voz pra confirmar.`);
+    perguntarFormaPagamentoV(`Frete de ${estado.taxaEntrega.toFixed(2).replace('.', ',')} reais. Total do pedido: ${total.toFixed(2).replace('.', ',')} reais.`);
   } catch(e){
     console.error(e);
     falarVozVitrine('Deu erro ao calcular o frete. Tenta de novo.');
@@ -4801,10 +4940,17 @@ async function processarConfirmacaoPinVoz(transcricao){
       return;
     }
 
+    // Pix ou pagar na hora: não precisa de cartão nem CVV
+    if(estado.formaPagamento && estado.formaPagamento !== 'cartao_salvo'){
+      await fecharPedidoSemCartaoV();
+      return;
+    }
+
     const { data: cartoes } = await supabaseClientV.from('cartoes_salvos_usuario').select('id').eq('user_id', currentUserV.id).limit(1);
     if(!cartoes || cartoes.length === 0){
-      _estadoFinalizacaoVoz = null;
-      falarVozVitrine('PIN confirmado, mas você ainda não tem cartão salvo. Fala "cadastrar cartão" pra guardar um, e depois finaliza o pedido de novo. Sem cartão eu não peço CVV.');
+      // Sem cartão salvo: em vez de desistir, oferece as outras formas
+      estado.formaPagamento = null;
+      perguntarFormaPagamentoV('PIN confirmado, mas você ainda não tem cartão salvo.');
       return;
     }
 

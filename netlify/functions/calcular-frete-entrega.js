@@ -9,6 +9,8 @@ function normalizarEnderecoChaveFrete(rua, numero, cidade, estado){
   return partes.filter(Boolean).join('|');
 }
 
+const { limiteKmDaConfig } = require('./frete-helper');
+
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') {
@@ -127,6 +129,24 @@ exports.handler = async function (event) {
       const dLng = (lngCliente - empresa.longitude) * Math.PI / 180;
       const a = Math.sin(dLat / 2) ** 2 + Math.cos(empresa.latitude * Math.PI / 180) * Math.cos(latCliente * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
       distanciaKm = (R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))) * 1.3; // +30% de margem por não ser rota real
+    }
+
+    // 3b. Limite de distância: endereço mal localizado (ex: "Área Rural,
+    // 00") às vezes cai em outra cidade e gerava frete absurdo. Passou do
+    // limite, pede o endereço de novo (com o local marcado no mapa) em vez
+    // de seguir com o pedido.
+    const limiteKm = limiteKmDaConfig(config);
+    if (distanciaKm > limiteKm) {
+      await responderNoChat(`⚠️ Esse endereço ficou a ${Math.round(distanciaKm)} km da empresa, mais longe que o limite de entrega (${limiteKm} km) — deve ter sido localizado no lugar errado. Preenche o endereço de novo e toca em *📍 Marcar localização exata* pra marcar o ponto certo no mapa.`);
+      await fetch(`${SUPABASE_URL}/rest/v1/atendimento_estado?conversa_id=eq.${conversaId}`, {
+        method: 'PATCH', headers, body: JSON.stringify({ estado: 'aguardando_endereco_entrega' })
+      });
+      await fetch(`${SUPABASE_URL}/rest/v1/mensagens_chat`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ conversa_id: conversaId, remetente_user_id: donoUserId, tipo: 'formulario_endereco', texto: '{}', lida: false, enviado_por_bot: true })
+      });
+      return { statusCode: 200, body: JSON.stringify({ ok: true, longeDemais: true, distanciaKm }) };
     }
 
     const taxaBase = config ? parseFloat(config.taxa_base_entrega || 0) : 0;

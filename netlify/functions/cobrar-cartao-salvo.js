@@ -8,13 +8,15 @@
 // complexidade de reusar cartão salvo entre contas diferentes do Mercado
 // Pago. Pedidos feitos pela tela normal continuam indo direto pra empresa.
 
+const { recalcularPedido } = require('./pedido-preco-helper');
+
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') {
       return { statusCode: 405, body: JSON.stringify({ error: 'method not allowed' }) };
     }
 
-    const { cvv, profissionalId, itens, subtotal, taxaEntrega, enderecoEntrega, latitudeEntrega, longitudeEntrega } = JSON.parse(event.body || '{}');
+    const { cvv, profissionalId, itens, enderecoEntrega, latitudeEntrega, longitudeEntrega } = JSON.parse(event.body || '{}');
     if (!cvv || !profissionalId || !itens || !Array.isArray(itens) || itens.length === 0) {
       return { statusCode: 400, body: JSON.stringify({ error: 'dados incompletos' }) };
     }
@@ -67,7 +69,23 @@ exports.handler = async function (event) {
     }
 
     // 3. Monta e cria o pedido (mesma estrutura usada no checkout normal)
-    const total = (subtotal || 0) + (taxaEntrega || 0);
+    // ⚠️ SEGURANÇA: o valor cobrado NÃO vem mais do navegador (subtotal e
+    // taxaEntrega que o aparelho mandava são ignorados) — é recalculado aqui
+    // com o preço cadastrado de cada produto e o frete calculado no servidor.
+    const recalculo = await recalcularPedido({
+      SUPABASE_URL,
+      headers,
+      profissionalId,
+      itens,
+      temEntrega: !!enderecoEntrega,
+      endereco: enderecoEntrega,
+      latitude: latitudeEntrega,
+      longitude: longitudeEntrega
+    });
+    if (!recalculo.ok) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Não deu pra fechar o pedido: ' + recalculo.erro }) };
+    }
+    const total = recalculo.total;
     const codigoConfirmacao = String(Math.floor(1000 + Math.random() * 9000));
 
     const conversaResp = await fetch(`${SUPABASE_URL}/rest/v1/conversas?profissional_id=eq.${profissionalId}&visitante_user_id=eq.${usuario.id}&select=id`, { headers });
@@ -91,15 +109,15 @@ exports.handler = async function (event) {
         conversa_id: conversaId,
         profissional_id: profissionalId,
         cliente_user_id: usuario.id,
-        itens,
-        subtotal,
-        taxa_entrega: taxaEntrega || 0,
+        itens: recalculo.itens,
+        subtotal: recalculo.subtotal,
+        taxa_entrega: recalculo.taxaEntrega,
         total,
         status: 'aguardando_pagamento',
         codigo_confirmacao: codigoConfirmacao,
         endereco_entrega: enderecoEntrega || null,
-        latitude_entrega: latitudeEntrega || null,
-        longitude_entrega: longitudeEntrega || null
+        latitude_entrega: recalculo.latitudeEntrega,
+        longitude_entrega: recalculo.longitudeEntrega
       })
     });
     const pedidoData = await pedidoResp.json();
