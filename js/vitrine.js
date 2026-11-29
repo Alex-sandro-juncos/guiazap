@@ -1796,11 +1796,9 @@ async function finalizarPedidoCarrinho(profissionalId){
 
   const itensPayload = itensDaEmpresa.map(i => ({ id: i.produtoId, nome: i.nome, preco: i.preco, quantidade: i.quantidade || 1, variacao: (typeof i.variacao === 'string' ? i.variacao : undefined), adicionais: (Array.isArray(i.adicionais) ? i.adicionais : undefined), chave: i.chaveItem }));
   const subtotal = itensDaEmpresa.reduce((soma, i) => soma + precoTextoParaNumeroV(i.preco) * i.quantidade, 0);
-  const codigoConfirmacao = String(Math.floor(1000 + Math.random() * 9000));
-
   // Confere se essa empresa faz entrega — se fizer, pergunta retirada ou
   // entrega, e calcula o frete de verdade antes de criar o pedido
-  const { data: config } = await supabaseClientV.from('atendimento_config').select('faz_entrega').eq('profissional_id', profissionalId).maybeSingle();
+  const { data: config } = await supabaseClientV.from('atendimento_config').select('*').eq('profissional_id', profissionalId).maybeSingle();
 
   let taxaEntrega = 0;
   let enderecoEntrega = null;
@@ -1848,42 +1846,40 @@ async function finalizarPedidoCarrinho(profissionalId){
 
   const total = subtotal + taxaEntrega;
 
-  // Acha ou cria a conversa com essa empresa
-  const { data: existente } = await supabaseClientV.from('conversas').select('id').eq('profissional_id', profissionalId).eq('visitante_user_id', currentUserV.id).maybeSingle();
-  let conversaId = existente ? existente.id : null;
-  if(!conversaId){
-    const { data: nova, error } = await supabaseClientV.from('conversas').insert({ profissional_id: profissionalId, visitante_user_id: currentUserV.id }).select('id').single();
-    if(error){ alert('Erro ao criar a conversa. Tente de novo.'); return; }
-    conversaId = nova.id;
-  }
+  // Escolhe a forma de pagamento (antes só tinha o link do Mercado Pago;
+  // dinheiro/Pix/cartão na hora só existiam no modo voz)
+  const forma = await abrirModalFormaPagamentoV({ cfg: config || {}, temEntrega: !!enderecoEntrega, total });
+  if(!forma) return; // desistiu — o carrinho continua como estava
 
-  // Cria o pedido esperando pagamento. O pagamento é feito de verdade a
-  // seguir, via link do Mercado Pago com o valor exato (produtos + frete).
-  const { error: erroPedido } = await supabaseClientV.from('pedidos').insert({
-    conversa_id: conversaId,
-    profissional_id: profissionalId,
-    cliente_user_id: currentUserV.id,
-    itens: itensPayload,
-    subtotal,
-    taxa_entrega: taxaEntrega,
-    total,
-    status: 'aguardando_pagamento',
-    codigo_confirmacao: codigoConfirmacao,
-    endereco_entrega: enderecoEntrega,
-    latitude_entrega: latitudeEntrega,
-    longitude_entrega: longitudeEntrega
-  });
-  if(erroPedido){ console.error(erroPedido); alert('Erro ao enviar o pedido: ' + (erroPedido.message || JSON.stringify(erroPedido))); return; }
-
-  // Se teve endereço de entrega, manda ele registrado na conversa também
-  if(enderecoEntrega){
-    await supabaseClientV.from('mensagens_chat').insert({
-      conversa_id: conversaId,
-      remetente_user_id: currentUserV.id,
-      tipo: 'texto',
-      texto: `📍 Endereço pra entrega: ${enderecoEntrega}`,
-      lida: false
+  // O pedido é criado no SERVIDOR (preço e frete recalculados lá; o
+  // navegador só diz os produtos e as quantidades)
+  document.getElementById('overlay-calculando-frete').style.display = 'flex';
+  let data = {};
+  let respOk = false;
+  try{
+    const session = await pegarSessaoVitrineValida();
+    const resp = await fetch('/.netlify/functions/criar-pedido-vitrine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (session ? session.access_token : '') },
+      body: JSON.stringify({
+        profissionalId,
+        itens: itensPayload,
+        formaPagamento: forma,
+        enderecoEntrega,
+        latitudeEntrega,
+        longitudeEntrega
+      })
     });
+    data = await resp.json().catch(() => ({}));
+    respOk = resp.ok && data.ok;
+  } catch(e){
+    console.error(e);
+  }
+  document.getElementById('overlay-calculando-frete').style.display = 'none';
+
+  if(!respOk){
+    alert('⚠️ Não consegui fechar o pedido: ' + (data.erro || data.error || 'erro de conexão') + '. Seu carrinho continua guardado, tente de novo.');
+    return;
   }
 
   // Limpa esses itens do carrinho
@@ -1891,17 +1887,54 @@ async function finalizarPedidoCarrinho(profissionalId){
   salvarCarrinhoV();
   fecharCarrinho();
 
-  // Gera o link de pagamento de verdade (mesma função usada pelo atendimento
-  // automático) e manda pro Papo, onde o link vai chegar como mensagem
-  const { data: { session: sessaoAtual } } = await supabaseClientV.auth.getSession();
-  fetch('/.netlify/functions/gerar-link-pagamento', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessaoAtual.access_token}` },
-    body: JSON.stringify({ conversaId, profissionalId })
-  }).catch(e => console.error('erro ao gerar link de pagamento', e));
-
-  alert('🎉 Pedido enviado! Você vai receber o link de pagamento no Papo em instantes.');
+  const totalTexto = Number(data.total || total).toFixed(2).replace('.', ',');
+  if(forma === 'pix'){
+    alert(`🎉 Pedido enviado! Total R$ ${totalTexto}.\nVocê vai receber o link de pagamento no Papo em instantes (dá pra pagar com Pix ou cartão).\n🔑 Seu código de confirmação: ${data.codigoConfirmacao}`);
+  } else {
+    alert(`🎉 Pedido enviado! Total R$ ${totalTexto}, pagamento ${enderecoEntrega ? 'na entrega' : 'na retirada'}.\nA loja vai confirmar pelo Papo.\n🔑 Seu código de confirmação: ${data.codigoConfirmacao}\nGuarde esse código pra informar quando receber.`);
+  }
   window.location.href = `chat.html?empresa=${profissionalId}`;
+}
+
+// Tela de escolha da forma de pagamento (carrinho, pelo toque). Mostra só
+// o que a loja aceita — mesma regra do modo voz e do servidor:
+// na RETIRADA pagar na hora sempre vale; na ENTREGA depende da loja.
+function abrirModalFormaPagamentoV({ cfg, temEntrega, total }){
+  const naHoraPode = !temEntrega || !!cfg.aceita_pagamento_entrega;
+  const quando = temEntrega ? 'na entrega' : 'na retirada';
+  const opcoes = [{ forma: 'pix', icone: '💳', texto: 'Pagar agora (Pix ou cartão)', sub: 'link do Mercado Pago no Papo' }];
+  if(naHoraPode && cfg.aceita_dinheiro !== false) opcoes.push({ forma: 'dinheiro', icone: '💵', texto: `Dinheiro ${quando}`, sub: 'leve o valor certo ou combine o troco no Papo' });
+  if(naHoraPode && cfg.aceita_pix !== false) opcoes.push({ forma: 'pix_entrega', icone: '📲', texto: `Pix ${quando}`, sub: 'paga na hora de receber' });
+  if(naHoraPode && cfg.aceita_cartao !== false) opcoes.push({ forma: 'cartao_entrega', icone: '🏧', texto: `Cartão ${quando}`, sub: 'na maquininha' });
+
+  return new Promise(resolve => {
+    const antigo = document.getElementById('overlay-forma-pagamento');
+    if(antigo) antigo.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'overlay-forma-pagamento';
+    overlay.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:9998; display:flex; align-items:center; justify-content:center; padding:20px;';
+    overlay.innerHTML = `
+      <div style="background:white; border-radius:14px; padding:20px; max-width:360px; width:100%; box-shadow:0 10px 40px rgba(0,0,0,0.3);">
+        <div style="font-weight:800; font-size:1.05rem; margin-bottom:4px;">Como você quer pagar?</div>
+        <div style="font-size:0.85rem; color:#666; margin-bottom:14px;">Total: <strong>R$ ${Number(total).toFixed(2).replace('.', ',')}</strong></div>
+        ${opcoes.map(o => `
+          <button type="button" data-forma="${o.forma}" style="display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:12px; margin-bottom:8px; border-radius:10px; border:1px solid #ddd; background:white; cursor:pointer;">
+            <span style="font-size:1.4rem;">${o.icone}</span>
+            <span><span style="display:block; font-weight:700; font-size:0.95rem;">${o.texto}</span><span style="display:block; font-size:0.78rem; color:#777;">${o.sub}</span></span>
+          </button>`).join('')}
+        ${!naHoraPode ? '<div style="font-size:0.78rem; color:#7c4a03; background:#fff3cd; padding:8px; border-radius:8px; margin-bottom:8px;">Essa loja não aceita pagamento na entrega — só pagando agora.</div>' : ''}
+        <button type="button" data-forma="" style="width:100%; padding:10px; border-radius:8px; border:none; background:#eee; font-weight:700; cursor:pointer;">Voltar</button>
+      </div>
+    `;
+    overlay.addEventListener('click', (ev) => {
+      const botao = ev.target.closest('button[data-forma]');
+      if(!botao && ev.target !== overlay) return;
+      const escolhida = botao ? botao.getAttribute('data-forma') : '';
+      overlay.remove();
+      resolve(escolhida || null);
+    });
+    document.body.appendChild(overlay);
+  });
 }
 
 // Mostra uma tela de aviso antes de abrir um link externo cadastrado pelo

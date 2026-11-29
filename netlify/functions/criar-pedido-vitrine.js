@@ -1,5 +1,5 @@
-// Fecha um pedido da Vitrine SEM cartão salvo — usado pelo modo voz quando
-// a pessoa escolhe pagar com:
+// Fecha um pedido da Vitrine SEM cartão salvo — usado pelo carrinho (toque)
+// e pelo modo voz quando a pessoa escolhe pagar com:
 //   'pix'            → Pix agora: cria o pedido e manda o link do Mercado
 //                      Pago no Papo (lá dá pra pagar com Pix)
 //   'dinheiro'       → dinheiro na entrega/retirada
@@ -123,6 +123,21 @@ exports.handler = async function (event) {
 
     const totalTexto = recalculo.total.toFixed(2).replace('.', ',');
 
+    // Endereço de entrega registrado na conversa (a loja vê no Papo)
+    if (temEntrega) {
+      await fetch(`${SUPABASE_URL}/rest/v1/mensagens_chat`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          conversa_id: conversaId,
+          remetente_user_id: usuario.id,
+          tipo: 'texto',
+          texto: `📍 Endereço pra entrega: ${String(enderecoEntrega).slice(0, 500)}`,
+          lida: false
+        })
+      });
+    }
+
     // 5a. Pix agora: gera o link do Mercado Pago (a mesma function usada
     // pelo carrinho e pelo robô) — ele chega como mensagem no Papo
     if (!forma.naEntrega) {
@@ -143,7 +158,7 @@ exports.handler = async function (event) {
         conversa_id: conversaId,
         remetente_user_id: usuario.id,
         tipo: 'texto',
-        texto: `🛒 Pedido feito por voz — ${recalculo.itens.map(i => `${i.quantidade}x ${i.nome}`).join(', ')}\n💰 Total: R$ ${totalTexto} (pagamento: ${forma.texto}${temEntrega ? ', na entrega' : ', na retirada'})\n🔑 Código de confirmação: ${codigoConfirmacao}`,
+        texto: `🛒 Pedido feito pela Vitrine — ${recalculo.itens.map(i => `${i.quantidade}x ${i.nome}`).join(', ')}\n💰 Total: R$ ${totalTexto} (pagamento: ${forma.texto}${temEntrega ? ', na entrega' : ', na retirada'})\n🔑 Código de confirmação: ${codigoConfirmacao}`,
         lida: false
       })
     });
