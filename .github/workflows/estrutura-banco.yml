@@ -1,0 +1,68 @@
+# Guarda a estrutura do banco (tabelas, regras/RLS, funções, gatilhos,
+# permissões) no arquivo sql/estrutura-banco.sql. Só a estrutura: nenhum
+# dado de cliente vai pro repositório.
+#
+# Roda sozinho todo dia de madrugada e também pelo botão "Run workflow"
+# (GitHub → Actions → Estrutura do banco). Só cria commit se algo mudou.
+#
+# Precisa do segredo SUPABASE_DB_URL (Settings → Secrets and variables →
+# Actions) com o endereço "Session pooler" do Supabase, já com a senha.
+
+name: Estrutura do banco
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'   # 03:17 no horário de Brasília
+
+permissions:
+  contents: write
+
+jobs:
+  salvar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar pg_dump 17
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Exportar a estrutura
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Falta o segredo SUPABASE_DB_URL no GitHub."
+            exit 1
+          fi
+          /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
+            --schema-only --schema=public --no-owner --quote-all-identifiers \
+            > /tmp/estrutura.sql
+          # Tira as linhas \restrict que mudam a cada exportação
+          grep -v -E '^\\(un)?restrict ' /tmp/estrutura.sql > /tmp/estrutura-limpa.sql
+
+      - name: Conferir se não tem chave ou senha escrita no banco
+        run: |
+          if grep -n -E 'eyJhbGciOi|APP_USR-[0-9]|sk_live_|sk-[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9._-]{30,}' /tmp/estrutura-limpa.sql; then
+            echo "::error::Achei algo parecido com uma chave/token dentro de uma função do banco. Não vou publicar. Tire a chave da função (use um segredo) e rode de novo."
+            exit 1
+          fi
+
+      - name: Salvar no repositório se mudou
+        run: |
+          mkdir -p sql
+          cp /tmp/estrutura-limpa.sql sql/estrutura-banco.sql
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sql/estrutura-banco.sql
+          if git diff --cached --quiet; then
+            echo "Nada mudou na estrutura do banco."
+          else
+            git commit -m "banco: estrutura atualizada automaticamente"
+            git push
+          fi
