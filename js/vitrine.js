@@ -3153,8 +3153,27 @@ function pararModoVozVitrine(){
   }
 }
 
+// Cada fala ganha um número. Antes, quando uma fala era interrompida por
+// outra (ex: "Pegando sua localização..." e logo depois o frete), o
+// "terminei de falar" e o tempo-limite da fala ANTIGA disparavam no meio da
+// NOVA e bagunçavam o microfone — às vezes ele parava de ouvir de vez e o
+// pedido "travava" esperando resposta. Agora só a fala mais recente mexe
+// no microfone.
+let _idFalaVitrine = 0;
+
+function _religarEscutaVitrine(){
+  if(!_vozVitrineAtiva || !_vozVitrineReconhecimento) return;
+  try{
+    _vozVitrineReconhecimento.start();
+  } catch(e){
+    // Já estava ligado (normal) — ou travado: nesse caso o vigia recria
+  }
+  _vozVitrineUltimoSinalDeVida = Date.now();
+}
+
 function falarVozVitrine(texto){
   _ultimoTextoFaladoVitrine = texto;
+  const idEstaFala = ++_idFalaVitrine;
   // Pausa a escuta enquanto fala — sem isso, o microfone "ouviria" a
   // própria voz do site e ficaria confuso (efeito eco)
   _vozVitrineFalando = true;
@@ -3167,22 +3186,22 @@ function falarVozVitrine(texto){
   fala.lang = 'pt-BR';
   fala.rate = 1;
 
-  fala.onend = () => {
+  const terminou = () => {
+    if(idEstaFala !== _idFalaVitrine) return; // já tem outra fala mais nova
+    if(!_vozVitrineFalando) return;          // já foi tratado
     document.getElementById('voz-vitrine-indicador').style.background = '#6b46c1';
-    document.getElementById('voz-vitrine-status').textContent = '🎙️ Pode falar';
+    // Mantém o que foi perguntado na tela (ajuda a lembrar a pergunta)
+    document.getElementById('voz-vitrine-status').textContent = '🎙️ Pode falar — ' + texto;
     _vozVitrineFalando = false;
-    if(_vozVitrineAtiva){
-      try{ _vozVitrineReconhecimento.start(); } catch(e){}
-    }
+    _religarEscutaVitrine();
   };
+  fala.onend = terminou;
+  fala.onerror = terminou;
 
-  _vozVitrineSynth.speak(fala)
-  setTimeout(() => {
-    _vozVitrineFalando = false;
-    if(_vozVitrineReconhecimento){
-      try{ _vozVitrineReconhecimento.start(); } catch(e){}
-    }
-  }, Math.max(6000, (texto || '').length * 90));;
+  _vozVitrineSynth.speak(fala);
+  // Garantia: alguns celulares não avisam quando terminam de falar (bem
+  // comum em frase longa) — depois do tempo estimado, libera o microfone
+  setTimeout(terminou, Math.max(5000, (texto || '').length * 75 + 1500));
 }
 
 let _estadoPessoaEmpresaVoz = null;
@@ -4706,11 +4725,11 @@ function perguntarFormaPagamentoV(prefixo){
   estado.etapa = 'forma_pagamento';
   const op = _opcoesPagamentoV();
   const quando = estado.enderecoEntrega ? 'na entrega' : 'na retirada';
-  const partes = ['"Pix" pra pagar agora pelo link'];
-  if(op.dinheiro) partes.push(`"dinheiro" ${quando}`);
-  if(op.cartao_entrega) partes.push(`"cartão ${quando}"`);
-  partes.push('ou "cartão salvo"');
-  falarVozVitrine(`${prefixo ? prefixo + ' ' : ''}Como você quer pagar? Fala ${partes.join(', ')}.`);
+  const partes = ['Pix'];
+  if(op.dinheiro) partes.push('dinheiro');
+  if(op.cartao_entrega) partes.push(`cartão ${quando}`);
+  partes.push('ou cartão salvo');
+  falarVozVitrine(`${prefixo ? prefixo + ' ' : ''}Como quer pagar? ${partes.join(', ')}?`);
 }
 
 function _lerFormaPagamentoV(t){
