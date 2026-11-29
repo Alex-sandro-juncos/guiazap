@@ -166,6 +166,9 @@ function _criarReconhecimentoMapa(Api){
 
 function pararModoVozMapa(){
   _vozMapaAtiva = false;
+  // Desligou = desliga de vez: sem isso a marca de "modo voz permanente"
+  // continuava salva e o modo voz ligava sozinho na próxima página/abertura
+  if(typeof desativarModoVozPermanente === 'function') desativarModoVozPermanente();
   clearInterval(_vozMapaVigia);
   if(_vozMapaReconhecimento){
     _vozMapaReconhecimento.onresult = null;

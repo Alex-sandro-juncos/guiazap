@@ -895,6 +895,9 @@ function _criarReconhecimentoAgenda(Api){
 
 function pararModoVozAgenda(){
   _vozAgendaAtiva = false;
+  // Desligou = desliga de vez: sem isso a marca de "modo voz permanente"
+  // continuava salva e o modo voz ligava sozinho na próxima página/abertura
+  if(typeof desativarModoVozPermanente === 'function') desativarModoVozPermanente();
   clearInterval(_vozAgendaVigia);
   if(_vozAgendaReconhecimento){
     _vozAgendaReconhecimento.onresult = null;

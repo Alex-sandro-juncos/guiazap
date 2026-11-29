@@ -369,6 +369,9 @@ function _criarReconhecimentoMeusPedidos(Api){
 
 function pararModoVozMeusPedidos(){
   _vozMeusPedidosAtiva = false;
+  // Desligou = desliga de vez: sem isso a marca de "modo voz permanente"
+  // continuava salva e o modo voz ligava sozinho na próxima página/abertura
+  if(typeof desativarModoVozPermanente === 'function') desativarModoVozPermanente();
   clearInterval(_vozMeusPedidosVigia);
   if(_vozMeusPedidosReconhecimento){
     _vozMeusPedidosReconhecimento.onresult = null;

@@ -307,6 +307,9 @@ function _criarReconhecimentoPacotes(Api){
 
 function pararModoVozPacotes(){
   _vozPacotesAtiva = false;
+  // Desligou = desliga de vez: sem isso a marca de "modo voz permanente"
+  // continuava salva e o modo voz ligava sozinho na próxima página/abertura
+  if(typeof desativarModoVozPermanente === 'function') desativarModoVozPermanente();
   _vozPacotesFalando = false;
   clearInterval(_vozPacotesVigia);
   if(_vozPacotesReconhecimento){

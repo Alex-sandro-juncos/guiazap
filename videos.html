@@ -328,6 +328,9 @@ function _criarReconhecimentoVideos(Api){
 
 function pararModoVozVideos(){
   _vozVideosAtiva = false;
+  // Desligou = desliga de vez: sem isso a marca de "modo voz permanente"
+  // continuava salva e o modo voz ligava sozinho na próxima página/abertura
+  if(typeof desativarModoVozPermanente === 'function') desativarModoVozPermanente();
   _vozVideosFalando = false;
   clearInterval(_vozVideosVigia);
   if(_vozVideosReconhecimento){
