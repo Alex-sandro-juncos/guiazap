@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Papo — GuiaZap</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="stylesheet" href="css/style.css?v=20260925">
+<style>
+  body.papo-nova-pagina {
+    margin: 0;
+    background: #f7f5f0;
+  }
+  .papo-nova-topo {
+    background: var(--verde-whats, #1aa67a);
+    color: white;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .papo-nova-topo a.papo-nova-voltar {
+    color: white;
+    text-decoration: none;
+    font-size: 1.3rem;
+    line-height: 1;
+    opacity: 0.9;
+  }
+  .papo-nova-topo .papo-nova-titulo { font-weight: 800; }
+  .papo-nova-conteudo { max-width: 480px; margin: 0 auto; padding: 16px 15px 40px; }
+</style>
+</head>
+<body class="papo-nova-pagina">
+
+  <div class="papo-nova-topo">
+    <a href="chat.html" class="papo-nova-voltar">←</a>
+    <div class="papo-nova-titulo">Papo</div>
+  </div>
+
+  <div class="papo-nova-conteudo" id="papo-nova-conteudo">
+    <!-- Conteúdo da página vai aqui. Me diga o que ela deve mostrar e fazer,
+         e eu preencho essa parte. -->
+    <p>Página em construção.</p>
+  </div>
+
+<script src="config.js"></script>
+<script src="js/captura-erros.js"></script>
+<script>
+  const supabaseClientPapoNova = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  async function initPapoNova(){
+    const { data: { session } } = await supabaseClientPapoNova.auth.getSession();
+    if(!session){
+      window.location.href = 'index.html';
+      return;
+    }
+    // TODO: carregar os dados que essa tela precisa mostrar.
+  }
+
+  initPapoNova();
+</script>
+</body>
+</html>

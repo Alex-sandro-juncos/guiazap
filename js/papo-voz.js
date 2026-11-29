@@ -104,6 +104,7 @@ function atualizarBotaoModoInterpretePapo(){
 }
 
 async function _extrairDigitosDaFalaPapo(texto){
+  if(typeof extrairDigitosFaladosComum === 'function') return extrairDigitosFaladosComum(texto);
   const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9' };
   const normalizado = normalizarVozPapo(texto).replace(/[.,;!?\-]/g, ' ');
   const palavras = normalizado.split(/\s+/);
@@ -144,7 +145,10 @@ async function processarComandoDesativarInterpretePapo(transcricao){
     return;
   }
 
-  const pinFalado = await _extrairDigitosDaFalaPapo(transcricao);
+  const pinFalado = (typeof juntarDigitosFaladosComum === 'function')
+    ? juntarDigitosFaladosComum(transcricao, 'pin_papo', 4)
+    : await _extrairDigitosDaFalaPapo(transcricao);
+  if(pinFalado === null) return; // falou só um pedaço — espera o resto
   if(!pinFalado || pinFalado.length < 4){
     falarVozPapo('Não entendi o PIN. Fala os números de novo, ou fala "cancelar".');
     return;

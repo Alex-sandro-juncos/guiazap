@@ -339,3 +339,51 @@ function melhorTranscricaoVoz(resultado, nomesExtras){
   }
   return melhor;
 }
+
+// ---------- NÚMEROS FALADOS (PIN de voz) ----------
+// Mesmo jeito da Vitrine, pra Página principal e Papo entenderem igual:
+// "um dois três quatro", "meia" (= 6), dezenas ("trinta e quatro" = 34),
+// "dezesseis", algarismos, e o PIN falado em pedaços com pausa.
+const _UNIDADES_FALADAS_COMUM = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, meia:6, sete:7, oito:8, nove:9 };
+const _DEZ_A_DEZENOVE_COMUM = { dez:10, onze:11, doze:12, treze:13, quatorze:14, catorze:14, quinze:15, dezesseis:16, dezeseis:16, dezessete:17, dezesete:17, dezoito:18, dezenove:19 };
+const _DEZENAS_COMUM = { vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60, setenta:70, oitenta:80, noventa:90 };
+
+function extrairDigitosFaladosComum(texto){
+  const normalizado = String(texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.,;!?\-\/]/g, ' ');
+  const palavras = normalizado.split(/\s+/).filter(Boolean);
+  let digitos = '';
+  for(let k = 0; k < palavras.length; k++){
+    const w = palavras[k];
+    if(/^\d+$/.test(w)){ digitos += w; continue; }
+    if(_DEZENAS_COMUM[w] !== undefined){
+      if(palavras[k + 1] === 'e' && _UNIDADES_FALADAS_COMUM[palavras[k + 2]] > 0){
+        digitos += String(_DEZENAS_COMUM[w] + _UNIDADES_FALADAS_COMUM[palavras[k + 2]]);
+        k += 2;
+      } else {
+        digitos += String(_DEZENAS_COMUM[w]);
+      }
+      continue;
+    }
+    if(_DEZ_A_DEZENOVE_COMUM[w] !== undefined){ digitos += String(_DEZ_A_DEZENOVE_COMUM[w]); continue; }
+    if(_UNIDADES_FALADAS_COMUM[w] !== undefined){ digitos += String(_UNIDADES_FALADAS_COMUM[w]); continue; }
+  }
+  return digitos;
+}
+
+// Junta os pedaços que chegam em sequência (até 6 s entre um e outro).
+// Devolve os dígitos completos, ou null se ainda está esperando o resto.
+let _digitosParciaisComum = { digitos: '', quando: 0, contexto: null };
+function juntarDigitosFaladosComum(transcricao, contexto, minimo){
+  const novos = extrairDigitosFaladosComum(transcricao);
+  const agora = Date.now();
+  let acumulado = novos;
+  if(_digitosParciaisComum.digitos && _digitosParciaisComum.contexto === contexto && agora - _digitosParciaisComum.quando < 6000 && novos){
+    acumulado = _digitosParciaisComum.digitos + novos;
+  }
+  if(acumulado && acumulado.length < minimo){
+    _digitosParciaisComum = { digitos: acumulado, quando: agora, contexto };
+    return null;
+  }
+  _digitosParciaisComum = { digitos: '', quando: 0, contexto: null };
+  return acumulado;
+}

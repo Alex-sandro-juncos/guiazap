@@ -4840,7 +4840,10 @@ async function processarComandoDesativarSomenteVozIndex(transcricao){
     return;
   }
 
-  const pinFalado = extrairDigitosDaFalaIndex(transcricao);
+  const pinFalado = (typeof juntarDigitosFaladosComum === 'function')
+    ? juntarDigitosFaladosComum(transcricao, 'pin_index', 4)
+    : extrairDigitosDaFalaIndex(transcricao);
+  if(pinFalado === null) return; // falou só um pedaço — espera o resto
   if(!pinFalado || pinFalado.length < 4){
     falarVozIndex('Não entendi o PIN. Fala os números de novo, ou fala "cancelar".');
     return;
@@ -4872,6 +4875,7 @@ async function processarComandoDesativarSomenteVozIndex(transcricao){
 }
 
 function extrairDigitosDaFalaIndex(texto){
+  if(typeof extrairDigitosFaladosComum === 'function') return extrairDigitosFaladosComum(texto);
   const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9' };
   const normalizado = normalizarTexto(texto);
   const palavras = normalizado.split(/\s+/);
