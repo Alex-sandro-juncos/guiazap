@@ -4178,16 +4178,60 @@ let _aguardandoPinVozParaFinalizar = null; // não usada mais — mantida só pr
 
 // Converte fala tipo "um dois três quatro" ou "1234" num PIN só de dígitos —
 // o reconhecimento de voz às vezes escreve os números por extenso
+// Converte o que a pessoa falou em dígitos. Entende:
+//  - números soltos ou juntos: "1234", "12 34", "1.234", "1-2-3-4"
+//  - palavras: "um dois três quatro", "meia" (= 6, como se fala no Brasil)
+//  - dezenas: "doze trinta e quatro" → 1234, "vinte e um" → 21
+// Antes só entendia dígito por dígito ("um dois três quatro") — quem falava
+// "doze trinta e quatro" ou "meia" tinha o PIN recusado.
+const _UNIDADES_FALADAS_V = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, meia:6, sete:7, oito:8, nove:9 };
+const _DEZ_A_DEZENOVE_V = { dez:10, onze:11, doze:12, treze:13, quatorze:14, catorze:14, quinze:15, dezesseis:16, dezeseis:16, dezessete:17, dezesete:17, dezoito:18, dezenove:19 };
+const _DEZENAS_V = { vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60, setenta:70, oitenta:80, noventa:90 };
+
 function extrairDigitosDaFala(texto){
-  const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9' };
-  const normalizado = normalizarTextoV(texto).replace(/[.,;!?\-]/g, ' ');
-  const palavras = normalizado.split(/\s+/);
+  const normalizado = normalizarTextoV(texto).replace(/[.,;!?\-\/]/g, ' ');
+  const palavras = normalizado.split(/\s+/).filter(Boolean);
   let digitos = '';
-  palavras.forEach(palavra => {
-    if(/^\d+$/.test(palavra)) digitos += palavra;
-    else if(mapaNumeros[palavra] !== undefined) digitos += mapaNumeros[palavra];
-  });
+  for(let k = 0; k < palavras.length; k++){
+    const w = palavras[k];
+    if(/^\d+$/.test(w)){ digitos += w; continue; }
+    if(_DEZENAS_V[w] !== undefined){
+      // "trinta e quatro" → 34; "trinta" sozinho → 30
+      if(palavras[k + 1] === 'e' && _UNIDADES_FALADAS_V[palavras[k + 2]] !== undefined && _UNIDADES_FALADAS_V[palavras[k + 2]] > 0){
+        digitos += String(_DEZENAS_V[w] + _UNIDADES_FALADAS_V[palavras[k + 2]]);
+        k += 2;
+      } else {
+        digitos += String(_DEZENAS_V[w]);
+      }
+      continue;
+    }
+    if(_DEZ_A_DEZENOVE_V[w] !== undefined){ digitos += String(_DEZ_A_DEZENOVE_V[w]); continue; }
+    if(_UNIDADES_FALADAS_V[w] !== undefined){ digitos += String(_UNIDADES_FALADAS_V[w]); continue; }
+  }
   return digitos;
+}
+
+// O celular costuma "fechar" a frase numa pausa — quem fala o PIN devagar
+// ("um... dois... três... quatro") chegava aqui em pedaços e cada pedaço
+// era recusado. Agora os pedaços que chegam em sequência (até 6 segundos
+// entre um e outro) são juntados até formar o tamanho mínimo.
+let _digitosParciaisV = { digitos: '', quando: 0, contexto: null };
+
+// Retorna os dígitos completos, ou null se ainda está esperando o resto
+// (aí quem chamou não responde nada — só espera a próxima fala).
+function juntarDigitosFaladosV(transcricao, contexto, minimo){
+  const novos = extrairDigitosDaFala(transcricao);
+  const agora = Date.now();
+  let acumulado = novos;
+  if(_digitosParciaisV.digitos && _digitosParciaisV.contexto === contexto && agora - _digitosParciaisV.quando < 6000 && novos){
+    acumulado = _digitosParciaisV.digitos + novos;
+  }
+  if(acumulado && acumulado.length < minimo){
+    _digitosParciaisV = { digitos: acumulado, quando: agora, contexto };
+    return null;
+  }
+  _digitosParciaisV = { digitos: '', quando: 0, contexto: null };
+  return acumulado;
 }
 
 // ---------- MODO SOMENTE VOZ (bloqueia toque na tela) ----------
@@ -4256,7 +4300,8 @@ async function processarComandoDesativarSomenteVoz(transcricao){
     return;
   }
 
-  const pinFalado = extrairDigitosDaFala(transcricao);
+  const pinFalado = juntarDigitosFaladosV(transcricao, 'pin_destravar', 4);
+  if(pinFalado === null) return; // veio só um pedaço — espera o resto
   if(!pinFalado || pinFalado.length < 4){
     falarVozVitrine('Não entendi o PIN. Fala os números de novo, ou fala "cancelar".');
     return;
@@ -4718,8 +4763,16 @@ async function calcularFreteEAvancarParaPin(endereco, latitude, longitude){
 }
 
 async function processarConfirmacaoPinVoz(transcricao){
-  const pinFalado = extrairDigitosDaFala(transcricao);
   const estado = _estadoFinalizacaoVoz;
+  if(normalizarTextoV(transcricao).includes('cancelar')){
+    _digitosParciaisV = { digitos: '', quando: 0, contexto: null };
+  }
+  const pinFalado = juntarDigitosFaladosV(transcricao, 'pin_pagamento', 4);
+  if(pinFalado === null){
+    // Veio só um pedaço (ex: "um dois") — espera o resto sem interromper
+    document.getElementById('voz-vitrine-status').textContent = '🔐 Ouvindo o PIN... continua falando';
+    return;
+  }
 
   if(!pinFalado || pinFalado.length < 4){
     falarVozVitrine('Não entendi o PIN direito. Fala os números de novo, um por um.');
@@ -4765,8 +4818,12 @@ async function processarConfirmacaoPinVoz(transcricao){
 }
 
 async function processarConfirmacaoCvvVoz(transcricao){
-  const cvvFalado = extrairDigitosDaFala(transcricao);
   const estado = _estadoFinalizacaoVoz;
+  const cvvFalado = juntarDigitosFaladosV(transcricao, 'cvv', 3);
+  if(cvvFalado === null){
+    document.getElementById('voz-vitrine-status').textContent = '💳 Ouvindo o CVV... continua falando';
+    return;
+  }
 
   if(!cvvFalado || cvvFalado.length < 3){
     falarVozVitrine('Não entendi o código de segurança. Fala os números do CVV de novo.');
@@ -4843,15 +4900,7 @@ async function pinLocalConfereVitrine(pin){
 }
 
 function extrairDigitosDaFalaVitrine(texto){
-  const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9' };
-  const normalizado = normalizarTextoV(texto).replace(/[.,;!?\-]/g, ' ');
-  const palavras = normalizado.split(/\s+/);
-  let digitos = '';
-  palavras.forEach(palavra => {
-    if(/^\d+$/.test(palavra)) digitos += palavra;
-    else if(mapaNumeros[palavra] !== undefined) digitos += mapaNumeros[palavra];
-  });
-  return digitos;
+  return extrairDigitosDaFala(texto);
 }
 
 function obterDeviceTokenPinV(){
@@ -4971,7 +5020,9 @@ async function processarEtapaConfigurarPinVoz(transcricao){
     return true;
   }
 
-  const digitos = extrairDigitosDaFalaVitrine(transcricao);
+  const _soPedacoPin = extrairDigitosDaFalaVitrine(transcricao);
+  const digitos = _soPedacoPin ? juntarDigitosFaladosV(transcricao, 'configurar_pin_' + estado.etapa, 4) : '';
+  if(digitos === null) return true; // veio só um pedaço — espera o resto
 
   if(!digitos){
     // Não achou NENHUM número na fala — provavelmente a pessoa mudou de

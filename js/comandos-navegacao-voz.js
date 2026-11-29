@@ -292,7 +292,9 @@ const _PALAVRAS_COMANDO_VOZ = [
   'carrinho','comprar','quero','adicionar','tirar','remover','so','somente','apenas','um','uma','dois','duas',
   'tres','quatro','cinco','seis','sete','oito','nove','dez','zero','retirar','retirada','entrega','casa','receber',
   'buscar','procurar','vitrine','inicio','pagina','papo','chat','mensagem','ligar','cardapio','menu','pin',
-  'endereco','rua','numero','bairro','cidade','esvaziar','limpar','descartar','ver','abrir','voltar','proximo','anterior'
+  'endereco','rua','numero','bairro','cidade','esvaziar','limpar','descartar','ver','abrir','voltar','proximo','anterior',
+  'meia','onze','doze','treze','quatorze','catorze','quinze','dezesseis','dezessete','dezoito','dezenove',
+  'vinte','trinta','quarenta','cinquenta','sessenta','setenta','oitenta','noventa','cvv','codigo'
 ];
 
 let _cacheVocabularioVoz = { chave: null, palavras: null };
@@ -328,7 +330,7 @@ function melhorTranscricaoVoz(resultado, nomesExtras){
     if(!texto) continue;
     const palavras = _normalizarVozAlt(texto).split(/\s+/).filter(Boolean);
     if(palavras.length === 0) continue;
-    const conhecidas = palavras.filter(w => vocabulario.has(w) || vocabulario.has(w.replace(/s$/, ''))).length;
+    const conhecidas = palavras.filter(w => /^\d+$/.test(w) || vocabulario.has(w) || vocabulario.has(w.replace(/s$/, ''))).length;
     // nota: proporção de palavras conhecidas + um pouco da confiança do
     // celular + um bônus pequeno pra ordem original (desempate)
     const confianca = typeof alt.confidence === 'number' && alt.confidence > 0 ? alt.confidence : 0;
