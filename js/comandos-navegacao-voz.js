@@ -39,7 +39,10 @@ async function chamarIAGenericaVoz(texto, contexto, acoesDisponiveis, dadosConte
     const token = await _pegarSessionTokenGenerico();
     if(!token) return null;
 
+    const _ctrl = new AbortController();
+    const _tempo = setTimeout(() => _ctrl.abort(), 12000);
     const resp = await fetch('/.netlify/functions/interpretar-comando-voz-generico', {
+      signal: _ctrl.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ texto, contexto, acoesDisponiveis, dadosContexto })
@@ -209,6 +212,55 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     fala: 'Indo pra tela de pacotes...',
     gatilhos: ['=pacotes', 'ver pacotes', 'ver planos', 'quero cadastrar minha empresa', 'cadastrar empresa', 'cadastrar minha empresa', 'quero anunciar', 'ver precos', 'ver preços'],
     palavrasChave: ['pacotes', 'planos', 'cadastrar empresa']
+  },
+  // ---- Telas de gerenciamento (antes não tinha como ir pra elas por voz)
+  {
+    arquivo: 'meular.html',
+    fala: 'Indo pro Meu Lar...',
+    gatilhos: ['=meu lar', 'meu lar', 'contas da casa', 'gastos da casa', 'despesas da casa'],
+    palavrasChave: ['meu lar']
+  },
+  {
+    arquivo: 'meuagro.html',
+    fala: 'Indo pro Meu Agro...',
+    gatilhos: ['=meu agro', 'meu agro', 'minha lavoura', 'minha roca', 'minha roça', 'meu sitio', 'meu sítio', 'minha fazenda', 'minha plantacao', 'minha plantação'],
+    palavrasChave: ['meu agro', 'lavoura']
+  },
+  {
+    arquivo: 'gerenciar.html',
+    fala: 'Indo pro Painel...',
+    gatilhos: ['=painel', '=meu painel', 'meu painel', 'painel da empresa', 'painel de gestao', 'painel de gestão', 'resumo da empresa'],
+    palavrasChave: ['painel']
+  },
+  {
+    arquivo: 'empresa.html',
+    fala: 'Indo pro gerenciamento da empresa...',
+    gatilhos: ['=gerenciar empresa', 'gerenciar empresa', 'gerenciar minha empresa', 'gerenciamento da empresa', '=minha empresa', 'estoque da empresa', 'meu estoque', 'meus clientes', 'minha equipe'],
+    palavrasChave: ['gerenciar empresa', 'minha empresa', 'estoque']
+  },
+  {
+    arquivo: 'financeiro.html',
+    fala: 'Indo pro Financeiro...',
+    gatilhos: ['=financeiro', 'meu financeiro', 'financeiro da empresa', 'fluxo de caixa', 'minhas despesas', 'minhas receitas', 'lancar despesa', 'lançar despesa'],
+    palavrasChave: ['financeiro', 'fluxo de caixa', 'despesas']
+  },
+  {
+    arquivo: 'pdv.html',
+    fala: 'Indo pro caixa, o PDV...',
+    gatilhos: ['=pdv', '=caixa', 'abrir o caixa', 'abre o caixa', 'frente de caixa', 'ponto de venda', 'vender no balcao', 'vender no balcão'],
+    palavrasChave: ['pdv', 'ponto de venda', 'frente de caixa']
+  },
+  {
+    arquivo: 'entregas.html',
+    fala: 'Indo pras suas entregas...',
+    gatilhos: ['=entregas', '=minhas entregas', 'minhas entregas', 'entregas do motoboy', 'minhas corridas de entrega'],
+    palavrasChave: ['minhas entregas']
+  },
+  {
+    arquivo: 'relatorio.html',
+    fala: 'Indo pro relatório...',
+    gatilhos: ['=relatorio', '=relatório', 'relatorio da empresa', 'relatório da empresa', 'meu relatorio', 'meu relatório', 'relatorio de vendas', 'relatório de vendas'],
+    palavrasChave: ['relatorio', 'relatório']
   }
 ];
 
@@ -289,7 +341,10 @@ async function verificarNavegacaoUniversalPorVozComIA(textoNormalizado, textoOri
   if(localMatch) return localMatch;
 
   try{
+    const _ctrl = new AbortController();
+    const _tempo = setTimeout(() => _ctrl.abort(), 12000);
     const resp = await fetch('/.netlify/functions/interpretar-navegacao-universal-voz', {
+      signal: _ctrl.signal,
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ texto: textoOriginal, paginaAtual })

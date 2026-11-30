@@ -99,6 +99,14 @@ const DESCRICAO_PAGINAS = `
 - privacidade.html: política de privacidade (como os dados pessoais são tratados, LGPD)
 - contato.html: falar com o GuiaZap / suporte / fale conosco
 - depoimentos.html: depoimentos de quem usa o GuiaZap, e deixar um depoimento
+- meular.html: Meu Lar — contas, gastos e organização da casa
+- meuagro.html: Meu Agro — lavoura, sítio, fazenda, criação
+- gerenciar.html: Painel da empresa — resumo de vendas do dia, caixa, estoque baixo, contas a pagar
+- empresa.html: Gerenciar empresa — estoque, clientes, equipe, pedidos internos da empresa
+- financeiro.html: Financeiro — receitas, despesas, fluxo de caixa
+- pdv.html: PDV / caixa — vender no balcão
+- entregas.html: Minhas entregas (do entregador/motoboy)
+- relatorio.html: Relatório de vendas da empresa
 `;
 
 // Lista dos arquivos que a IA tem permissão de escolher — extraída da
