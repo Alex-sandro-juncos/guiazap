@@ -3692,6 +3692,12 @@ function _clicarBotaoDaTelaPorVozV(textoNormalizado){
     if(nota > melhorNota){ melhorNota = nota; melhor = el; }
   });
   if(!melhor || melhorNota < 0.6) return false;
+  // "Anunciar produto" abre o formulário — por voz, em vez de só abrir,
+  // já começa a perguntar nome, preço e categoria e vai preenchendo
+  if(/abrirFormProduto\(/.test(melhor.getAttribute('onclick') || '') && typeof iniciarCadastroProdutoPorVoz === 'function'){
+    iniciarCadastroProdutoPorVoz();
+    return true;
+  }
   const nome = (melhor.innerText || melhor.textContent || '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
   const href = melhor.tagName === 'A' ? melhor.getAttribute('href') : null;
   if(href && !href.startsWith('#') && !href.startsWith('javascript')){
@@ -3979,7 +3985,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
     }
   }
 
-  if(textoNormalizado.includes('cadastrar produto') || textoNormalizado.includes('novo produto') || textoNormalizado.includes('adicionar produto')){
+  if(textoNormalizado.includes('cadastrar produto') || textoNormalizado.includes('novo produto') || textoNormalizado.includes('adicionar produto') || textoNormalizado.includes('anunciar produto') || textoNormalizado.includes('anunciar um produto')){
     iniciarCadastroProdutoPorVoz();
     return;
   }
