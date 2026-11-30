@@ -150,7 +150,7 @@ async function exibirBadgeMeuCodigoGuiaZap(){
 function _pedeMeuCodigoGuiaZap(t){
   if(t.includes('barra')) return false; // "código de barras" é outra coisa
   return /\b(meu|o meu|qual (e|o) (o )?meu)\s+codigo\b/.test(t)
-    || /codigo (do |da )?(guia ?zap|papo)/.test(t)
+    || /codigo (do |da |de )?(guia ?zapp?|papo|whats ?app|via ?zap)/.test(t)
     || t === 'codigo';
 }
 

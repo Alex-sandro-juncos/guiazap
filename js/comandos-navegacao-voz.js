@@ -217,8 +217,9 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     // De qualquer página: vai pra página inicial e ela fala o código
     arquivo: 'index.html?voz=codigo',
     fala: 'Vou te mostrar seu código na página inicial...',
-    excetoEm: { '=meu codigo': ['index.html'], 'codigo guiazap': ['index.html'], 'codigo guia zap': ['index.html'], 'codigo do papo': ['index.html'] },
-    gatilhos: ['=meu codigo', 'codigo guiazap', 'codigo guia zap', 'codigo do papo'],
+    // O reconhecimento costuma ouvir "GuiaZap" como "WhatsApp" ou "via zap"
+    excetoEm: { '=meu codigo': ['index.html'], 'codigo guiazap': ['index.html'], 'codigo guia zap': ['index.html'], 'codigo do papo': ['index.html'], 'codigo de whatsapp': ['index.html'], 'codigo do whatsapp': ['index.html'], 'codigo whatsapp': ['index.html'], 'codigo via zap': ['index.html'], 'codigo guia zapp': ['index.html'], 'codigo do guiazap': ['index.html'], 'codigo do guia zap': ['index.html'], 'codigo da guiazap': ['index.html'], 'codigo de guia zap': ['index.html'], 'codigo de guiazap': ['index.html'] },
+    gatilhos: ['=meu codigo', 'codigo guiazap', 'codigo guia zap', 'codigo do papo', 'codigo de whatsapp', 'codigo do whatsapp', 'codigo whatsapp', 'codigo via zap', 'codigo guia zapp', 'codigo do guiazap', 'codigo do guia zap', 'codigo da guiazap', 'codigo de guia zap', 'codigo de guiazap'],
     palavrasChave: []
   },
   // ---- Telas de gerenciamento (antes não tinha como ir pra elas por voz)
