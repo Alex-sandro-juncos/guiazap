@@ -502,7 +502,12 @@ async function processarComandoVozVagas(transcricao){
   // ditado (título, descrição, requisitos, salário) — senão uma vaga que
   // mencione "vitrine" ou "pedidos" na descrição ia disparar navegação.
   const _etapasDeDadosVg = ['titulo', 'descricao', 'requisitos', 'salario'];
-  if(!_etapasDeDadosVg.includes(estado.etapa) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
+  // Mesmo nessas etapas, se a fala COMEÇA com um pedido de ir pra outro
+  // lugar ("montar currículo grátis", "ir pra vitrine", "me leva no
+  // menu"), é navegação — antes "montar currículo grátis" virava o cargo
+  // da vaga.
+  const _pareceIrPraOutroLugarVg = /^(eu )?(quero |queria |gostaria de )?(ir|vai|vamos|voltar|volta|abrir|abre|abra|montar|monta|monte|fazer meu|fazer um|me leva|leva|levar|entrar|ver meus|ver minhas)\b/.test(t);
+  if((!_etapasDeDadosVg.includes(estado.etapa) || _pareceIrPraOutroLugarVg) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destinoUniversal = verificarNavegacaoUniversalPorVoz(t, 'vagas.html');
     if(destinoUniversal){
       localStorage.setItem('retomarModoVozAoCarregar', '1');

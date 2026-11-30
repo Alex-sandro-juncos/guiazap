@@ -222,6 +222,15 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     gatilhos: ['=meu codigo', 'codigo guiazap', 'codigo guia zap', 'codigo do papo', 'codigo de whatsapp', 'codigo do whatsapp', 'codigo whatsapp', 'codigo via zap', 'codigo guia zapp', 'codigo do guiazap', 'codigo do guia zap', 'codigo da guiazap', 'codigo de guia zap', 'codigo de guiazap'],
     palavrasChave: []
   },
+  {
+    // De qualquer página: vai pra página inicial, que acha a empresa no
+    // plano Vendas e abre o login do Mercado Pago (o botão fica no card)
+    arquivo: 'index.html?voz=mercadopago',
+    fala: 'Vou abrir a conexão do Mercado Pago na página inicial...',
+    excetoEm: {'conectar ao mercado pago': ['index.html'], 'conectar mercado pago': ['index.html'], 'conectar o mercado pago': ['index.html'], 'conectar meu mercado pago': ['index.html'], 'conectar com o mercado pago': ['index.html'], 'conectar com mercado pago': ['index.html'], 'ligar o mercado pago': ['index.html'], 'ligar mercado pago': ['index.html'], 'configurar mercado pago': ['index.html'], 'configurar o mercado pago': ['index.html'], 'vincular mercado pago': ['index.html'], 'vincular o mercado pago': ['index.html'] },
+    gatilhos: ['conectar ao mercado pago', 'conectar mercado pago', 'conectar o mercado pago', 'conectar meu mercado pago', 'conectar com o mercado pago', 'conectar com mercado pago', 'ligar o mercado pago', 'ligar mercado pago', 'configurar mercado pago', 'configurar o mercado pago', 'vincular mercado pago', 'vincular o mercado pago'],
+    palavrasChave: []
+  },
   // ---- Telas de gerenciamento (antes não tinha como ir pra elas por voz)
   {
     arquivo: 'meular.html',

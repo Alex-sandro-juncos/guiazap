@@ -3384,6 +3384,327 @@ async function tratarFalaPessoaOuEmpresaVitrine(transcricao){
   return true;
 }
 
+// ---- Compartilhar produto por voz ----------------------------------
+// "compartilhar produto", "compartilhar o X-Tudo no WhatsApp", "mandar o
+// bolo no chat", "colocar o bolo no story". Antes não tinha esse comando
+// e a fala caía no "não entendi".
+let _estadoCompartilharVoz = null; // { etapa: 'produto'|'destino', destino, produtoId }
+
+function _limparFalaV(x){
+  return normalizarTextoV(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function _destinoCompartilharDaFalaV(t){
+  if(/whats ?app|zap\b|zapzap/.test(t)) return 'whatsapp';
+  if(/facebook|face\b/.test(t)) return 'facebook';
+  if(/telegram/.test(t)) return 'telegram';
+  if(/twitter|\bx\b/.test(t) && /twitter/.test(t)) return 'twitter';
+  if(/story|stories|storie|novidade/.test(t)) return 'story';
+  if(/\bchat\b|papo/.test(t)) return 'chat';
+  if(/copiar|copia|link/.test(t)) return 'link';
+  return null;
+}
+
+// Acha um produto pelo que foi falado. Prefere os produtos que estão na
+// tela (ex: "Seus produtos") e depois o resto.
+function _acharProdutoPorFalaV(texto){
+  const tirar = /\b(compartilhar|compartilha|compartilhe|mandar|manda|enviar|envia|colocar|coloca|postar|posta|no|na|o|a|os|as|de|do|da|um|uma|produto|esse|este|isso|pra|para|pelo|pela|meu|minha|whats ?app|zap|facebook|face|telegram|twitter|story|stories|chat|papo|link|copiar|e|com)\b/g;
+  const palavras = _limparFalaV(texto).replace(tirar, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 1);
+  if(!palavras.length) return { produto: null, palavras: [] };
+  const naTela = new Set(Array.from(document.querySelectorAll('[onclick*="toggleMenuCompartilhar("]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean));
+  const lista = produtos.slice().sort((a, b) => (naTela.has(b.id) ? 1 : 0) - (naTela.has(a.id) ? 1 : 0));
+  const achados = lista.filter(p => { const n = ' ' + _limparFalaV(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
+  return { produto: achados[0] || null, palavras, varios: achados.length > 1 ? achados : null };
+}
+
+function _cardDoProdutoV(id){
+  const b = document.querySelector('[onclick*="toggleMenuCompartilhar(\'' + id + '\')"]');
+  return b ? (b.closest('.card-produto') || b) : null;
+}
+
+async function _executarCompartilharV(p, destino){
+  _estadoCompartilharVoz = null;
+  const card = _cardDoProdutoV(p.id);
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const link = window.location.origin + '/vitrine.html?produto=' + p.id;
+  const texto = 'Confira ' + p.nome + ' na Vitrine GuiaZap!';
+  const url = {
+    whatsapp: 'https://wa.me/?text=' + encodeURIComponent(texto) + '%20' + encodeURIComponent(link),
+    facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(link),
+    telegram: 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(texto),
+    twitter: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(texto) + '&url=' + encodeURIComponent(link)
+  }[destino];
+  if(url){
+    const nomes = { whatsapp: 'WhatsApp', facebook: 'Facebook', telegram: 'Telegram', twitter: 'X' };
+    falarVozVitrine('Abrindo o ' + nomes[destino] + ' pra mandar ' + p.nome + '. Lá é só escolher pra quem.');
+    setTimeout(() => { window.location.href = url; }, 2500);
+    return;
+  }
+  if(destino === 'chat'){
+    falarVozVitrine('Abrindo o Papo pra mandar ' + p.nome + '...');
+    setTimeout(() => compartilharProdutoNoChat(p.id, p.nome), 1500);
+    return;
+  }
+  if(destino === 'story'){
+    falarVozVitrine('Abrindo o story com ' + p.nome + '...');
+    setTimeout(() => colocarProdutoNoStory(p.id, p.profissional_id), 1500);
+    return;
+  }
+  if(destino === 'link'){
+    try{
+      await navigator.clipboard.writeText(link);
+      falarVozVitrine('Copiei o link de ' + p.nome + '. Agora é só colar onde quiser.');
+    } catch(e){
+      toggleMenuCompartilhar(p.id);
+      falarVozVitrine('Não consegui copiar sozinho. Abri as opções de ' + p.nome + ', toca em Copiar link.');
+    }
+    return;
+  }
+  // Sem destino: abre o menu e pergunta
+  const menu = document.getElementById('menu-compartilhar-' + p.id);
+  if(menu && menu.style.display !== 'block') toggleMenuCompartilhar(p.id);
+  _estadoCompartilharVoz = { etapa: 'destino', produtoId: p.id };
+  falarVozVitrine('Compartilhar ' + p.nome + ' onde? WhatsApp, Facebook, Telegram, no chat do Papo, no story, ou copiar o link?');
+}
+
+// Devolve true se tratou a fala
+async function tratarCompartilharPorVozV(transcricao){
+  const t = _limparFalaV(transcricao);
+  if(_estadoCompartilharVoz){
+    if(/^(cancelar|cancela|sair|parar|esquece|deixa pra la|nao|nenhum|voltar)\b/.test(t) || _pareceReclamacaoOuDesistenciaV(t)){
+      _estadoCompartilharVoz = null;
+      falarVozVitrine('Ok, não compartilhei.');
+      return true;
+    }
+    const est = _estadoCompartilharVoz;
+    if(est.etapa === 'destino'){
+      const destino = _destinoCompartilharDaFalaV(t);
+      const p = produtos.find(x => x.id === est.produtoId);
+      if(destino && p){ await _executarCompartilharV(p, destino); return true; }
+      _estadoCompartilharVoz = null;
+      return false; // falou outra coisa — deixa o resto entender
+    }
+    if(est.etapa === 'produto'){
+      const r = _acharProdutoPorFalaV(transcricao);
+      if(r.produto){ await _executarCompartilharV(r.produto, est.destino || _destinoCompartilharDaFalaV(t)); return true; }
+      est.erros = (est.erros || 0) + 1;
+      if(est.erros >= 2){ _estadoCompartilharVoz = null; return false; }
+      falarVozVitrine('Não achei esse produto. Fala o nome dele de novo, ou "cancelar".');
+      return true;
+    }
+  }
+
+  const pedeCompartilhar = /^(eu )?(quero |queria )?(compartilhar|compartilha|compartilhe|divulgar)\b/.test(t)
+    || /^(mandar|manda|enviar|envia|colocar|coloca|postar|posta)\b.*\b(no|na|pelo|pela|pro) (whats ?app|zap|facebook|telegram|chat|papo|story|stories)\b/.test(t);
+  if(!pedeCompartilhar) return false;
+
+  const destino = _destinoCompartilharDaFalaV(t);
+  const r = _acharProdutoPorFalaV(transcricao);
+  let produto = r.produto;
+  if(!produto && !r.palavras.length){
+    // "compartilhar produto" sem nome: usa o que está em destaque ou, se
+    // só tem um produto na tela, esse
+    const naTela = Array.from(document.querySelectorAll('[onclick*="toggleMenuCompartilhar("]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean);
+    if(produtoFiltroId) produto = produtos.find(p => p.id === produtoFiltroId) || null;
+    else if(naTela.length === 1) produto = produtos.find(p => p.id === naTela[0]) || null;
+  }
+  if(produto){ await _executarCompartilharV(produto, destino); return true; }
+
+  _estadoCompartilharVoz = { etapa: 'produto', destino };
+  falarVozVitrine(r.palavras.length ? 'Não achei esse produto. Qual produto você quer compartilhar? Fala o nome dele.' : 'Qual produto você quer compartilhar? Fala o nome dele.');
+  return true;
+}
+
+// ---- Excluir produto por voz (só os da própria pessoa) ---------------
+// "excluir produto", "apagar o bolo de cenoura". Sempre pede "sim" antes
+// de apagar — não tem como desfazer.
+let _estadoExcluirProdutoVoz = null; // { etapa: 'produto'|'confirmar', produtoId }
+
+function _acharMeuProdutoPorFalaV(texto){
+  const tirar = /\b(excluir|exclui|exclua|apagar|apaga|apague|remover|remove|remova|deletar|deleta|tirar|tira|da vitrine|o|a|os|as|de|do|da|um|uma|produto|esse|este|isso|meu|minha|e|com|quero|eu)\b/g;
+  const palavras = _limparFalaV(texto).replace(tirar, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 1);
+  if(!palavras.length) return { produto: null, palavras: [] };
+  const achados = meusProdutosParaVoz().filter(p => { const n = ' ' + _limparFalaV(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
+  return { produto: achados.length === 1 ? achados[0] : null, varios: achados.length > 1 ? achados : null, palavras };
+}
+
+function _pedirConfirmacaoExcluirV(p){
+  _estadoExcluirProdutoVoz = { etapa: 'confirmar', produtoId: p.id };
+  const card = document.querySelector('[onclick*="excluirProduto(\'' + p.id + '\')"]');
+  if(card) (card.closest('.card-produto') || card).scrollIntoView({ behavior: 'smooth', block: 'center' });
+  falarVozVitrine('Excluir ' + p.nome + ' da Vitrine? Isso não tem volta. Fala "sim, excluir" ou "não".');
+}
+
+async function tratarExcluirProdutoPorVozV(transcricao){
+  const t = _limparFalaV(transcricao);
+  if(_estadoExcluirProdutoVoz){
+    const est = _estadoExcluirProdutoVoz;
+    if(/^(nao|cancelar|cancela|sair|parar|esquece|deixa pra la|deixa|voltar|nenhum)\b/.test(t) || _pareceReclamacaoOuDesistenciaV(t)){
+      _estadoExcluirProdutoVoz = null;
+      falarVozVitrine('Ok, não excluí nada.');
+      return true;
+    }
+    if(est.etapa === 'confirmar'){
+      if(/^(sim|pode|confirmo|confirma|exclui|excluir|apaga|apagar|isso)\b/.test(t)){
+        _estadoExcluirProdutoVoz = null;
+        const p = produtos.find(x => x.id === est.produtoId);
+        const { error } = await supabaseClientV.from('produtos').delete().eq('id', est.produtoId);
+        if(error){ console.error(error); falarVozVitrine('Deu erro ao excluir. Tenta de novo daqui a pouco.'); return true; }
+        await loadProdutos();
+        falarVozVitrine((p ? p.nome : 'O produto') + ' foi excluído da Vitrine.');
+        return true;
+      }
+      falarVozVitrine('Fala "sim, excluir" pra apagar, ou "não" pra deixar como está.');
+      return true;
+    }
+    if(est.etapa === 'produto'){
+      const r = _acharMeuProdutoPorFalaV(transcricao);
+      if(r.produto){ _pedirConfirmacaoExcluirV(r.produto); return true; }
+      if(r.varios){ falarVozVitrine('Achei mais de um: ' + r.varios.slice(0, 5).map(p => p.nome).join(', ') + '. Fala o nome completo.'); return true; }
+      est.erros = (est.erros || 0) + 1;
+      if(est.erros >= 2){
+        const meus = meusProdutosParaVoz();
+        falarVozVitrine('Não achei. Seus produtos: ' + meus.slice(0, 6).map(p => p.nome).join(', ') + (meus.length > 6 ? ', e outros' : '') + '. Fala qual, ou "cancelar".');
+      } else {
+        falarVozVitrine('Não achei esse entre os seus produtos. Fala o nome de novo, ou "cancelar".');
+      }
+      return true;
+    }
+  }
+
+  if(t.includes('carrinho') || t.includes('pedido')) return false; // isso é do carrinho
+  const pede = /^(eu )?(quero |queria )?(excluir|exclui|exclua|apagar|apaga|apague|deletar|deleta|remover|remove|remova)\b/.test(t);
+  if(!pede) return false;
+  const r = _acharMeuProdutoPorFalaV(transcricao);
+  // "remover o bolo" sem a palavra produto e sem achar nos meus produtos
+  // pode ser do carrinho — deixa pro resto
+  if(!r.produto && !r.varios && !/\bproduto/.test(t)) return false;
+  if(!currentUserV){ falarVozVitrine('Pra excluir produto, entra na sua conta primeiro.'); return true; }
+  const meus = meusProdutosParaVoz();
+  if(!meus.length){ falarVozVitrine('Você não tem produtos cadastrados pra excluir.'); return true; }
+  if(r.produto){ _pedirConfirmacaoExcluirV(r.produto); return true; }
+  if(r.varios){ _estadoExcluirProdutoVoz = { etapa: 'produto' }; falarVozVitrine('Achei mais de um: ' + r.varios.slice(0, 5).map(p => p.nome).join(', ') + '. Qual deles?'); return true; }
+  if(meus.length === 1){ _pedirConfirmacaoExcluirV(meus[0]); return true; }
+  _estadoExcluirProdutoVoz = { etapa: 'produto' };
+  falarVozVitrine('Qual produto você quer excluir? Fala o nome dele, ou "cancelar".');
+  return true;
+}
+
+// ---- Denúncias por voz ---------------------------------------------
+// Dono: "ver denúncias", "tenho denúncia?" → lê as denúncias recebidas
+// nos seus produtos. Cliente: "denunciar o X" → abre a caixinha de
+// denúncia do produto.
+async function tratarDenunciasPorVozV(transcricao){
+  const t = _limparFalaV(transcricao);
+  if(!/denunci/.test(t)) return false;
+
+  if(/^(eu )?(quero |queria )?(denunciar|denuncia|fazer (uma )?denuncia)\b/.test(t) && !/(recebi|recebid|minhas|meus|tenho)/.test(t)){
+    const tirar = /\b(denunciar|denuncia|fazer|uma|quero|queria|eu|o|a|esse|este|produto|de|do|da)\b/g;
+    const palavras = t.replace(tirar, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 1);
+    const alvo = palavras.length ? produtos.find(p => { const n = ' ' + _limparFalaV(p.nome) + ' '; return palavras.every(w => n.includes(w)); }) : null;
+    if(!alvo){ falarVozVitrine('Qual produto você quer denunciar? Fala "denunciar" e o nome do produto.'); return true; }
+    if(currentUserV && alvo.profissionais && alvo.profissionais.user_id === currentUserV.id){ falarVozVitrine('Esse produto é seu, não dá pra denunciar.'); return true; }
+    abrirDenunciaProduto(alvo.id);
+    const box = document.getElementById('denuncia-produto-box-' + alvo.id);
+    if(box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    falarVozVitrine('Abri a denúncia de ' + alvo.nome + '. Escolhe o motivo na tela, escreve se quiser, e toca em Enviar denúncia.');
+    return true;
+  }
+
+  // Ver denúncias recebidas nos próprios produtos
+  const meus = meusProdutosParaVoz();
+  if(!currentUserV || !meus.length){
+    falarVozVitrine('As denúncias recebidas aparecem pra quem tem produto na Vitrine. Você ainda não tem produtos.');
+    return true;
+  }
+  const { data, error } = await supabaseClientV.from('denuncias_produtos').select('produto_id, motivo').in('produto_id', meus.map(p => p.id));
+  if(error){ falarVozVitrine('Não consegui ver as denúncias agora. Tenta de novo daqui a pouco.'); return true; }
+  if(!data || !data.length){ falarVozVitrine('Boa notícia: nenhum dos seus produtos tem denúncia.'); return true; }
+  const porProduto = {};
+  data.forEach(d => { (porProduto[d.produto_id] = porProduto[d.produto_id] || []).push(d.motivo); });
+  const partes = Object.keys(porProduto).map(id => {
+    const p = meus.find(x => x.id === id);
+    const motivos = [...new Set(porProduto[id])].join(', ');
+    return (p ? p.nome : 'um produto') + ': ' + porProduto[id].length + (porProduto[id].length === 1 ? ' denúncia' : ' denúncias') + ' (' + motivos + ')';
+  });
+  // Abre a caixinha de denúncias desses produtos na tela
+  Object.keys(porProduto).forEach(id => {
+    const box = document.getElementById('denuncias-produto-recebidas-' + id);
+    if(box && box.style.display !== 'block') toggleDenunciasProdutoRecebidas(id);
+  });
+  const primeiro = document.getElementById('denuncias-produto-recebidas-' + Object.keys(porProduto)[0]);
+  if(primeiro) primeiro.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  falarVozVitrine('Você tem ' + data.length + (data.length === 1 ? ' denúncia' : ' denúncias') + '. ' + partes.join('; ') + '.');
+  return true;
+}
+
+// Fala de reclamação/desistência ("tudo errado", "não é isso", "esquece")
+function _pareceReclamacaoOuDesistenciaV(t){
+  t = String(t || '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!t) return false;
+  return /^(ta |esta |deu |ficou |saiu )?(tudo )?errad[oa]( de novo| demais)?$/.test(t)
+    || /^(nao )?(era|e) (nada )?(isso|esse|essa)( nao)?$/.test(t)
+    || /^nao (foi|e|era) isso\b/.test(t)
+    || /^(esquece|esqueca|deixa pra la|deixa quieto|nada a ver|nao entendeu|voce nao entendeu|entendeu errado|nao foi isso que eu (pedi|falei))( isso)?$/.test(t);
+}
+
+// Junta o texto de um botão/link pra comparar com a fala (sem emoji,
+// acento, pontuação e o "+" do começo)
+function _textoBotaoParaVozV(el){
+  return normalizarTextoV(el.innerText || el.textContent || el.getAttribute('aria-label') || '')
+    .replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function _clicarBotaoDaTelaPorVozV(textoNormalizado){
+  let fala = String(textoNormalizado || '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  // tira o verbo do começo: "abrir", "clicar em", "aperta o", "ir em"...
+  fala = fala.replace(/^(por favor )?(abrir|abre|abra|clicar|clica|clique|apertar|aperta|aperte|tocar|toca|toque|entrar|entra|ir|vai|quero|eu quero)( (em|no|na|o|a|pra|para|pro))?( (o|a|no|na))? /, '').trim();
+  const candidatos = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(el => {
+    if(el.closest('[data-voz-ignorar]')) return false;
+    if(el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    if(!r.width || !r.height) return false;
+    const cs = getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden';
+  });
+  // Tira palavrinhas de ligação ("de", "no", "pra"...) dos dois lados, pra
+  // "sincronização automática de API" bater com "Sincronização automática (API)"
+  const _semLigacao = x => x.split(' ').filter(w => !/^(de|do|da|dos|das|no|na|nos|nas|o|a|os|as|e|em|por|pra|pro|para|um|uma)$/.test(w)).join(' ');
+  fala = _semLigacao(fala);
+  if(fala.split(' ').length < 2) return false; // uma palavra só é vago demais
+  let melhor = null, melhorNota = 0;
+  candidatos.forEach(el => {
+    const rot = _semLigacao(_textoBotaoParaVozV(el));
+    if(!rot) return;
+    let nota = 0;
+    if(rot === fala) nota = 1;
+    else if(rot.startsWith(fala) || fala.startsWith(rot)){
+      // ex: "configurar atendimento" pra "configurar atendimento automatico"
+      const pr = rot.split(' '), pf = fala.split(' ');
+      nota = Math.min(pr.length, pf.length) / Math.max(pr.length, pf.length);
+    }
+    else {
+      // mesmas palavras em outra ordem ou com uma a mais/menos
+      const pr = rot.split(' '), pf = fala.split(' ');
+      const comuns = pr.filter(w => pf.includes(w)).length;
+      if(comuns >= 2 && comuns >= pr.length - 1 && pf.length <= pr.length + 1) nota = comuns / Math.max(pr.length, pf.length);
+    }
+    if(nota > melhorNota){ melhorNota = nota; melhor = el; }
+  });
+  if(!melhor || melhorNota < 0.6) return false;
+  const nome = (melhor.innerText || melhor.textContent || '').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const href = melhor.tagName === 'A' ? melhor.getAttribute('href') : null;
+  if(href && !href.startsWith('#') && !href.startsWith('javascript')){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    falarVozVitrine('Abrindo ' + nome + '...');
+    setTimeout(() => { melhor.click(); }, 1200);
+  } else {
+    falarVozVitrine('Abrindo ' + nome + '.');
+    melhor.click();
+  }
+  return true;
+}
+
 async function processarComandoVozVitrine(transcricao){
   // O microfone às vezes pega a própria voz da Vitrine junto com o pedido
   // (ex: "...dizer meu carrinho pra ouvir o que já tem, meu código guiazap"
@@ -3391,6 +3712,16 @@ async function processarComandoVozVitrine(transcricao){
   if(typeof tirarEcoDaFalaComum === 'function'){
     transcricao = tirarEcoDaFalaComum(transcricao, _ultimoTextoFaladoVitrine);
     if(!String(transcricao).trim()) return;
+  }
+  // O microfone às vezes pega o fim do aviso "Modo voz ativado" (e ouve
+  // "mando voz ativado", "modo voz ligado"...) grudado no pedido — tira
+  {
+    const _semAcento = String(transcricao).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const m = _semAcento.match(/^\s*(o )?(modo|mando|mudo|moto|mundo) (de )?voz (ativad[oa]|ligad[oa])[\s,.!—-]*(pode falar[\s,.!]*)?/i);
+    if(m){
+      transcricao = String(transcricao).slice(m[0].length).trim();
+      if(!transcricao) return;
+    }
   }
   // Blindagem geral: se qualquer erro inesperado acontecer em qualquer
   // ponto do processamento do comando, avisa em voz em vez de ficar mudo
@@ -3421,6 +3752,42 @@ async function _processarComandoVozVitrineInterno(transcricao){
   if(_estadoCadastroCartaoVoz){
     const tratou = await processarEtapaCadastroCartaoVoz(transcricao);
     if(tratou) return;
+  }
+
+  const _semEtapaAbertaV = !_estadoFinalizacaoVoz && !_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && !_aguardandoPinParaDestravarVitrine;
+  if(_semEtapaAbertaV){
+    const _tV = normalizarTextoV(transcricao);
+    // "Esqueci o PIN" / "não lembro meu PIN" — o PIN antigo não tem como
+    // ser lido (só fica guardado embaralhado), então já cria um novo
+    if(/(esqueci|esqueceu|esquecido|nao lembro|nao me lembro|perdi)/.test(_tV) && /(\bpin\b|senha de voz|senha da voz|codigo de voz)/.test(_tV)){
+      await esqueciPinVozPorVoz();
+      return;
+    }
+    // "Tudo errado", "não é isso", "esquece" — a pessoa está reclamando ou
+    // desistindo, não buscando produto (antes "tudo errado" virava busca e
+    // achava o X-Tudo). Esquece o que estava pendente e pede de novo.
+    if(_pareceReclamacaoOuDesistenciaV(_tV)){
+      _ultimaBuscaVozVitrineComOpcoes = null;
+      _ultimoVencedorClaroVozVitrine = null;
+      _opcoesEmpresasPedidoMultiplo = null;
+      _estadoCompartilharVoz = null;
+      _estadoExcluirProdutoVoz = null;
+      falarVozVitrine('Desculpa, entendi errado. Fala de novo o que você quer, com outras palavras se puder.');
+      return;
+    }
+    // Compartilhar produto ("compartilhar o bolo no WhatsApp")
+    if(await tratarCompartilharPorVozV(transcricao)) return;
+    // Denúncias (ver as recebidas, ou denunciar um produto)
+    if(await tratarDenunciasPorVozV(transcricao)) return;
+
+    // Excluir produto da própria pessoa (sempre confirma antes)
+    if(await tratarExcluirProdutoPorVozV(transcricao)) return;
+
+    // Se a pessoa falou o nome de um botão que está na tela (ex: "configurar
+    // atendimento automático", "cadastrar por foto do cardápio"), aperta ele
+    // antes de tudo — senão "do cardápio" virava nome de empresa e
+    // "configurar atendimento" ia pra IA, que não sabe o que tem na tela
+    if(_clicarBotaoDaTelaPorVozV(_tV)) return;
   }
 
   if(await tratarFalaPessoaOuEmpresaVitrine(transcricao)) return;
@@ -3555,6 +3922,18 @@ async function _processarComandoVozVitrineInterno(transcricao){
   if(_estadoFinalizacaoVoz){
     await processarEtapaFinalizacaoVoz(transcricao);
     return;
+  }
+
+  // Saída do cadastro/edição de produto por voz — antes não tinha jeito de
+  // sair: qualquer fala virava resposta da etapa e parecia travado
+  if(_estadoCadastroProdutoVoz || _estadoEdicaoProdutoVoz){
+    const _tSair = normalizarTextoV(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if(/^(cancelar|cancela|cancelado|sair|sai|parar|para|pare|esquece|esqueca|deixa pra la|deixa quieto|voltar|volta|desistir|desisto|nao quero mais|chega)\b/.test(_tSair) || _pareceReclamacaoOuDesistenciaV(_tSair)){
+      _estadoCadastroProdutoVoz = null;
+      _estadoEdicaoProdutoVoz = null;
+      falarVozVitrine('Ok, parei. O que você quer fazer agora?');
+      return;
+    }
   }
 
   if(_estadoCadastroProdutoVoz){
@@ -3947,7 +4326,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
 
       const lista = ranqueados.slice(0, 8).map(x => descreverProdutoVoz(x.p));
       const extra = ranqueados.length - lista.length;
-      let fala = 'Encontrei ' + ranqueados.length + ' opções: ' + lista.join('; ');
+      let fala = 'Encontrei ' + ranqueados.length + (ranqueados.length === 1 ? ' opção: ' : ' opções: ') + lista.join('; ');
       if(extra > 0) fala += ', e mais ' + extra;
       if(querAdicionar && ranqueados.length === 1){
         adicionarAoCarrinho(ranqueados[0].p.id);
@@ -4322,6 +4701,8 @@ let _ultimoVencedorClaroVozVitrine = null;
 // respostas estranhas ou travamentos silenciosos. Chama isso sempre que
 // for iniciar um novo fluxo, pra garantir que só ele fique esperando resposta.
 function limparEstadosConversaVoz(){
+  _estadoCompartilharVoz = null;
+  _estadoExcluirProdutoVoz = null;
   _ultimoVencedorClaroVozVitrine = null;
   _ultimaBuscaVozVitrineComOpcoes = null;
   _opcoesEmpresasPedidoMultiplo = null;
@@ -4432,7 +4813,7 @@ function iniciarEdicaoProdutoPorVoz(){
   if(meus.length === 0){ falarVozVitrine('Você ainda não tem produtos cadastrados.'); return; }
 
   _estadoEdicaoProdutoVoz = { etapa: 'buscar' };
-  falarVozVitrine('Qual produto você quer editar?');
+  falarVozVitrine('Qual produto você quer editar? Fala o nome dele, ou "cancelar" pra sair.');
 }
 
 async function processarEtapaEdicaoProdutoVoz(transcricao){
@@ -4441,10 +4822,23 @@ async function processarEtapaEdicaoProdutoVoz(transcricao){
   if(estado.etapa === 'buscar'){
     const meus = meusProdutosParaVoz();
     const termoBusca = normalizarTextoV(transcricao);
-    const encontrados = meus.filter(p => normalizarTextoV(p.nome).includes(termoBusca) || termoBusca.includes(normalizarTextoV(p.nome)));
+    let encontrados = meus.filter(p => normalizarTextoV(p.nome).includes(termoBusca) || termoBusca.includes(normalizarTextoV(p.nome)));
+    if(encontrados.length === 0){
+      // Busca por palavra: "x tudo" acha "X-Tudo", "bolo de cenoura" acha
+      // "Bolo cenoura grande" (todas as palavras faladas estão no nome)
+      const limpa = x => normalizarTextoV(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+      const palavras = limpa(transcricao).split(' ').filter(w => w.length > 1 && !/^(de|do|da|o|a|os|as|um|uma|e|com)$/.test(w));
+      if(palavras.length) encontrados = meus.filter(p => { const n = ' ' + limpa(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
+    }
 
     if(encontrados.length === 0){
-      falarVozVitrine('Não achei esse produto entre os seus. Fala o nome de novo.');
+      estado.erros = (estado.erros || 0) + 1;
+      if(estado.erros >= 2){
+        const nomes = meus.slice(0, 6).map(p => p.nome).join(', ');
+        falarVozVitrine('Não achei. Alguns dos seus produtos: ' + nomes + (meus.length > 6 ? ', e outros' : '') + '. Fala o nome de um deles, ou "cancelar".');
+      } else {
+        falarVozVitrine('Não achei esse produto entre os seus. Fala o nome de novo, ou "cancelar" pra sair.');
+      }
       return;
     }
     if(encontrados.length > 1){
@@ -5280,6 +5674,19 @@ async function salvarPinVozConfirmado(pin){
 }
 
 let _estadoConfigurarPinVoz = null;
+
+// A pessoa esqueceu o PIN de voz: não tem como mostrar o antigo (ele só
+// fica guardado embaralhado), então começa direto a criação de um novo,
+// sem perguntar "quer trocar?" — só dá pra fazer logado na própria conta
+async function esqueciPinVozPorVoz(){
+  if(!currentUserV){
+    falarVozVitrine('Pra criar um PIN novo, primeiro entra na sua conta na página inicial. Depois fala "configurar PIN".');
+    return;
+  }
+  limparEstadosConversaVoz();
+  _estadoConfigurarPinVoz = { etapa: 'pedir_pin', primeiroPin: null };
+  falarVozVitrine('Sem problema. O PIN antigo não dá pra ver, porque ele fica guardado embaralhado, mas vamos criar um novo agora. Fale de 4 a 6 números, por exemplo: um dois três quatro. Ou fala "cancelar".');
+}
 
 async function configurarPinVozPorVoz(){
   if(!currentUserV){

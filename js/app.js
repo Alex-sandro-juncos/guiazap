@@ -190,6 +190,58 @@ async function falarMeuCodigoGuiaZapIndex(){
   } catch(e){}
 })();
 
+// "Conectar ao Mercado Pago" por voz: acha a empresa da pessoa no plano
+// Vendas e abre o login do Mercado Pago (igual tocar no botão do card)
+function _pedeConectarMercadoPago(t){
+  return /(conectar|ligar|configurar|vincular|cadastrar)( (ao|o|com o|com|meu|minha conta do|a conta do|conta do))? mercado ?pago/.test(String(t || ''));
+}
+
+async function conectarMercadoPagoPorVozIndex(){
+  if(!currentUser){
+    falarVozIndex('Pra conectar o Mercado Pago, entra na sua conta primeiro.');
+    return;
+  }
+  const minhas = entries.filter(e => e.user_id === currentUser.id && e.plano === 'vendas');
+  if(minhas.length === 0){
+    falarVozIndex('A conexão com o Mercado Pago é pra empresa no plano Vendas, que vende pela Vitrine. Você ainda não tem empresa nesse plano.');
+    return;
+  }
+  const faltam = minhas.filter(e => !e.mpConectado);
+  if(faltam.length === 0){
+    falarVozIndex(minhas.length === 1 ? 'Seu Mercado Pago já está conectado. Os pagamentos já caem direto na sua conta.' : 'O Mercado Pago já está conectado em todas as suas empresas.');
+    return;
+  }
+  if(faltam.length > 1){
+    const btn = document.getElementById('btn-mp-conectar-' + faltam[0].id);
+    if(btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    falarVozIndex('Você tem ' + faltam.length + ' empresas sem Mercado Pago: ' + faltam.map(e => e.name).join(', ') + '. Toca no botão Conectar Mercado Pago da que você quer.');
+    return;
+  }
+  const emp = faltam[0];
+  const btn = document.getElementById('btn-mp-conectar-' + emp.id);
+  if(btn) btn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  falarVozIndex('Vou abrir o Mercado Pago pra conectar a ' + emp.name + '. Lá você entra na sua conta e toca em autorizar.');
+  setTimeout(() => conectarMercadoPago(emp.id), 5000);
+}
+
+// Veio de outra página pedindo pra conectar o Mercado Pago
+(function(){
+  try{
+    if(new URLSearchParams(location.search).get('voz') !== 'mercadopago') return;
+    let tentativas = 0;
+    const esperar = setInterval(() => {
+      tentativas++;
+      if(typeof currentUser !== 'undefined' && currentUser && entries.length){
+        clearInterval(esperar);
+        // espera um pouco a mais pro status do Mercado Pago carregar
+        setTimeout(conectarMercadoPagoPorVozIndex, 2500);
+      } else if(tentativas > 30){
+        clearInterval(esperar);
+      }
+    }, 500);
+  } catch(e){}
+})();
+
 async function mostrarMeuCodigoGuiaZap(){
   if(!currentUser) return;
   const box = document.getElementById('codigo-guiazap-box');
@@ -5297,6 +5349,10 @@ async function processarComandoVozIndex(transcricao){
   // esse comando e a fala ia parar na Vitrine)
   if(!_estadoCadastroVoz && !_estadoAtendimentoVoz && _pedeMeuCodigoGuiaZap(textoNormalizado)){
     await falarMeuCodigoGuiaZapIndex();
+    return;
+  }
+  if(!_estadoCadastroVoz && !_estadoAtendimentoVoz && _pedeConectarMercadoPago(textoNormalizado)){
+    await conectarMercadoPagoPorVozIndex();
     return;
   }
 
