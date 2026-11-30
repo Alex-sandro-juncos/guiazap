@@ -217,6 +217,10 @@
       <div class="lar-form-linha">
         <input type="text" id="lar-novo-categoria" placeholder="Categoria (opcional)">
       </div>
+      <div style="margin:8px 0;">
+        <label for="lar-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
+        <input type="date" id="lar-novo-data" aria-label="Data da negociação" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+      </div>
       <button type="button" class="lar-btn-add" id="lar-btn-add" onclick="larAdicionarLancamento()">Adicionar</button>
     </div>
 
@@ -558,6 +562,7 @@ async function larAnalisarFotosNota(){
 
     if(dados.tipo) document.getElementById('lar-novo-tipo').value = dados.tipo;
     if(dados.categoria) document.getElementById('lar-novo-categoria').value = dados.categoria;
+    if(dados.data && /^\d{4}-\d{2}-\d{2}$/.test(dados.data) && document.getElementById('lar-novo-data')) document.getElementById('lar-novo-data').value = dados.data;
     if(dados.descricao) document.getElementById('lar-novo-descricao').value = dados.fornecedor ? `${dados.descricao} (${dados.fornecedor})` : dados.descricao;
     if(dados.valor) document.getElementById('lar-novo-valor').value = dados.valor;
 
@@ -571,12 +576,24 @@ async function larAnalisarFotosNota(){
   }
 }
 
+// Hoje no horário do celular (toISOString seria UTC: depois das 21h já
+// viraria o dia seguinte)
+function dataDeHojeLocal(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const campo = document.getElementById('lar-novo-data');
+  if(campo && !campo.value) campo.value = dataDeHojeLocal();
+});
+
 async function larAdicionarLancamento(){
   const tipo = document.getElementById('lar-novo-tipo').value;
   const valorTexto = document.getElementById('lar-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('lar-novo-descricao').value.trim();
   const categoria = document.getElementById('lar-novo-categoria').value.trim();
+  const dataNegociacao = (document.getElementById('lar-novo-data') || {}).value || null;
 
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
   if(!descricao){ alert('Digita uma descrição curta.'); return; }
@@ -587,7 +604,9 @@ async function larAdicionarLancamento(){
 
   const { error } = await supabaseClientLar.from('lar_lancamentos').insert({
     tipo, descricao, valor,
-    categoria: categoria || null
+    categoria: categoria || null,
+    // Data da negociação (pode ser de outro dia); vazio = hoje
+    ...(dataNegociacao ? { data: dataNegociacao } : {})
   });
 
   btn.disabled = false;
@@ -601,6 +620,7 @@ async function larAdicionarLancamento(){
   document.getElementById('lar-novo-valor').value = '';
   document.getElementById('lar-novo-descricao').value = '';
   document.getElementById('lar-novo-categoria').value = '';
+  if(document.getElementById('lar-novo-data')) document.getElementById('lar-novo-data').value = dataDeHojeLocal();
   document.getElementById('lar-nota-ia-status').innerHTML = '';
   larCarregarLancamentos();
 }
@@ -913,7 +933,7 @@ async function larPrepararIR(){
 initLar();
 </script>
 <script src="js/comandos-navegacao-voz.js?v=20261130"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261130b"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'meular.html', nome: 'Meu Lar' });
 </script>

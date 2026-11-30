@@ -237,6 +237,31 @@
     }, 250);
   }
 
+  // "25/11/2026", "25 de novembro", "dia 20", "hoje", "ontem", "anteontem" -> AAAA-MM-DD
+  const MESES = ['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  function isoLocal(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function dataFaladaParaISO(texto){
+    const t = normalizar(texto);
+    const hoje = new Date();
+    if(/\bhoje\b/.test(t)) return isoLocal(hoje);
+    if(/\banteontem\b/.test(t)){ hoje.setDate(hoje.getDate() - 2); return isoLocal(hoje); }
+    if(/\bontem\b/.test(t)){ hoje.setDate(hoje.getDate() - 1); return isoLocal(hoje); }
+    if(/\bamanha\b/.test(t)){ hoje.setDate(hoje.getDate() + 1); return isoLocal(hoje); }
+    let m = t.match(/(\d{1,2})[\/\- ](\d{1,2})(?:[\/\- ](\d{2,4}))?/);
+    if(m && +m[2] <= 12){
+      const ano = m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : String(new Date().getFullYear());
+      return ano + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    }
+    m = t.match(/(\d{1,2})\s*(?:de\s+)?([a-z]+)(?:\s+(?:de\s+)?(\d{4}))?/);
+    if(m){
+      const mes = MESES.findIndex(nome => m[2].startsWith(nome.slice(0, 3)));
+      if(mes >= 0) return (m[3] || new Date().getFullYear()) + '-' + String(mes + 1).padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    }
+    m = t.match(/\bdia\s+(\d{1,2})\b/);
+    if(m){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + m[1].padStart(2, '0'); }
+    return null;
+  }
+
   function preencher(el, valor){
     destacar(el);
     let v = String(valor == null ? '' : valor);
@@ -247,8 +272,7 @@
       else if(m && el.type !== 'number') v = m[0].replace('.', ',');
     }
     if(el.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v) === false){
-      const d = v.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
-      if(d) v = (d[3].length === 2 ? '20' + d[3] : d[3]) + '-' + d[2].padStart(2, '0') + '-' + d[1].padStart(2, '0');
+      v = dataFaladaParaISO(v) || v;
     }
     const setter = Object.getOwnPropertyDescriptor(el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value');
     try{ setter && setter.set ? setter.set.call(el, v) : (el.value = v); } catch(e){ el.value = v; }
@@ -339,8 +363,12 @@
       falar(nome + ': ' + (opcoes.length ? opcoes.slice(0, -1).join(', ') + (opcoes.length > 1 ? ' ou ' : '') + opcoes[opcoes.length - 1] + '?' : 'qual opção?'));
       return;
     }
-    const atual = String(el.value || '').trim();
-    falar(nome + '?' + (atual ? ' Agora está ' + atual + '. Fala o novo, ou "pular" pra manter.' : ''));
+    let atual = String(el.value || '').trim();
+    if(el.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(atual)){
+      const [a, mm, d] = atual.split('-');
+      atual = (atual === isoLocal(new Date())) ? 'hoje' : (+d) + ' de ' + MESES[+mm - 1].replace('marco', 'março');
+    }
+    falar(nome + '?' + (atual ? ' Agora está ' + atual + '. Fala outra data, ou "pular" pra manter.'.replace('outra data', el.type === 'date' ? 'outra data' : 'o novo') : ''));
   }
 
   function comecarGuiado(){
@@ -365,7 +393,9 @@
   function terminarGuiado(){
     const resumo = guiado.campos
       .filter(el => String(el.value || '').trim())
-      .map(el => nomeLimpo(rotuloDe(el)) + ' ' + (el.tagName === 'SELECT' ? nomeLimpo(el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : el.value) : el.value))
+      .map(el => nomeLimpo(rotuloDe(el)) + ' ' + (el.tagName === 'SELECT'
+        ? nomeLimpo(el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : el.value)
+        : (el.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) ? (+el.value.slice(8)) + ' de ' + MESES[+el.value.slice(5, 7) - 1].replace('marco', 'março') : el.value))
       .join(', ');
     if(guiado.botao){
       guiado.esperandoSalvar = true;
@@ -406,8 +436,10 @@
         falar('Não achei essa opção. Fala de novo, ou "pular".');
         return;
       }
-    } else if(el.type === 'date' && respostaParaData(t)){
-      preencher(el, respostaParaData(t));
+    } else if(el.type === 'date'){
+      const iso = dataFaladaParaISO(transcricao);
+      if(!iso){ falar('Não entendi a data. Fala tipo "25 de novembro", "ontem", ou "pular".'); return; }
+      preencher(el, iso);
     } else {
       // tira "é", "o valor é", "coloca" do começo da resposta
       const valor = String(transcricao).replace(/^\s*(e|é|o valor e|o valor é|coloca|bota|põe|poe|fica)\s+/i, '').trim();
@@ -734,5 +766,5 @@
   window.addEventListener('pagehide', () => { if(ativo) localStorage.setItem('retomarModoVozAoCarregar', '1'); });
 
   // Pra teste
-  window._mvgInterno = { estadoGuiado: () => guiado, normalizar, tirarEco, coletarTela, processar, setUltimoFalado: t => { ultimoTextoFalado = t; } };
+  window._mvgInterno = { dataFaladaParaISO, estadoGuiado: () => guiado, normalizar, tirarEco, coletarTela, processar, setUltimoFalado: t => { ultimoTextoFalado = t; } };
 })();

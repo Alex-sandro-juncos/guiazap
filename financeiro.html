@@ -163,6 +163,10 @@
     <div class="fin-form-linha">
       <input type="text" id="fin-novo-categoria" placeholder="Categoria (opcional)">
     </div>
+    <div style="margin:8px 0;">
+      <label for="fin-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
+      <input type="date" id="fin-novo-data" aria-label="Data da negociação" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+    </div>
     <button type="button" class="fin-btn-add" id="fin-btn-add" onclick="finAdicionarLancamento()">Adicionar</button>
   </div>
 
@@ -320,12 +324,24 @@ async function finApagarLancamento(id){
   finCarregarLancamentos();
 }
 
+// Hoje no horário do celular (toISOString seria UTC: depois das 21h já
+// viraria o dia seguinte)
+function dataDeHojeLocal(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const campo = document.getElementById('fin-novo-data');
+  if(campo && !campo.value) campo.value = dataDeHojeLocal();
+});
+
 async function finAdicionarLancamento(){
   const tipo = document.getElementById('fin-novo-tipo').value;
   const valorTexto = document.getElementById('fin-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('fin-novo-descricao').value.trim();
   const categoria = document.getElementById('fin-novo-categoria').value.trim();
+  const dataNegociacao = (document.getElementById('fin-novo-data') || {}).value || null;
 
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
   if(!descricao){ alert('Digita uma descrição curta.'); return; }
@@ -337,7 +353,9 @@ async function finAdicionarLancamento(){
   const { error } = await supabaseClientFin.from('financeiro_lancamentos').insert({
     profissional_id: finEmpresaAtual,
     tipo, descricao, valor,
-    categoria: categoria || null
+    categoria: categoria || null,
+    // Data da negociação (pode ser de outro dia); vazio = hoje
+    ...(dataNegociacao ? { data: dataNegociacao } : {})
   });
 
   btn.disabled = false;
@@ -351,13 +369,14 @@ async function finAdicionarLancamento(){
   document.getElementById('fin-novo-valor').value = '';
   document.getElementById('fin-novo-descricao').value = '';
   document.getElementById('fin-novo-categoria').value = '';
+  if(document.getElementById('fin-novo-data')) document.getElementById('fin-novo-data').value = dataDeHojeLocal();
   finCarregarLancamentos();
 }
 
 initFinanceiro();
 </script>
 <script src="js/comandos-navegacao-voz.js?v=20261130"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261130b"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'financeiro.html', nome: 'Financeiro',
   lerTela: () => {

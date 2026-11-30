@@ -223,6 +223,10 @@
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-categoria" placeholder="Categoria (opcional)">
       </div>
+      <div style="margin:8px 0;">
+        <label for="agro-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
+        <input type="date" id="agro-novo-data" aria-label="Data da negociação" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+      </div>
       <button type="button" class="agro-btn-add" id="agro-btn-add" onclick="agroAdicionarLancamento()">Adicionar</button>
     </div>
 
@@ -649,6 +653,7 @@ async function agroAnalisarFotosNota(){
 
     if(dados.tipo) document.getElementById('agro-novo-tipo').value = dados.tipo;
     if(dados.categoria) document.getElementById('agro-novo-categoria').value = dados.categoria;
+    if(dados.data && /^\d{4}-\d{2}-\d{2}$/.test(dados.data) && document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = dados.data;
     if(dados.descricao) document.getElementById('agro-novo-descricao').value = dados.fornecedor ? `${dados.descricao} (${dados.fornecedor})` : dados.descricao;
     if(dados.valor) document.getElementById('agro-novo-valor').value = dados.valor;
 
@@ -662,12 +667,24 @@ async function agroAnalisarFotosNota(){
   }
 }
 
+// Hoje no horário do celular (toISOString seria UTC: depois das 21h já
+// viraria o dia seguinte)
+function dataDeHojeLocal(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+document.addEventListener('DOMContentLoaded', () => {
+  const campo = document.getElementById('agro-novo-data');
+  if(campo && !campo.value) campo.value = dataDeHojeLocal();
+});
+
 async function agroAdicionarLancamento(){
   const tipo = document.getElementById('agro-novo-tipo').value;
   const valorTexto = document.getElementById('agro-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('agro-novo-descricao').value.trim();
   const categoria = document.getElementById('agro-novo-categoria').value.trim();
+  const dataNegociacao = (document.getElementById('agro-novo-data') || {}).value || null;
 
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
   if(!descricao){ alert('Digita uma descrição curta.'); return; }
@@ -680,7 +697,9 @@ async function agroAdicionarLancamento(){
     propriedade_id: agroPropriedadeAtual,
     safra_id: agroSafraAtual || null,
     tipo, descricao, valor,
-    categoria: categoria || null
+    categoria: categoria || null,
+    // Data da negociação (pode ser de outro dia); vazio = hoje
+    ...(dataNegociacao ? { data: dataNegociacao } : {})
   });
 
   btn.disabled = false;
@@ -694,6 +713,7 @@ async function agroAdicionarLancamento(){
   document.getElementById('agro-novo-valor').value = '';
   document.getElementById('agro-novo-descricao').value = '';
   document.getElementById('agro-novo-categoria').value = '';
+  if(document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = dataDeHojeLocal();
   document.getElementById('agro-nota-ia-status').innerHTML = '';
   agroCarregarLancamentos();
 }
@@ -1196,7 +1216,7 @@ async function agroPrepararIR(){
 initAgro();
 </script>
 <script src="js/comandos-navegacao-voz.js?v=20261130"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261130b"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'meuagro.html', nome: 'Meu Agro' });
 </script>
