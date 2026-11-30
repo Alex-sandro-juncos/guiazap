@@ -578,6 +578,7 @@ function renderAdmin(){
       return `<div class="admin-item">
         <div class="tipo">${item.verificado ? '✅ ' : ''}${escapeHtmlAdmin(item.name)} <span style="font-weight:400; color:#888; font-size:0.75rem;">(${escapeHtmlAdmin(item.status_pagamento)}, plano ${escapeHtmlAdmin(item.plano)})</span></div>
         <div class="meta">${escapeHtmlAdmin(item.cat)} · ${escapeHtmlAdmin(item.cidade)}/${escapeHtmlAdmin(item.estado)} · ${escapeHtmlAdmin(item.user_email || '')}</div>
+        <div class="meta">📅 Adesão: ${item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'sem data'}</div>
         <div class="admin-acoes">
           ${ativo
             ? `<button class="admin-btn-suspender" onclick="executarAcaoAdmin('suspender', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Suspender</button>`
