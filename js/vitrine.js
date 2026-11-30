@@ -3411,14 +3411,14 @@ function _acharProdutoPorFalaV(texto){
   const tirar = /\b(compartilhar|compartilha|compartilhe|mandar|manda|enviar|envia|colocar|coloca|postar|posta|no|na|o|a|os|as|de|do|da|um|uma|produto|esse|este|isso|pra|para|pelo|pela|meu|minha|whats ?app|zap|facebook|face|telegram|twitter|story|stories|chat|papo|link|copiar|e|com)\b/g;
   const palavras = _limparFalaV(texto).replace(tirar, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 1);
   if(!palavras.length) return { produto: null, palavras: [] };
-  const naTela = new Set(Array.from(document.querySelectorAll('[onclick*="toggleMenuCompartilhar("]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean));
+  const naTela = new Set(Array.from(document.querySelectorAll('[onclick^="toggleMenuCompartilhar"]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean));
   const lista = produtos.slice().sort((a, b) => (naTela.has(b.id) ? 1 : 0) - (naTela.has(a.id) ? 1 : 0));
   const achados = lista.filter(p => { const n = ' ' + _limparFalaV(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
   return { produto: achados[0] || null, palavras, varios: achados.length > 1 ? achados : null };
 }
 
 function _cardDoProdutoV(id){
-  const b = document.querySelector('[onclick*="toggleMenuCompartilhar(\'' + id + '\')"]');
+  const b = document.querySelector('[onclick^="toggleMenuCompartilhar"][onclick*="\'' + id + '\'"]');
   return b ? (b.closest('.card-produto') || b) : null;
 }
 
@@ -3504,7 +3504,7 @@ async function tratarCompartilharPorVozV(transcricao){
   if(!produto && !r.palavras.length){
     // "compartilhar produto" sem nome: usa o que está em destaque ou, se
     // só tem um produto na tela, esse
-    const naTela = Array.from(document.querySelectorAll('[onclick*="toggleMenuCompartilhar("]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean);
+    const naTela = Array.from(document.querySelectorAll('[onclick^="toggleMenuCompartilhar"]')).map(b => (b.getAttribute('onclick').match(/toggleMenuCompartilhar\('([^']+)'/) || [])[1]).filter(Boolean);
     if(produtoFiltroId) produto = produtos.find(p => p.id === produtoFiltroId) || null;
     else if(naTela.length === 1) produto = produtos.find(p => p.id === naTela[0]) || null;
   }
@@ -3521,7 +3521,7 @@ async function tratarCompartilharPorVozV(transcricao){
 let _estadoExcluirProdutoVoz = null; // { etapa: 'produto'|'confirmar', produtoId }
 
 function _acharMeuProdutoPorFalaV(texto){
-  const tirar = /\b(excluir|exclui|exclua|apagar|apaga|apague|remover|remove|remova|deletar|deleta|tirar|tira|da vitrine|o|a|os|as|de|do|da|um|uma|produto|esse|este|isso|meu|minha|e|com|quero|eu)\b/g;
+  const tirar = /\b(excluir|exclui|exclua|apagar|apaga|apague|remover|remove|remova|deletar|deleta|tirar|tira|ver|abrir|mostrar|mostra|da vitrine|o|a|os|as|de|do|da|um|uma|produto|esse|este|isso|meu|minha|e|com|quero|eu)\b/g;
   const palavras = _limparFalaV(texto).replace(tirar, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(w => w.length > 1);
   if(!palavras.length) return { produto: null, palavras: [] };
   const achados = meusProdutosParaVoz().filter(p => { const n = ' ' + _limparFalaV(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
@@ -3530,7 +3530,7 @@ function _acharMeuProdutoPorFalaV(texto){
 
 function _pedirConfirmacaoExcluirV(p){
   _estadoExcluirProdutoVoz = { etapa: 'confirmar', produtoId: p.id };
-  const card = document.querySelector('[onclick*="excluirProduto(\'' + p.id + '\')"]');
+  const card = document.querySelector('[onclick*="excluirProduto"][onclick*="\'' + p.id + '\'"]');
   if(card) (card.closest('.card-produto') || card).scrollIntoView({ behavior: 'smooth', block: 'center' });
   falarVozVitrine('Excluir ' + p.nome + ' da Vitrine? Isso não tem volta. Fala "sim, excluir" ou "não".');
 }
@@ -3638,6 +3638,230 @@ async function tratarDenunciasPorVozV(transcricao){
   return true;
 }
 
+// ---- Produto em foco: depois de achar UM produto por voz, fala o que
+// dá pra fazer com ele e entende a escolha ("whatsapp", "compartilhar",
+// "favoritar", "avaliar"...) sem precisar repetir o nome do produto
+let _produtoEmFocoVozV = null;
+
+function _ehDonoDoProdutoV(p){
+  return !!(currentUserV && p && p.profissionais && p.profissionais.user_id === currentUserV.id);
+}
+
+function _opcoesProdutoFalaV(p){
+  const op = [];
+  const dono = _ehDonoDoProdutoV(p);
+  if(dono) return 'Dá pra: editar, excluir, compartilhar, enviar no chat, colocar no story, ou ver denúncias.';
+  if(p.disponivel_venda !== false){
+    if(p.link_externo) op.push('comprar no site do vendedor');
+    else op.push('comprar');
+  }
+  if(p.profissionais && p.profissionais.whatsapp) op.push('chamar no WhatsApp');
+  op.push('compartilhar', 'enviar no chat', 'colocar no story', 'favoritar', 'avaliar');
+  if(_ehDonoDoProdutoV(p)) op.push('editar', 'excluir', 'ver denúncias');
+  else op.push('denunciar');
+  return 'Dá pra: ' + op.slice(0, -1).join(', ') + ', ou ' + op[op.length - 1] + '.';
+}
+
+function _focarProdutoVozV(p){
+  _produtoEmFocoVozV = p || null;
+  if(!p) return;
+  const b = document.querySelector('[onclick^="toggleMenuCompartilhar"][onclick*="\'' + p.id + '\'"]');
+  const card = b ? (b.closest('.card-produto') || b) : null;
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+let _escolhendoMeuProdutoV = false;
+
+function _falarMeusProdutosV(){
+  const meus = meusProdutosParaVoz();
+  if(!meus.length){ falarVozVitrine('Você ainda não tem produtos. Fala "anunciar produto" pra cadastrar o primeiro.'); return; }
+  const nomes = meus.slice(0, 8).map(p => p.nome + (p.preco ? ' por ' + String(p.preco).replace('.', ',') + ' reais' : ''));
+  _escolhendoMeuProdutoV = true;
+  falarVozVitrine('Você tem ' + meus.length + (meus.length === 1 ? ' produto: ' : ' produtos: ') + nomes.join('; ') + (meus.length > 8 ? ', e mais ' + (meus.length - 8) : '') + '. Qual você quer ver? Fala o nome, ou "anunciar produto" pra cadastrar outro.');
+}
+
+// Depois de listar os próprios produtos: a pessoa fala o nome de um e
+// ele fica em foco, já com as opções (editar, excluir, compartilhar...)
+function tratarEscolhaMeuProdutoV(transcricao){
+  if(!_escolhendoMeuProdutoV) return false;
+  const r = _acharMeuProdutoPorFalaV(transcricao);
+  if(r.produto){
+    _escolhendoMeuProdutoV = false;
+    _focarProdutoVozV(r.produto);
+    falarVozVitrine(r.produto.nome + (r.produto.preco ? ', ' + String(r.produto.preco).replace('.', ',') + ' reais' : '') + '. ' + _opcoesProdutoFalaV(r.produto));
+    return true;
+  }
+  if(r.varios){
+    falarVozVitrine('Tem mais de um: ' + r.varios.slice(0, 5).map(p => p.nome).join(', ') + '. Fala o nome completo.');
+    return true;
+  }
+  _escolhendoMeuProdutoV = false; // falou outra coisa — deixa o resto entender
+  return false;
+}
+
+// Devolve true se a fala era uma ação pro produto em foco
+async function tratarAcaoProdutoEmFocoV(transcricao){
+  const p = _produtoEmFocoVozV;
+  if(!p) return false;
+  const t = _limparFalaV(transcricao);
+  if(!t || t.split(' ').length > 6 || /codigo/.test(t)) return false;
+  const dono = _ehDonoDoProdutoV(p);
+
+  if(/^(quais|que|o que) (sao as )?(opcoes|da pra fazer|posso fazer)|^(opcoes|ver opcoes|repete|repetir)$/.test(t)){
+    falarVozVitrine(p.nome + '. ' + _opcoesProdutoFalaV(p));
+    return true;
+  }
+  if(/\b(no site|site do vendedor|comprar direto)\b/.test(t) && p.link_externo){
+    falarVozVitrine('Abrindo o site do vendedor...');
+    setTimeout(() => avisarSaidaLinkExterno(p.link_externo), 1500);
+    return true;
+  }
+  if(/\b(chamar|falar|conversar|mandar mensagem)\b.*\b(whats ?app|zap|vendedor|loja)\b|^(whats ?app|no whats ?app|zap|no zap)$/.test(t)){
+    const zap = p.profissionais && (p.profissionais.whatsapp || '').replace(/\D/g, '');
+    if(!zap){ falarVozVitrine('Essa empresa não tem WhatsApp cadastrado. Dá pra falar pelo chat do Papo.'); return true; }
+    falarVozVitrine('Abrindo o WhatsApp da ' + (p.profissionais.name || 'empresa') + '...');
+    const url = 'https://wa.me/55' + zap + '?text=' + encodeURIComponent('Olá! Vi o produto "' + p.nome + '" na Vitrine do GuiaZap e tenho interesse.');
+    setTimeout(() => { window.location.href = url; }, 2000);
+    return true;
+  }
+  if(/^(compartilhar|compartilha|divulgar)\b/.test(t)){
+    await _executarCompartilharV(p, _destinoCompartilharDaFalaV(t));
+    return true;
+  }
+  if(/^(enviar|envia|mandar|manda)( no| pelo)? (chat|papo)$/.test(t)){ await _executarCompartilharV(p, 'chat'); return true; }
+  if(/^(colocar|coloca|postar|posta)( no| nos)? (story|stories|storie)$/.test(t)){ await _executarCompartilharV(p, 'story'); return true; }
+  if(/^(favoritar|favorita|salvar nos favoritos|adicionar aos favoritos|desfavoritar|tirar dos favoritos)$/.test(t)){
+    const ja = favoritosProdutos.has(p.id);
+    toggleFavoritoProduto(p.id);
+    falarVozVitrine(ja ? 'Tirei ' + p.nome + ' dos favoritos.' : 'Coloquei ' + p.nome + ' nos favoritos.');
+    return true;
+  }
+  if(/^(avaliar|avalia|dar nota|deixar avaliacao)$/.test(t)){
+    if(dono){ falarVozVitrine('Esse produto é seu, não dá pra avaliar.'); return true; }
+    abrirAvaliacaoProduto(p.id);
+    const box = document.getElementById('review-produto-box-' + p.id);
+    if(box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    falarVozVitrine('Abri a avaliação de ' + p.nome + '. Toca nas estrelas, escreve se quiser, e toca em Enviar.');
+    return true;
+  }
+  if(/^(editar|edita|mudar|alterar)$/.test(t) && dono){
+    _estadoEdicaoProdutoVoz = { etapa: 'campo', produtoId: p.id };
+    falarVozVitrine('Editando ' + p.nome + '. O que você quer mudar? Fala "preço", "nome", "categoria", ou "disponibilidade".');
+    return true;
+  }
+  if(/^(excluir|exclui|apagar|apaga|deletar|remover)$/.test(t) && dono){ _pedirConfirmacaoExcluirV(p); return true; }
+  if(/^(ver )?denuncias?( recebidas)?$/.test(t) && dono){ await tratarDenunciasPorVozV('ver denúncias'); return true; }
+  if(/^denunciar$/.test(t) && !dono){
+    abrirDenunciaProduto(p.id);
+    falarVozVitrine('Abri a denúncia de ' + p.nome + '. Escolhe o motivo na tela e toca em Enviar denúncia.');
+    return true;
+  }
+  if(/^(comprar|compra|quero|quero esse|adicionar|adiciona|coloca no carrinho|por no carrinho|adicionar ao carrinho)$/.test(t)){
+    if(p.disponivel_venda === false){ falarVozVitrine(p.nome + ' está só em exposição, não dá pra comprar pela Vitrine.'); return true; }
+    if(p.link_externo){ falarVozVitrine('Esse produto é vendido no site do vendedor. Fala "comprar no site" que eu abro.'); return true; }
+    _ultimoVencedorClaroVozVitrine = null;
+    adicionarAoCarrinho(p.id);
+    falarVozVitrine(p.nome + (p.preco ? ' por ' + String(p.preco).replace('.', ',') + ' reais' : '') + '. Coloquei no carrinho. Quer mais alguma coisa, ou fala "finalizar" pra fechar o pedido?');
+    return true;
+  }
+  return false;
+}
+
+// ---- Filtros da Vitrine por voz -------------------------------------
+// "filtrar", "categoria bebidas", "até 20 reais", "entre 20 e 50",
+// "acima de 100", "limpar filtros". Devolve true se tratou.
+let _esperandoFiltroVozV = false;
+
+function _numeroFaladoV(w){
+  const m = { um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, quinze:15, vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60, setenta:70, oitenta:80, noventa:90, cem:100, cento:100, duzentos:200, trezentos:300, quinhentos:500, mil:1000 };
+  return /^\d+$/.test(w) ? parseInt(w, 10) : (m[w] || null);
+}
+
+function _aplicarFiltroPrecoV(t){
+  const sel = document.getElementById('v-filter-preco');
+  if(!sel) return null;
+  const nums = t.split(' ').map(_numeroFaladoV).filter(n => n !== null);
+  let valor = null;
+  if(/(qualquer preco|sem filtro de preco|tirar (o )?(filtro de )?preco)/.test(t)) valor = '';
+  else if(/\b(ate|menos de|abaixo de|no maximo|barato)\b/.test(t) && nums.length) valor = nums[0] <= 20 ? '0-20' : nums[0] <= 50 ? '20-50' : nums[0] <= 100 ? '50-100' : '100-9999999';
+  else if(/\b(acima de|mais de|maior que|caro)\b/.test(t) && nums.length) valor = nums[0] >= 100 ? '100-9999999' : nums[0] >= 50 ? '50-100' : '20-50';
+  else if(/\b(entre|de)\b/.test(t) && nums.length >= 2) valor = nums[1] <= 20 ? '0-20' : nums[1] <= 50 ? '20-50' : nums[1] <= 100 ? '50-100' : '100-9999999';
+  if(valor === null) return null;
+  sel.value = valor;
+  renderProdutos();
+  return valor === '' ? 'qualquer preço' : sel.options[sel.selectedIndex].text.replace(/R\$\s*/g, '').toLowerCase() + ' reais';
+}
+
+function _aplicarFiltroCategoriaV(t){
+  const sel = document.getElementById('v-filter-categoria');
+  if(!sel) return null;
+  if(/(qualquer categoria|todas as categorias|tirar (o )?(filtro de )?categoria)/.test(t)){ sel.value = ''; renderProdutos(); return 'todas as categorias'; }
+  const fala = t.replace(/\b(filtrar|filtra|filtro|mostrar|mostra|so|somente|apenas|por|pela|pelo|na|no|da|do|de|categoria|categorias|a|o)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!fala) return null;
+  const opt = Array.from(sel.options).find(o => o.value && (_limparFalaV(o.text) === fala || _limparFalaV(o.text).includes(fala) || fala.includes(_limparFalaV(o.text))));
+  if(!opt) return null;
+  sel.value = opt.value;
+  renderProdutos();
+  return opt.text;
+}
+
+function _qtdProdutosNaTelaV(){
+  return document.querySelectorAll('.card-produto').length;
+}
+
+function tratarFiltrosPorVozV(transcricao){
+  const t = _limparFalaV(transcricao);
+  const pedeFiltro = /\b(filtrar|filtra|filtro|filtros)\b/.test(t) || _esperandoFiltroVozV;
+  const falaCategoria = /\bcategoria/.test(t);
+  const falaPreco = /\b(reais|real|preco)\b/.test(t) && /\b(ate|menos de|abaixo de|acima de|mais de|entre|no maximo|qualquer)\b/.test(t);
+  if(!pedeFiltro && !falaCategoria && !falaPreco) return false;
+  // "pastel até 10 reais" é busca de produto com preço, não só filtro
+  if(!pedeFiltro && !falaCategoria){
+    const sobra = t.replace(/\b(ate|menos|abaixo|acima|mais|maior|que|de|entre|e|no|maximo|reais|real|preco|qualquer|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|quinze|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quinhentos|mil|\d+)\b/g, ' ').trim();
+    if(sobra) return false;
+  }
+
+  if(/\b(limpar|tirar|remover|zerar)\b.*\bfiltros?\b|^sem filtros?$/.test(t)){
+    _esperandoFiltroVozV = false;
+    const c = document.getElementById('v-filter-categoria'), p = document.getElementById('v-filter-preco');
+    if(c) c.value = ''; if(p) p.value = '';
+    renderProdutos();
+    falarVozVitrine('Tirei os filtros. Mostrando ' + _qtdProdutosNaTelaV() + ' produtos.');
+    return true;
+  }
+
+  const partes = [];
+  const rPreco = _aplicarFiltroPrecoV(t);
+  if(rPreco) partes.push('preço ' + rPreco);
+  const rCat = (falaCategoria || pedeFiltro) ? _aplicarFiltroCategoriaV(t.replace(/\b(ate|menos de|abaixo de|acima de|mais de|entre|e|reais|real|preco|\d+)\b/g, ' ')) : null;
+  if(rCat) partes.push('categoria ' + rCat);
+
+  if(partes.length){
+    _esperandoFiltroVozV = false;
+    const n = _qtdProdutosNaTelaV();
+    falarVozVitrine('Filtrei por ' + partes.join(' e ') + '. ' + (n ? 'Apareceram ' + n + ' produtos. Fala "ler resultados" pra ouvir.' : 'Nenhum produto com esse filtro.'));
+    return true;
+  }
+
+  if(/\bfavorit/.test(t)){
+    _esperandoFiltroVozV = false;
+    toggleFiltroFavoritosProdutos();
+    falarVozVitrine('Pronto, mudei o filtro de favoritos. Fala "só favoritos" de novo pra desfazer.');
+    return true;
+  }
+  // Estava esperando um filtro mas falou outra coisa: deixa o resto entender
+  if(_esperandoFiltroVozV && !/\b(filtrar|filtra|filtro|filtros)\b/.test(t)){
+    _esperandoFiltroVozV = false;
+    return false;
+  }
+
+  // Só "filtrar" (ou não entendeu o filtro): fala as opções
+  const cats = Array.from((document.getElementById('v-filter-categoria') || { options: [] }).options).filter(o => o.value).map(o => o.text);
+  _esperandoFiltroVozV = true;
+  falarVozVitrine('Dá pra filtrar por preço: até 20 reais, de 20 a 50, de 50 a 100, ou acima de 100. ' + (cats.length ? 'Ou por categoria: ' + cats.slice(0, 10).join(', ') + (cats.length > 10 ? ', e outras' : '') + '. ' : '') + 'Ou "só favoritos", ou "limpar filtros". Como quer filtrar?');
+  return true;
+}
+
 // Fala de reclamação/desistência ("tudo errado", "não é isso", "esquece")
 function _pareceReclamacaoOuDesistenciaV(t){
   t = String(t || '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -3658,7 +3882,7 @@ function _textoBotaoParaVozV(el){
 function _clicarBotaoDaTelaPorVozV(textoNormalizado){
   let fala = String(textoNormalizado || '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   // tira o verbo do começo: "abrir", "clicar em", "aperta o", "ir em"...
-  fala = fala.replace(/^(por favor )?(abrir|abre|abra|clicar|clica|clique|apertar|aperta|aperte|tocar|toca|toque|entrar|entra|ir|vai|quero|eu quero)( (em|no|na|o|a|pra|para|pro))?( (o|a|no|na))? /, '').trim();
+  fala = fala.replace(/^(por favor )?(me leva|me levar|leva|levar|me mostra|mostra|mostrar|abrir|abre|abra|clicar|clica|clique|apertar|aperta|aperte|tocar|toca|toque|entrar|entra|ir|vai|quero|eu quero)( (em|no|na|o|a|pra|para|pro))?( (o|a|no|na))? /, '').trim();
   const candidatos = Array.from(document.querySelectorAll('button, a, [role="button"]')).filter(el => {
     if(el.closest('[data-voz-ignorar]')) return false;
     if(el.disabled) return false;
@@ -3692,6 +3916,13 @@ function _clicarBotaoDaTelaPorVozV(textoNormalizado){
     if(nota > melhorNota){ melhorNota = nota; melhor = el; }
   });
   if(!melhor || melhorNota < 0.6) return false;
+  // "Ver meus produtos": além de mostrar, fala quantos são, lista os
+  // nomes e pergunta qual a pessoa quer ver
+  if(/verMeusProdutos\(/.test(melhor.getAttribute('onclick') || '')){
+    melhor.click();
+    setTimeout(_falarMeusProdutosV, 700);
+    return true;
+  }
   // "Anunciar produto" abre o formulário — por voz, em vez de só abrir,
   // já começa a perguntar nome, preço e categoria e vai preenchendo
   if(/abrirFormProduto\(/.test(melhor.getAttribute('onclick') || '') && typeof iniciarCadastroProdutoPorVoz === 'function'){
@@ -3781,6 +4012,15 @@ async function _processarComandoVozVitrineInterno(transcricao){
       falarVozVitrine('Desculpa, entendi errado. Fala de novo o que você quer, com outras palavras se puder.');
       return;
     }
+    // Filtros da busca (categoria, preço, limpar)
+    if(tratarFiltrosPorVozV(transcricao)) return;
+
+    // Escolha de um dos próprios produtos depois de "ver meus produtos"
+    if(tratarEscolhaMeuProdutoV(transcricao)) return;
+
+    // Ação pro produto que acabou de ser achado ("whatsapp", "favoritar"...)
+    if(await tratarAcaoProdutoEmFocoV(transcricao)) return;
+
     // Compartilhar produto ("compartilhar o bolo no WhatsApp")
     if(await tratarCompartilharPorVozV(transcricao)) return;
     // Denúncias (ver as recebidas, ou denunciar um produto)
@@ -3794,6 +4034,19 @@ async function _processarComandoVozVitrineInterno(transcricao){
     // antes de tudo — senão "do cardápio" virava nome de empresa e
     // "configurar atendimento" ia pra IA, que não sabe o que tem na tela
     if(_clicarBotaoDaTelaPorVozV(_tV)) return;
+
+    // Pedido claro de ir pra outra página ("mudar meu pacote de
+    // assinatura") vem antes de procurar empresa — senão "de assinatura"
+    // virava nome de empresa
+    if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
+      const _dest = verificarNavegacaoUniversalPorVoz(_tV, 'vitrine.html');
+      if(_dest){
+        localStorage.setItem('retomarModoVozAoCarregar', '1');
+        falarVozVitrine(_dest.fala);
+        setTimeout(() => { window.location.href = _dest.url; }, 1200);
+        return;
+      }
+    }
   }
 
   if(await tratarFalaPessoaOuEmpresaVitrine(transcricao)) return;
@@ -3856,6 +4109,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
 
     if(escolhido){
       _ultimaBuscaVozVitrineComOpcoes = null;
+      _produtoEmFocoVozV = escolhido;
       adicionarAoCarrinho(escolhido.id);
       empresaFiltroId = escolhido.profissionais ? escolhido.profissionais.id : null;
       produtoFiltroId = escolhido.id;
@@ -4326,7 +4580,8 @@ async function _processarComandoVozVitrineInterno(transcricao){
         }
 
         const outrosParecidos = ranqueados.length - 1;
-        falarVozVitrine('Achei: ' + descreverProdutoVoz(vencedorClaro.p) + '. Fala "comprar" pra colocar no carrinho' + (outrosParecidos > 0 ? ', ou "ver outras opções" pra ouvir mais ' + outrosParecidos + ' parecidos' : '') + '.');
+        _focarProdutoVozV(vencedorClaro.p);
+        falarVozVitrine('Achei: ' + descreverProdutoVoz(vencedorClaro.p) + '. ' + _opcoesProdutoFalaV(vencedorClaro.p) + (outrosParecidos > 0 ? ' Ou fala "ver outras opções" pra ouvir mais ' + outrosParecidos + ' parecidos.' : ''));
         return;
       }
 
@@ -4337,6 +4592,10 @@ async function _processarComandoVozVitrineInterno(transcricao){
       if(querAdicionar && ranqueados.length === 1){
         adicionarAoCarrinho(ranqueados[0].p.id);
         fala += '. Coloquei no carrinho. Quer mais alguma coisa, ou fala "finalizar" pra fechar o pedido?';
+      } else if(ranqueados.length === 1){
+        // Um produto só: já fala o que dá pra fazer com ele
+        _focarProdutoVozV(ranqueados[0].p);
+        fala += '. ' + _opcoesProdutoFalaV(ranqueados[0].p);
       } else if(querAdicionar){
         // Mais de um parecido, sem vencedor claro — ajuda a decidir
         // destacando o mais barato e o mais caro entre as opções
@@ -4707,6 +4966,9 @@ let _ultimoVencedorClaroVozVitrine = null;
 // respostas estranhas ou travamentos silenciosos. Chama isso sempre que
 // for iniciar um novo fluxo, pra garantir que só ele fique esperando resposta.
 function limparEstadosConversaVoz(){
+  _escolhendoMeuProdutoV = false;
+  _esperandoFiltroVozV = false;
+  _produtoEmFocoVozV = null;
   _estadoCompartilharVoz = null;
   _estadoExcluirProdutoVoz = null;
   _ultimoVencedorClaroVozVitrine = null;

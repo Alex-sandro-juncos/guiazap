@@ -210,7 +210,7 @@ const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'pacotes.html',
     fala: 'Indo pra tela de pacotes...',
-    gatilhos: ['=pacotes', 'ver pacotes', 'ver planos', 'quero cadastrar minha empresa', 'cadastrar empresa', 'cadastrar minha empresa', 'quero anunciar', 'ver precos', 'ver preços'],
+    gatilhos: ['=pacotes', 'ver pacotes', 'ver planos', 'mudar meu pacote', 'mudar o pacote', 'mudar pacote', 'trocar meu pacote', 'trocar o pacote', 'trocar pacote', 'mudar meu plano', 'mudar o plano', 'mudar plano', 'trocar meu plano', 'trocar de plano', 'trocar o plano', 'trocar plano', 'mudar de plano', 'mudar de pacote', 'trocar de pacote', 'pacote de assinatura', 'plano de assinatura', 'minha assinatura', 'mudar assinatura', 'mudar a assinatura', 'mudar minha assinatura', 'trocar assinatura', 'migrar pacote', 'migrar de pacote', 'migrar o pacote', 'migrar plano', 'subir de plano', 'melhorar meu plano', 'virar premium', 'pacote premium', 'pacote vendas', 'pacote completo', 'quero ser premium', 'quero cadastrar minha empresa', 'cadastrar empresa', 'cadastrar minha empresa', 'quero anunciar', 'ver precos', 'ver preços'],
     palavrasChave: ['pacotes', 'planos', 'cadastrar empresa']
   },
   {

@@ -677,7 +677,14 @@ async function loadEntries(){
   const abrirParam = params.get('abrir');
   if(abrirParam === 'configAtendimento'){
     window.history.replaceState({}, '', window.location.pathname);
-    setTimeout(() => { if(typeof abrirConfigAtendimentoDireto === 'function') abrirConfigAtendimentoDireto(); }, 600);
+    // Veio pelo modo voz (ex: "configurar atendimento automático" na
+    // Vitrine): segue por voz, perguntando qual empresa. Antes abria uma
+    // caixinha de digitar número que travava o modo voz.
+    if(window._vozRetomadaAoCarregarIndex && typeof iniciarConfigAtendimentoPorVoz === 'function'){
+      setTimeout(() => iniciarConfigAtendimentoPorVoz(), 2500);
+    } else {
+      setTimeout(() => { if(typeof abrirConfigAtendimentoDireto === 'function') abrirConfigAtendimentoDireto(); }, 600);
+    }
   }
 
   const buscaVoz = params.get('q') || params.get('busca');
@@ -4059,6 +4066,7 @@ if(initSupabase()){
 }
 
 if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPermanenteAtivo === 'function' && modoVozPermanenteAtivo())){
+  window._vozRetomadaAoCarregarIndex = true;
   localStorage.removeItem('retomarModoVozAoCarregar');
   setTimeout(() => iniciarModoVozIndex(true), 1500); // espera um pouco mais, pra dar tempo de carregar a lista de empresas
 }
@@ -4592,11 +4600,46 @@ async function abrirConfigAtendimentoDireto(){
     await abrirConfigAtendimento(minhas[0].id);
     return;
   }
-  // Mais de uma empresa com Pacote Vendas — pergunta qual, de forma simples
-  const nomes = minhas.map((e, i) => `${i + 1}. ${e.name}`).join('\n');
-  const escolha = prompt(`Você tem mais de uma empresa com Pacote Vendas. Digite o número:\n${nomes}`);
-  const indice = parseInt(escolha, 10) - 1;
-  if(minhas[indice]) await abrirConfigAtendimento(minhas[indice].id);
+  // Mais de uma empresa com Pacote Vendas — se o modo voz está ligado,
+  // pergunta por voz; senão mostra botões pra tocar (antes era uma caixa
+  // de digitar número, que travava a tela e o modo voz)
+  if(typeof _vozIndexAtiva !== 'undefined' && _vozIndexAtiva){
+    await iniciarConfigAtendimentoPorVoz();
+    return;
+  }
+  _escolherEmpresaPorToqueIndex('Qual empresa você quer configurar?', minhas, id => abrirConfigAtendimento(id));
+}
+
+// Janelinha com um botão por empresa (no lugar do prompt de digitar número)
+function _escolherEmpresaPorToqueIndex(titulo, empresas, aoEscolher){
+  const antigo = document.getElementById('escolher-empresa-modal');
+  if(antigo) antigo.remove();
+  const fundo = document.createElement('div');
+  fundo.id = 'escolher-empresa-modal';
+  fundo.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.55); z-index:99999; display:flex; align-items:center; justify-content:center; padding:20px;';
+  const caixa = document.createElement('div');
+  caixa.style.cssText = 'background:#fff; border-radius:14px; padding:18px; width:100%; max-width:380px; box-shadow:0 10px 30px rgba(0,0,0,0.3);';
+  const h = document.createElement('div');
+  h.textContent = titulo;
+  h.style.cssText = 'font-weight:700; font-size:1.05rem; margin-bottom:12px; color:#1c1c1c;';
+  caixa.appendChild(h);
+  empresas.forEach(e => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = e.name;
+    b.style.cssText = 'display:block; width:100%; margin:6px 0; padding:12px; border:none; border-radius:10px; background:#0f766e; color:#fff; font-size:1rem; font-weight:600; cursor:pointer;';
+    b.onclick = () => { fundo.remove(); aoEscolher(e.id); };
+    caixa.appendChild(b);
+  });
+  const c = document.createElement('button');
+  c.type = 'button';
+  c.textContent = 'Cancelar';
+  c.style.cssText = 'display:block; width:100%; margin-top:10px; padding:10px; border:1px solid #ccc; border-radius:10px; background:#fff; color:#555; font-size:0.95rem; cursor:pointer;';
+  c.onclick = () => fundo.remove();
+  caixa.appendChild(c);
+  fundo.appendChild(caixa);
+  fundo.addEventListener('click', ev => { if(ev.target === fundo) fundo.remove(); });
+  document.body.appendChild(fundo);
 }
 
 async function iniciarConfigAtendimentoPorVoz(){
@@ -5351,6 +5394,9 @@ async function processarComandoVozIndex(transcricao){
     await falarMeuCodigoGuiaZapIndex();
     return;
   }
+  // Ação pro contato que acabou de ser achado ("whatsapp", "seguir"...)
+  if(!_estadoCadastroVoz && !_estadoAtendimentoVoz && await tratarAcaoEmpresaEmFocoIndex(transcricao)) return;
+
   if(!_estadoCadastroVoz && !_estadoAtendimentoVoz && _pedeConectarMercadoPago(textoNormalizado)){
     await conectarMercadoPagoPorVozIndex();
     return;
@@ -5787,6 +5833,164 @@ async function processarComandoVozIndex(transcricao){
   }
 }
 
+// ---- Contato em foco: quando a busca por voz acha UM contato, fala o
+// que dá pra fazer com ele e entende a escolha ("whatsapp", "seguir",
+// "avaliar"...) sem precisar repetir o nome
+let _empresaEmFocoIndex = null;
+const _EVENTO_FALSO_VOZ = { stopPropagation(){}, preventDefault(){} };
+
+function _limparFalaIndex(x){
+  return normalizarTexto(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function _ehDonoIndex(e){ return !!(currentUser && e && e.user_id === currentUser.id); }
+
+function _opcoesEmpresaFalaIndex(e){
+  const dono = _ehDonoIndex(e);
+  const op = [];
+  if(e.whatsapp) op.push('chamar no WhatsApp');
+  if(!dono) op.push('chat pelo Papo', 'pedir orçamento');
+  if(e.plano === 'vendas') op.push('ver produtos');
+  op.push('compartilhar', 'enviar no chat');
+  if(!dono && ehPremiumOuVendas(e.plano)) op.push(seguindoEmpresas.has(e.id) ? 'deixar de seguir' : 'seguir');
+  op.push(favoritosEmpresas.has(e.id) ? 'tirar dos favoritos' : 'favoritar');
+  if(!dono && !jaAvaliou(e.id)) op.push('avaliar');
+  if(dono) op.push('editar', 'ver denúncias', 'ver mensagens');
+  else op.push('reclamar ou sugerir', 'denunciar');
+  return 'Dá pra: ' + op.slice(0, -1).join(', ') + ', ou ' + op[op.length - 1] + '.';
+}
+
+function _cardDaEmpresaIndex(id){
+  const b = document.querySelector('#list [onclick^="toggleFavorito"][onclick*="\'' + id + '\'"]');
+  return b ? b.closest('.card-profissional') : null;
+}
+
+function _focarEmpresaIndex(e){
+  _empresaEmFocoIndex = e || null;
+  const card = e ? _cardDaEmpresaIndex(e.id) : null;
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function _mostrarCaixaIndex(idCaixa){
+  const box = document.getElementById(idCaixa);
+  if(box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// Devolve true se a fala era uma ação pro contato em foco
+async function tratarAcaoEmpresaEmFocoIndex(transcricao){
+  const e = _empresaEmFocoIndex;
+  if(!e) return false;
+  const t = _limparFalaIndex(transcricao);
+  if(!t || t.split(' ').length > 6 || /codigo/.test(t)) return false;
+  const dono = _ehDonoIndex(e);
+
+  if(/^(quais|que|o que) (sao as )?(opcoes|da pra fazer|posso fazer)|^(opcoes|ver opcoes|repete|repetir)$/.test(t)){
+    falarVozIndex(e.name + '. ' + _opcoesEmpresaFalaIndex(e));
+    return true;
+  }
+  if(/^(enviar|envia|mandar|manda)( no| pelo)? (chat|papo)$/.test(t)){
+    falarVozIndex('Abrindo o Papo pra mandar o contato de ' + e.name + '...');
+    setTimeout(() => compartilharNoChat(window.location.origin + '/index.html?p=' + e.id, e.name), 1500);
+    return true;
+  }
+  if(/^(compartilhar|compartilha|divulgar)\b/.test(t)){
+    const link = window.location.origin + '/index.html?p=' + e.id;
+    const texto = 'Confira ' + e.name + ' no GuiaZap!';
+    if(/whats ?app|zap/.test(t)){
+      falarVozIndex('Abrindo o WhatsApp pra mandar ' + e.name + '. Lá é só escolher pra quem.');
+      setTimeout(() => { window.location.href = 'https://wa.me/?text=' + encodeURIComponent(texto) + '%20' + encodeURIComponent(link); }, 2000);
+      return true;
+    }
+    const extra = document.getElementById('opcoes-extra-' + e.id);
+    if(extra && extra.style.display === 'none') toggleOpcoesExtra(e.id);
+    const menu = document.getElementById('menu-compartilhar-cad-' + e.id);
+    if(menu && menu.style.display !== 'block') toggleMenuCompartilharCadastro(e.id, e.name);
+    _mostrarCaixaIndex('menu-compartilhar-cad-' + e.id);
+    falarVozIndex('Abri as opções de compartilhar ' + e.name + ': WhatsApp, Facebook, Telegram ou copiar link. Toca na que quiser, ou fala "compartilhar no WhatsApp".');
+    return true;
+  }
+  if(/\b(whats ?app|zap)\b/.test(t) || /^(ligar|chamar|falar com ele|falar com ela)$/.test(t)){
+    executarAcaoVozIndex({ action: 'ABRIR_WHATSAPP', params: { id: e.id } });
+    return true;
+  }
+  if(/\b(chat|papo|conversar)\b/.test(t) && !dono){
+    executarAcaoVozIndex({ action: 'ABRIR_CHAT', params: { id: e.id } });
+    return true;
+  }
+  if(/orcamento/.test(t) && !dono){
+    toggleOrcamentoOpcoes(e.id);
+    _mostrarCaixaIndex('orcamento-opcoes-' + e.id);
+    falarVozIndex('Pedir orçamento pra ' + e.name + ' pelo WhatsApp ou pelo Papo? Fala "WhatsApp" ou "Papo".');
+    return true;
+  }
+  if(/\b(produtos|vitrine|cardapio)\b/.test(t) && e.plano === 'vendas'){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    falarVozIndex('Abrindo os produtos de ' + e.name + '...');
+    setTimeout(() => { window.location.href = 'vitrine.html?empresa=' + e.id; }, 1500);
+    return true;
+  }
+  if(/^(seguir|segue|deixar de seguir|parar de seguir)$/.test(t) && !dono){
+    if(!ehPremiumOuVendas(e.plano)){ falarVozIndex('Esse contato não tem a opção de seguir.'); return true; }
+    if(!currentUser){ falarVozIndex('Pra seguir, entra na sua conta primeiro.'); return true; }
+    const ja = seguindoEmpresas.has(e.id);
+    await toggleSeguir(e.id, _EVENTO_FALSO_VOZ);
+    falarVozIndex(ja ? 'Você deixou de seguir ' + e.name + '.' : 'Agora você segue ' + e.name + '. Vai ver as novidades.');
+    return true;
+  }
+  if(/^(favoritar|favorita|salvar nos favoritos|adicionar aos favoritos|desfavoritar|tirar dos favoritos)$/.test(t)){
+    const ja = favoritosEmpresas.has(e.id);
+    toggleFavorito(e.id, _EVENTO_FALSO_VOZ);
+    falarVozIndex(ja ? 'Tirei ' + e.name + ' dos favoritos.' : 'Coloquei ' + e.name + ' nos favoritos.');
+    return true;
+  }
+  if(/^(avaliar|avalia|dar nota|deixar avaliacao)$/.test(t)){
+    if(dono){ falarVozIndex('Esse cadastro é seu, não dá pra avaliar.'); return true; }
+    if(jaAvaliou(e.id)){ falarVozIndex('Você já avaliou ' + e.name + '.'); return true; }
+    abrirAvaliacao(e.id);
+    _mostrarCaixaIndex('review-box-' + e.id);
+    falarVozIndex('Abri a avaliação de ' + e.name + '. Toca nas estrelas, escreve se quiser, e toca em Enviar avaliação.');
+    return true;
+  }
+  if(/^denunciar$/.test(t) && !dono){
+    const extra = document.getElementById('opcoes-extra-' + e.id);
+    if(extra && extra.style.display === 'none') toggleOpcoesExtra(e.id);
+    abrirDenuncia(e.id);
+    _mostrarCaixaIndex('denuncia-box-' + e.id);
+    falarVozIndex('Abri a denúncia de ' + e.name + '. Escolhe o motivo na tela e toca em Enviar denúncia.');
+    return true;
+  }
+  if(/\b(reclamar|reclamacao|sugerir|sugestao)\b/.test(t) && !dono){
+    const extra = document.getElementById('opcoes-extra-' + e.id);
+    if(extra && extra.style.display === 'none') toggleOpcoesExtra(e.id);
+    abrirMensagemEmpresa(e.id);
+    _mostrarCaixaIndex('mensagem-box-' + e.id);
+    falarVozIndex('Abri a mensagem pra ' + e.name + '. Escolhe se é reclamação ou sugestão, escreve e envia.');
+    return true;
+  }
+  if(dono && /^(editar|edita|alterar)$/.test(t)){
+    falarVozIndex('Abrindo a edição de ' + e.name + '...');
+    editEntry(e.id);
+    return true;
+  }
+  if(dono && /^(ver )?denuncias?( recebidas)?$/.test(t)){
+    await toggleDenunciasRecebidas(e.id);
+    _mostrarCaixaIndex('denuncias-recebidas-' + e.id);
+    const box = document.getElementById('denuncias-recebidas-' + e.id);
+    const txt = box ? box.innerText.trim() : '';
+    falarVozIndex(txt ? txt.slice(0, 400) : 'Abri as denúncias recebidas.');
+    return true;
+  }
+  if(dono && /^(ver )?mensagens?( recebidas)?$/.test(t)){
+    await toggleMensagensRecebidas(e.id);
+    _mostrarCaixaIndex('mensagens-recebidas-' + e.id);
+    const box = document.getElementById('mensagens-recebidas-' + e.id);
+    const txt = box ? box.innerText.trim() : '';
+    falarVozIndex(txt ? txt.slice(0, 400) : 'Abri as mensagens recebidas.');
+    return true;
+  }
+  return false;
+}
+
 function lerResultadosBuscaIndex(){
   const cards = document.querySelectorAll('#list .card-profissional .info h3');
   const nomes = Array.from(cards).slice(0, 5).map(h3 => {
@@ -5795,7 +5999,20 @@ function lerResultadosBuscaIndex(){
     return primeiroNo ? primeiroNo.textContent.trim() : '';
   }).filter(Boolean);
 
-  if(nomes.length === 0) return 'Nenhum resultado encontrado.';
+  if(nomes.length === 0){ _empresaEmFocoIndex = null; return 'Nenhum resultado encontrado.'; }
+
+  // Um contato só: já fala o que dá pra fazer com ele
+  if(cards.length === 1){
+    const card = cards[0].closest('.card-profissional');
+    const fav = card && card.querySelector('[onclick^="toggleFavorito"]');
+    const id = fav ? (fav.getAttribute('onclick').match(/toggleFavorito\('([^']+)'/) || [])[1] : null;
+    const e = id ? entries.find(x => x.id === id) : null;
+    if(e){
+      _focarEmpresaIndex(e);
+      return 'Achei ' + e.name + '. ' + _opcoesEmpresaFalaIndex(e);
+    }
+  }
+  _empresaEmFocoIndex = null;
 
   const listaFalada = nomes.join(', ');
   const sobrando = cards.length - nomes.length;
