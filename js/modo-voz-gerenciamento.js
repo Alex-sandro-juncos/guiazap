@@ -213,7 +213,11 @@
   // ---------- AÇÕES ----------
   function destacar(el){
     try{
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Rola só pra cima/baixo — o scrollIntoView também rolava pro lado
+      // quando o campo era mais largo que a tela, e a tela "saía pra fora"
+      const r = el.getBoundingClientRect();
+      window.scrollBy({ top: r.top - window.innerHeight / 2 + r.height / 2, behavior: 'smooth' });
+      if(window.scrollX) window.scrollTo({ left: 0, top: window.scrollY });
       el.classList.add('mvg-destaque');
       setTimeout(() => el.classList.remove('mvg-destaque'), 1500);
     } catch(e){}
@@ -265,7 +269,7 @@
   function preencher(el, valor){
     destacar(el);
     let v = String(valor == null ? '' : valor);
-    if(el.type === 'number' || /valor|preco|preço|quantidade|qtd/i.test(rotuloDe(el))){
+    if(el.type === 'number' || el.getAttribute('inputmode') === 'decimal' || /valor|preco|preço|quantidade|qtd|area|área|hectare|peso/i.test(rotuloDe(el))){
       // "cento e cinquenta reais" a IA já manda em número; aqui só limpa
       const m = v.replace(/r\$\s*/i, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.').match(/-?\d+(\.\d+)?/);
       if(m && el.type === 'number') v = m[0];
@@ -443,6 +447,13 @@
     } else {
       // tira "é", "o valor é", "coloca" do começo da resposta
       const valor = String(transcricao).replace(/^\s*(e|é|o valor e|o valor é|coloca|bota|põe|poe|fica)\s+/i, '').trim();
+      // Campo de número (valor, quantidade, área...) e não veio número: pergunta de novo
+      const ehNumero = el.type === 'number' || el.getAttribute('inputmode') === 'decimal' || el.getAttribute('inputmode') === 'numeric'
+        || /(valor|pre[cç]o|quantidade|qtd|area|área|hectare|peso|litros|cabe[cç]as)/i.test(rotuloDe(el));
+      if(ehNumero && !/\d/.test(valor)){
+        falar('Não entendi o número. Fala só o número, tipo "cento e vinte" ou "120", ou "pular".');
+        return;
+      }
       preencher(el, valor);
     }
     guiado.i++;

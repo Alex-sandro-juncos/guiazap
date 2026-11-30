@@ -81,6 +81,7 @@
   .agro-form-linha { display: flex; gap: 8px; margin-bottom: 8px; }
   .agro-form-linha select, .agro-form-linha input {
     flex: 1;
+    min-width: 0; /* sem isso o campo empurra a tela pro lado no celular */
     padding: 9px 10px;
     border-radius: 8px;
     border: 1px solid #e5e0d5;
@@ -1216,7 +1217,7 @@ async function agroPrepararIR(){
 initAgro();
 </script>
 <script src="js/comandos-navegacao-voz.js?v=20261130"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130b"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261130c"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'meuagro.html', nome: 'Meu Agro' });
 </script>
