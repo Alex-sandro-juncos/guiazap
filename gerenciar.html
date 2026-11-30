@@ -309,5 +309,15 @@ async function gerCarregarEstoque(){
 initGerenciar();
 </script>
 <script src="js/modo-escuro.js"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261129e"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261129"></script>
+<script>
+iniciarModoVozGerenciamento({ pagina: 'gerenciar.html', nome: 'Painel',
+  lerTela: () => {
+    const v = id => (document.getElementById(id) || {}).textContent || '';
+    if(!document.getElementById('ger-conteudo-principal') || document.getElementById('ger-conteudo-principal').style.display === 'none') return v('ger-saudacao');
+    return v('ger-saudacao') + ' Vendas hoje: ' + v('ger-vendas-hoje') + ', ' + v('ger-vendas-hoje-qtd') + '. Saldo do caixa: ' + v('ger-saldo-caixa') + '. Produtos com estoque baixo: ' + v('ger-estoque-baixo-qtd') + '. A pagar nos próximos 7 dias: ' + v('ger-a-pagar-valor') + ', ' + v('ger-a-pagar-qtd') + '.';
+  } });
+</script>
 </body>
 </html>

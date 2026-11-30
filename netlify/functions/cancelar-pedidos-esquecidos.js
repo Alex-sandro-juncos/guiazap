@@ -2,6 +2,8 @@
 // pedidos que ficaram "aguardando_pagamento" por mais de 24h sem ninguém
 // pagar — evita pedidos fantasmas acumulando pra sempre no painel da empresa.
 
+const { tokenMpDaEmpresa, buscarPagamentoAprovadoDoPedido, marcarPedidoPago } = require('./pedido-pago-helper');
+
 exports.handler = async function () {
   try {
     const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -27,6 +29,20 @@ exports.handler = async function () {
 
     let contador = 0;
     for (const pedido of pedidosEsquecidos) {
+      // Antes de cancelar, confere no Mercado Pago: se o aviso de pagamento
+      // se perdeu, o pedido foi PAGO e não pode ser cancelado como "não pago"
+      try {
+        const token = await tokenMpDaEmpresa({ profissionalId: pedido.profissional_id, SUPABASE_URL, headers });
+        const pagamento = await buscarPagamentoAprovadoDoPedido(pedido.id, token);
+        if (pagamento) {
+          await marcarPedidoPago({ pagamento, SUPABASE_URL, headers });
+          continue;
+        }
+      } catch (e) {
+        console.error('erro conferindo pagamento antes de cancelar — não cancela agora', pedido.id, e);
+        continue;
+      }
+
       // Marca como cancelado
       await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${pedido.id}`, {
         method: 'PATCH',

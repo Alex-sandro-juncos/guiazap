@@ -396,7 +396,7 @@ function normalizarTextoCv(str){
 
 atualizarPreviewCv();
 </script>
-<script src="js/comandos-navegacao-voz.js"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261129e"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -798,13 +798,36 @@ async function processarEtapaPreenchimentoCv(transcricao){
     document.getElementById('cv-input-nome').value = transcricao.trim();
     atualizarPreviewCv();
     estado.etapa = 'telefone';
-    falarVozCv('Qual seu telefone com WhatsApp? Fala número por número, com DDD.');
+    falarVozCv(document.getElementById('cv-input-telefone').value.replace(/\D/g, '').length >= 10
+      ? 'Qual seu telefone com WhatsApp, com DDD? Se for o que já está na tela, fala "manter".'
+      : 'Qual seu telefone com WhatsApp? Fala os números com DDD.');
     return;
   }
 
   if(estado.etapa === 'telefone'){
-    const digitos = extrairDigitosDaFalaCv(transcricao);
-    if(digitos.length < 10){ falarVozCv('Não entendi o telefone direito, precisa ter DDD e o número completo. Fala de novo.'); return; }
+    // Já tem telefone na tela (da conta ou preenchido antes)? "pular",
+    // "manter" ou "esse mesmo" deixa o que está lá
+    const telefoneAtual = document.getElementById('cv-input-telefone').value.replace(/\D/g, '');
+    if(telefoneAtual.length >= 10 && (pulou || textoNorm.includes('manter') || textoNorm.includes('mesmo') || textoNorm.includes('esse ai') || textoNorm.trim() === 'sim')){
+      estado.etapa = 'cidade';
+      falarVozCv('Mantive o telefone que já estava. Qual sua cidade?');
+      return;
+    }
+    // O celular costuma mandar o número em pedaços ("46 99920"... "9402")
+    // quando a pessoa faz pausa — antes cada pedaço era recusado e travava
+    // aqui. Agora os pedaços são juntados até dar o número completo.
+    const limpo = String(transcricao || '').replace(/[()]/g, ' ');
+    const digitos = (typeof juntarDigitosFaladosComum === 'function')
+      ? juntarDigitosFaladosComum(limpo, 'cv_telefone', 10)
+      : extrairDigitosDaFalaCv(limpo);
+    if(digitos === null){
+      // Ainda falta um pedaço: mostra o que já anotou e espera o resto
+      const parcial = (typeof _digitosParciaisComum !== 'undefined' && _digitosParciaisComum.digitos) || '';
+      document.getElementById('voz-cv-status').textContent = '📞 Anotei ' + parcial + ' — continua o número';
+      return;
+    }
+    if(digitos.length < 10){ falarVozCv('Não entendi o telefone direito, precisa ter DDD e o número completo. Fala de novo, ou fala "pular".'); return; }
+    if(digitos.length > 11){ falarVozCv('Ficou com número demais: ' + digitos.split('').join(' ') + '. Fala o telefone de novo, com DDD, de uma vez.'); return; }
     document.getElementById('cv-input-telefone').value = formatarTelefoneComMascara(digitos);
     atualizarPreviewCv();
     estado.etapa = 'cidade';
@@ -884,6 +907,7 @@ function formatarTelefoneComMascara(digitos){
 }
 
 function extrairDigitosDaFalaCv(texto){
+  if(typeof extrairDigitosFaladosComum === 'function') return extrairDigitosFaladosComum(texto);
   const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9' };
   const normalizado = normalizarTextoCv(texto);
   const palavras = normalizado.split(/\s+/);

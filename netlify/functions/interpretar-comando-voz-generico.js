@@ -15,7 +15,7 @@ exports.handler = async function (event) {
       return { statusCode: 405, body: JSON.stringify({ error: 'method not allowed' }) };
     }
 
-    const { texto, contexto, acoesDisponiveis, dadosContexto } = JSON.parse(event.body || '{}');
+    const { texto, contexto, acoesDisponiveis, dadosContexto, semCache } = JSON.parse(event.body || '{}');
     if (!texto || !contexto || !Array.isArray(acoesDisponiveis) || acoesDisponiveis.length === 0) {
       return { statusCode: 400, body: JSON.stringify({ error: 'texto, contexto e acoesDisponiveis são obrigatórios' }) };
     }
@@ -63,15 +63,20 @@ exports.handler = async function (event) {
     const { chamarIABarata } = require('./ia-barata-helper');
     const { normalizarTexto, buscarCache, salvarPending, salvarAprovado } = require('./comandos-voz-cache');
 
+    // semCache: telas cujo resultado depende do que está NA TELA agora (ids
+    // de botões/campos mudam) — guardar a resposta e reaproveitar depois
+    // faria clicar no botão errado. As telas de gerenciamento usam isso.
     const textoNorm = normalizarTexto(contexto + '::' + texto);
-    const cache = await buscarCache(contexto, textoNorm);
-    if (cache) {
-      return { statusCode: 200, body: JSON.stringify(cache) };
+    if (!semCache) {
+      const cache = await buscarCache(contexto, textoNorm);
+      if (cache) {
+        return { statusCode: 200, body: JSON.stringify(cache) };
+      }
+      await salvarPending(contexto, textoNorm, texto);
     }
-    await salvarPending(contexto, textoNorm, texto);
 
     const listaAcoes = acoesDisponiveis.map(a => `- "${a.nome}": ${a.descricao}${a.params ? ' | params esperados: ' + a.params : ''}`).join('\n');
-    const contextoTexto = dadosContexto ? JSON.stringify(dadosContexto).slice(0, 4000) : '(sem dados extras)';
+    const contextoTexto = dadosContexto ? JSON.stringify(dadosContexto).slice(0, semCache ? 14000 : 4000) : '(sem dados extras)';
 
     const promptSistema = `Você interpreta comandos de VOZ ditos por uma pessoa usando o GuiaZap no modo "mãos livres", na tela "${contexto}". Responda APENAS com um JSON válido, sem texto antes/depois, sem markdown, no formato:
 {
@@ -92,12 +97,12 @@ Regras gerais:
 Dados de contexto atuais dessa tela:
 ${contextoTexto}`;
 
-    const ia = await chamarIABarata(promptSistema, texto, 500, true);
+    const ia = await chamarIABarata(promptSistema, texto, semCache ? 700 : 500, true);
     const resultado = ia.ok
       ? ia.json
       : { voice_response: 'Desculpa, não entendi direito. Pode repetir?', action: 'NENHUMA', params: {} };
 
-    if (ia.ok) await salvarAprovado(contexto, textoNorm, resultado);
+    if (ia.ok && !semCache) await salvarAprovado(contexto, textoNorm, resultado);
 
     return { statusCode: 200, body: JSON.stringify(resultado) };
   } catch (err) {

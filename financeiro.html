@@ -356,5 +356,15 @@ async function finAdicionarLancamento(){
 
 initFinanceiro();
 </script>
+<script src="js/comandos-navegacao-voz.js?v=20261129e"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261129"></script>
+<script>
+iniciarModoVozGerenciamento({ pagina: 'financeiro.html', nome: 'Financeiro',
+  lerTela: () => {
+    const v = id => (document.getElementById(id) || {}).textContent || '';
+    const aba = document.querySelector('#fin-abas .ativa, #fin-abas .ativo, #fin-abas [aria-selected="true"]');
+    return (aba ? 'Período: ' + aba.textContent.trim() + '. ' : '') + 'Receitas: ' + v('fin-total-receita') + '. Despesas: ' + v('fin-total-despesa') + '. Saldo: ' + v('fin-total-saldo') + '. Pra lançar, fala por exemplo: despesa de 80 reais, luz.';
+  } });
+</script>
 </body>
 </html>

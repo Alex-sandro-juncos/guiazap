@@ -77,7 +77,7 @@ async function estourouLimite(ip){
 // Lista de destinos que a IA pode escolher — mantém sincronizado com
 // js/comandos-navegacao-voz.js (arquivos e propósitos, não as frases)
 const DESCRICAO_PAGINAS = `
-- index.html: página inicial do GuiaZap, busca de profissionais e empresas locais
+- index.html: página inicial do GuiaZap (também chamada de "menu", "menu principal" ou "início"), busca de profissionais e empresas locais
 - vitrine.html: loja/vitrine de produtos, onde a pessoa compra coisas, vê carrinho, faz pedido
 - blog.html: blog do site, artigos escritos pela comunidade
 - pedidos.html: tela de pedidos (pra dono de empresa gerenciar pedidos recebidos)
@@ -95,6 +95,10 @@ const DESCRICAO_PAGINAS = `
 - feed.html: feed de novidades das empresas que a pessoa segue
 - videos.html: vídeos publicados pelas empresas
 - pacotes.html: planos/pacotes pra cadastrar uma empresa no GuiaZap
+- termos.html: termos de uso do GuiaZap (regras de uso do site)
+- privacidade.html: política de privacidade (como os dados pessoais são tratados, LGPD)
+- contato.html: falar com o GuiaZap / suporte / fale conosco
+- depoimentos.html: depoimentos de quem usa o GuiaZap, e deixar um depoimento
 `;
 
 // Lista dos arquivos que a IA tem permissão de escolher — extraída da
@@ -153,7 +157,9 @@ Regras:
 - Só escolha uma página se a intenção de navegar for razoavelmente clara (ex: "quero comprar uma coisa" = vitrine.html; "deixa eu ver vagas de emprego" = vagas.html; "vou escrever sobre isso depois" NÃO é pedido de navegação, é só um comentário).
 - Nunca escolha a página em que a pessoa já está.
 - Se não tiver certeza, ou não for pedido de navegação nenhum, pagina = null, e a resposta_falada explica rapidamente que não entendeu e o que ela pode fazer.
-- resposta_falada deve ser curta (1 frase), natural, sem soar robótica.`;
+- resposta_falada deve ser curta (1 frase), natural, sem soar robótica.
+- NUNCA faça pergunta na resposta_falada (tipo "você quer X ou Y?"): a pessoa responde e o site não tem como entender a resposta. Se for ambíguo, escolha a página mais provável; se não der, pagina = null e diga UM exemplo de frase que funciona (ex: "Fala, por exemplo, ir pra vitrine").
+- "menu" ou "menu principal" sozinho = index.html.`;
 
     const ia = await chamarIABarata(promptSistema, texto, 300, true);
     let resultado = ia.ok ? ia.json : null;
@@ -173,7 +179,9 @@ Regras:
       resultado.resposta_falada = 'Não entendi. Pode repetir de outro jeito?';
     }
 
-    if (ia.ok) await salvarAprovado(ESCOPO, textoNorm, resultado);
+    // Só guarda no cache quando achou uma página — resposta de "não
+    // entendi" não fica presa no cache (assim melhorias na regra valem já)
+    if (ia.ok && resultado.pagina) await salvarAprovado(ESCOPO, textoNorm, resultado);
 
     return { statusCode: 200, body: JSON.stringify(resultado) };
   } catch (err) {

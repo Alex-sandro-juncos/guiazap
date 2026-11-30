@@ -621,6 +621,87 @@ function _lerArtigoEmVozAlta(post, estado){
   proximoTrecho();
 }
 
+// ---------- DITADO DO ARTIGO: reconhecer "pronto" e "parar" ----------
+const _FRASES_PARAR_DITADO_BLOG = [
+  'nao quero mais escrever', 'nao quero escrever mais', 'nao quero mais ditar',
+  'parar de escrever', 'para de escrever', 'pare de escrever',
+  'parar de ditar', 'para de ditar', 'pare de ditar',
+  'parar o ditado', 'para o ditado', 'cancelar o artigo', 'cancela o artigo',
+  'desisto', 'desisti', 'nao quero mais'
+];
+const _FIM_PARAR_DITADO_BLOG = ['parar', 'pare', 'chega', 'cancelar', 'cancela', 'sair'];
+// No FIM de uma fala: só palavras que quase nunca terminam uma frase do artigo
+const _FIM_PRONTO_DITADO_BLOG = ['pronto', 'terminei', 'finalizei', 'acabei'];
+// Estas são palavras comuns ("o estoque acabou") — só valem como comando
+// quando são a fala INTEIRA
+const _PRONTO_SO_SOZINHA_BLOG = ['acabou', 'enviar', 'concluir', 'finalizar', 'terminar', 'encerrar', 'fim', 'envia'];
+const _FIM_PRONTO_DUAS_BLOG = ['so isso', 'e isso', 'pode enviar', 'ta pronto', 'esta pronto', 'pode mandar'];
+const _ENCHIMENTO_FIM_BLOG = ['ai', 'entao', 'bom', 'ok', 'agora', 'ja', 'tá', 'ta', 'pronto'];
+
+// Devolve { acao: 'pronto' | 'parar' | null, resto: texto pra entrar no artigo }
+function _comandoNoDitadoBlog(transcricao){
+  const original = String(transcricao || '').trim().split(/\s+/).filter(Boolean);
+  const norm = original.map(w => normalizarTextoBlog(w).replace(/[^a-z0-9]/g, ''));
+  const juntado = ' ' + norm.filter(Boolean).join(' ') + ' ';
+
+  if(_FRASES_PARAR_DITADO_BLOG.some(f => juntado.includes(' ' + f + ' '))){
+    return { acao: 'parar', resto: '' };
+  }
+
+  // Olha o fim da fala, ignorando palavras soltas tipo "então", "ok"
+  let fim = norm.length;
+  while(fim > 0 && (!norm[fim - 1] || (_ENCHIMENTO_FIM_BLOG.includes(norm[fim - 1]) && norm[fim - 1] !== 'pronto'))) fim--;
+  if(fim === 0) return { acao: null, resto: '' };
+
+  const ultima = norm[fim - 1];
+  const duasUltimas = fim >= 2 ? norm[fim - 2] + ' ' + norm[fim - 1] : '';
+
+  // "palavra parar" / "escreve pronto" = quer a PALAVRA no texto, não o comando
+  if(fim >= 2 && ['palavra', 'escreve', 'escreva'].includes(norm[fim - 2])
+     && (_FIM_PARAR_DITADO_BLOG.includes(ultima) || _FIM_PRONTO_DITADO_BLOG.includes(ultima))){
+    const semMarcador = original.slice(0, fim - 2).concat(original.slice(fim - 1));
+    return { acao: null, resto: semMarcador.join(' ') };
+  }
+
+  if(fim === 1 && _PRONTO_SO_SOZINHA_BLOG.includes(ultima)){
+    return { acao: 'pronto', resto: '' };
+  }
+  if(_FIM_PARAR_DITADO_BLOG.includes(ultima)){
+    return { acao: 'parar', resto: '' };
+  }
+  if(_FIM_PRONTO_DUAS_BLOG.includes(duasUltimas)){
+    return { acao: 'pronto', resto: original.slice(0, fim - 2).join(' ') };
+  }
+  if(_FIM_PRONTO_DITADO_BLOG.includes(ultima)){
+    // tira também "pronto acabou", "terminei pronto"... em sequência no fim
+    let corte = fim - 1;
+    while(corte > 0 && (_FIM_PRONTO_DITADO_BLOG.includes(norm[corte - 1]) || _ENCHIMENTO_FIM_BLOG.includes(norm[corte - 1]))) corte--;
+    return { acao: 'pronto', resto: original.slice(0, corte).join(' ') };
+  }
+  return { acao: null, resto: original.join(' ') };
+}
+
+function _acrescentarAoArtigoBlog(trecho){
+  const texto = String(trecho || '').trim().replace(/[\s,;]+$/, '');
+  if(!texto) return;
+  const campo = document.getElementById('blog-conteudo');
+  const anterior = campo.value.trim();
+  const trechoComPontuacao = aplicarPontuacaoFalada(texto);
+  campo.value = anterior ? (anterior + ' ' + trechoComPontuacao) : trechoComPontuacao;
+  document.getElementById('voz-blog-status').textContent = '📝 ' + campo.value.length + ' caracteres — continue, diga "pronto" pra enviar ou "parar"';
+}
+
+function _terminarDitadoBlog(estado){
+  const conteudoAtual = document.getElementById('blog-conteudo').value.trim();
+  if(conteudoAtual.length < 200){
+    estado.etapa = 'conteudo';
+    falarVozBlog('O artigo ainda está curto: tem ' + conteudoAtual.length + ' caracteres, e precisa de pelo menos duzentos. Continue ditando. Se quiser desistir, fala "parar".');
+    return;
+  }
+  estado.etapa = 'confirmar';
+  falarVozBlog('Artigo com ' + conteudoAtual.length + ' caracteres. Quer enviar pra revisão agora? Fala "sim" ou "não".');
+}
+
 async function processarComandoVozBlog(transcricao){
   if(_vozBlogSynth) try{ _vozBlogSynth.cancel(); } catch(e){}
   _vozBlogFalando = false;
@@ -672,7 +753,7 @@ async function processarComandoVozBlog(transcricao){
     setTimeout(pararModoVozBlog, 1200);
     return;
   }
-  if(textoNorm === 'parar' || textoNorm === 'cancelar'){
+  if((textoNorm === 'parar' || textoNorm === 'cancelar') && estado.etapa !== 'conteudo'){
     estado.etapa = 'escolher_ler_ou_escrever';
     falarVozBlog('Tudo bem. O modo voz continua ativo. Pode pedir outra coisa, tipo ir pra vitrine, ou fala "ler" ou "escrever" pra continuar aqui no blog.');
     return;
@@ -820,29 +901,70 @@ async function processarComandoVozBlog(transcricao){
     }
     estado.etapa = 'conteudo';
     document.getElementById('blog-conteudo').value = '';
-    falarVozBlog('Tema anotado. Agora dite o conteúdo do artigo. Quando terminar, fala "pronto" ou "terminei".');
+    falarVozBlog('Tema anotado. Agora dite o conteúdo do artigo. Quando terminar, fala "pronto". Se quiser parar, fala "parar". Se precisar escrever a própria palavra, fala "palavra" antes, tipo "palavra parar".');
     return;
   }
 
   if(estado.etapa === 'conteudo'){
-    if(textoNorm === 'pronto' || textoNorm === 'terminei' || textoNorm === 'finalizei' || textoNorm === 'acabou' || textoNorm === 'enviar' || textoNorm === 'concluir'){
-      const conteudoAtual = document.getElementById('blog-conteudo').value.trim();
-      if(conteudoAtual.length < 200){
-        falarVozBlog('O artigo ainda está curto. Precisa de pelo menos duzentos caracteres. Continue ditando, ou fala "pronto" de novo quando terminar.');
-        return;
-      }
-      estado.etapa = 'confirmar';
-      falarVozBlog('Artigo com ' + conteudoAtual.length + ' caracteres. Quer enviar pra revisão agora? Fala "sim" ou "não".');
+    // Antes o "pronto"/"parar" só funcionava se fosse a frase INTEIRA —
+    // falado no fim de um trecho ("...e é isso, pronto") ou numa frase
+    // tipo "não quero mais escrever", virava parte do artigo e o ditado
+    // não parava nunca. Agora o comando é reconhecido no FIM da fala, ou
+    // em qualquer lugar quando é uma frase clara de desistência.
+    const comando = _comandoNoDitadoBlog(transcricao);
+    if(comando.acao === 'parar'){
+      // A fala com o "parar" costuma ser conversa ("ah, não tá parando"),
+      // então ela NÃO entra no artigo
+      estado.etapa = 'ditado_parado';
+      estado.falaDescartada = String(transcricao || '').trim();
+      const chars = document.getElementById('blog-conteudo').value.trim().length;
+      document.getElementById('voz-blog-status').textContent = '⏸️ Ditado parado — diga "enviar", "continuar" ou "apagar"';
+      const soComando = String(transcricao || '').trim().split(/\s+/).length <= 4;
+      falarVozBlog('Parei o ditado. ' + (soComando ? '' : 'A última frase não entrou no texto. Se era pra escrever ela, fala "foi sem querer". ') + (chars ? 'O que você já ditou ficou na tela, com ' + chars + ' caracteres. ' : '') + 'Quer enviar, continuar ditando, ou apagar?');
       return;
     }
-    // Continua acrescentando ao conteúdo — aplica a pontuação falada
-    // (vírgula, ponto, interrogação...) antes de guardar no campo
-    const campo = document.getElementById('blog-conteudo');
-    const anterior = campo.value.trim();
-    const trechoComPontuacao = aplicarPontuacaoFalada(transcricao);
-    campo.value = anterior ? (anterior + ' ' + trechoComPontuacao) : trechoComPontuacao;
-    const chars = campo.value.length;
-    document.getElementById('voz-blog-status').textContent = '📝 ' + chars + ' caracteres — continue ou diga "pronto"';
+    if(comando.resto){
+      _acrescentarAoArtigoBlog(comando.resto);
+    }
+    if(comando.acao === 'pronto'){
+      _terminarDitadoBlog(estado);
+      return;
+    }
+    return;
+  }
+
+  if(estado.etapa === 'ditado_parado'){
+    // Parou sem querer (a pessoa queria a palavra no texto): devolve a
+    // última fala pro artigo e volta a ditar
+    if(textoNorm.includes('sem querer') || textoNorm.includes('era pra escrever') || textoNorm.includes('desfaz') || textoNorm.includes('volta a frase') || textoNorm.includes('escreve a frase')){
+      if(estado.falaDescartada) _acrescentarAoArtigoBlog(estado.falaDescartada);
+      estado.falaDescartada = '';
+      estado.etapa = 'conteudo';
+      falarVozBlog('Coloquei a frase de volta no texto. Pode continuar ditando.');
+      return;
+    }
+    if(textoNorm.includes('continu') || textoNorm.includes('ditar') || textoNorm.includes('voltar') || textoNorm.includes('escrever mais')){
+      estado.etapa = 'conteudo';
+      falarVozBlog('Pode continuar ditando. Quando terminar, fala "pronto". Pra parar, fala "parar".');
+      return;
+    }
+    if(textoNorm.includes('apag') || textoNorm.includes('descart') || textoNorm.includes('jogar fora') || textoNorm.includes('limpar') || textoNorm.includes('cancel') || textoNorm.includes('desist')){
+      ['blog-titulo', 'blog-tema', 'blog-conteudo'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+      estado.etapa = 'escolher_ler_ou_escrever';
+      document.getElementById('voz-blog-status').textContent = '';
+      falarVozBlog('Apaguei o artigo. O modo voz continua ativo: fala "ler", "escrever", ou pede outra coisa, tipo ir pra vitrine.');
+      return;
+    }
+    if(textoNorm.includes('envi') || textoNorm.includes('pronto') || textoNorm.includes('terminei') || textoNorm.includes('mandar')){
+      _terminarDitadoBlog(estado);
+      return;
+    }
+    if(textoNorm.includes('sair') || textoNorm.includes('deixa') || textoNorm.includes('nada') || textoNorm.includes('outra coisa')){
+      estado.etapa = 'escolher_ler_ou_escrever';
+      falarVozBlog('Tudo bem, o texto ficou na tela. O modo voz continua ativo, pode pedir outra coisa.');
+      return;
+    }
+    falarVozBlog('Fala "enviar", "continuar" pra ditar mais, ou "apagar" pra descartar o artigo.');
     return;
   }
 
@@ -933,6 +1055,6 @@ document.addEventListener('DOMContentLoaded', function(){
     </div>
   </div>
 
-<script src="js/zeca.js?v=20261005b"></script>
+<script src="js/zeca.js?v=20261129"></script>
 </body>
 </html>

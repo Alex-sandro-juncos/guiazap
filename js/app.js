@@ -964,6 +964,11 @@ async function openForm(entry){
   // formulário fora da tela e parece que o botão não fez nada.
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
   document.getElementById('form-msg').textContent = '';
+  // Modo voz já ligado e a pessoa abriu um cadastro NOVO pelo toque: o
+  // modo voz passa a perguntar os dados (nome, CPF/CNPJ, categoria...)
+  if(!entry && typeof _vozIndexAtiva !== 'undefined' && _vozIndexAtiva && !_aguardandoAtivacaoIndex && !_estadoCadastroVoz){
+    setTimeout(() => { if(_cadastroNovoAbertoSemVozIndex()) _comecarCadastroVozNoFormularioAbertoIndex(); }, 300);
+  }
   document.getElementById('edit-id').value = entry ? entry.id : '';
   document.getElementById('f-name').value = entry ? entry.name : '';
   document.getElementById('f-documento').value = '';
@@ -4154,7 +4159,8 @@ function iniciarModoVozIndex(retomandoAutomaticamente){
   if(_aguardandoAtivacaoIndex){
     falarVozIndex('Modo voz em espera. Fala "ativar" pra começar.');
   } else {
-    falarVozIndex('Modo voz ativado. Fala o que você procura, tipo "dentista" ou "barbeiro perto de mim".');
+    if(_cadastroNovoAbertoSemVozIndex()) _comecarCadastroVozNoFormularioAbertoIndex();
+    else falarVozIndex('Modo voz ativado. Fala o que você procura, tipo "dentista" ou "barbeiro perto de mim".');
   }
 }
 
@@ -4185,7 +4191,8 @@ function _criarReconhecimentoIndex(SpeechRecognitionApi){
       const textoNorm = normalizarTexto(transcricao);
       if(textoNorm.includes('ativar') || textoNorm.includes('guiazap')){
         _aguardandoAtivacaoIndex = false;
-        falarVozIndex('Modo voz ativado. Fala o que você procura.');
+        if(_cadastroNovoAbertoSemVozIndex()) _comecarCadastroVozNoFormularioAbertoIndex();
+        else falarVozIndex('Modo voz ativado. Fala o que você procura.');
       } else {
         falarVozIndex('Fala "ativar" pra começar.');
       }
@@ -4310,6 +4317,22 @@ let _aguardandoPinParaDestravarIndex = false;
 let _estadoCadastroVoz = null;
 // formato: { etapa: 'nome' | 'documento' | 'categoria' | 'cep' | 'estado' | 'cidade' | 'bairro' | 'whatsapp' | 'confirmar' }
 
+// Formulário de cadastro de empresa NOVA aberto na tela (pelo toque) e o
+// cadastro por voz ainda não começou? Então a fala é pra preencher ele,
+// não pra buscar — antes o modo voz dizia "fala o que você procura" e
+// ignorava o formulário aberto.
+function _cadastroNovoAbertoSemVozIndex(){
+  const form = document.getElementById('cadastro-form');
+  if(!form || !form.classList.contains('open')) return false;
+  if(_estadoCadastroVoz) return false;
+  const editId = document.getElementById('edit-id');
+  return !(editId && editId.value);
+}
+function _comecarCadastroVozNoFormularioAbertoIndex(){
+  _estadoCadastroVoz = { etapa: 'nome' };
+  falarVozIndex('Vi que o cadastro de empresa está aberto. Vamos preencher por voz. Qual o nome da empresa? Se preferir digitar, fala "parar".');
+}
+
 function iniciarCadastroPorVoz(){
   if(!currentUser){
     falarVozIndex('Você precisa estar logado pra cadastrar uma empresa. Faz login primeiro, com a tela normal.');
@@ -4322,6 +4345,16 @@ function iniciarCadastroPorVoz(){
 
 async function processarEtapaCadastroVoz(transcricao){
   const estado = _estadoCadastroVoz;
+
+  // Sair do cadastro por voz a qualquer momento (o que já foi preenchido
+  // fica na tela, dá pra terminar digitando)
+  const _tSair = normalizarTexto(transcricao).trim();
+  if(['parar', 'cancelar', 'sair', 'vou digitar', 'prefiro digitar', 'quero digitar'].includes(_tSair)
+     || _tSair.includes('parar o cadastro') || _tSair.includes('cancelar o cadastro') || _tSair.includes('nao quero mais')){
+    _estadoCadastroVoz = null;
+    falarVozIndex('Tudo bem, parei o cadastro por voz. O que já foi preenchido ficou na tela, pode terminar digitando.');
+    return;
+  }
 
   if(estado.etapa === 'nome'){
     document.getElementById('f-name').value = transcricao.trim();
@@ -4909,6 +4942,10 @@ async function tratarPapoOuCompraNoIndex(transcricao, textoNormalizado){
   // quer mesmo uma CHAMADA de voz do Papo, não só abrir a conversa —
   // completa a ação direto, em vez de só levar até o Papo e parar aí
   const querLigarDireto = (t.includes('ligar') || t.includes('telefonar') || t.includes('fazer uma ligacao') || t.includes('fazer uma chamada')) && !t.includes('whatsapp');
+  // "chamar corrida/frete/motoboy" é pedido de FRETE, não de abrir o Papo
+  // com alguém — antes caía aqui e respondia "fala o nome da pessoa"
+  const _ehFreteNoIndex = /\b(corrida|corridas|frete|fretes|motoboy|motoboys|carreto|entregador|entregadores|moto|mototaxi)\b/.test(t);
+  if(_ehFreteNoIndex && !t.includes('papo') && !t.includes('conversar') && !t.includes('falar com')) return false;
   const querPapo = querLigarDireto || t.includes('papo') || t.includes('conversar') || t.includes('falar com') || (t.includes('chamar') && !t.includes('whatsapp'));
 
   if(_estadoPessoaIndexVoz && _estadoPessoaIndexVoz.etapa === 'compra_ou_conversar'){
@@ -5155,9 +5192,39 @@ function acharProfissionalPorNomeVozIndex(nome){
   return porPalavra[0] || contem[0] || null;
 }
 
+// O microfone às vezes escuta a própria voz do site junto com a pessoa
+// (ex: "modo voz ativado, fala o que você procura... chamar corrida") e o
+// comando de verdade ficava perdido no meio. Tira do começo da fala o
+// pedaço que é repetição da última coisa que o site falou.
+function _tirarEcoDaFalaIndex(transcricao){
+  const falado = (typeof _ultimoTextoFaladoIndex === 'string') ? _ultimoTextoFaladoIndex : '';
+  if(!falado) return transcricao;
+  const tok = t => normalizarTexto(t).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const ouvidoOriginal = String(transcricao || '').trim().split(/\s+/).filter(Boolean);
+  const ouvido = ouvidoOriginal.map(w => tok(w).join(''));
+  const fala = tok(falado);
+  if(ouvido.length < 4 || fala.length < 4) return transcricao;
+
+  // Maior trecho em comum que começa nas 2 primeiras palavras do que foi ouvido
+  let melhorFim = -1;
+  for(let inicio = 0; inicio < 2 && inicio < ouvido.length; inicio++){
+    for(let j = 0; j < fala.length; j++){
+      let k = 0;
+      while(inicio + k < ouvido.length && j + k < fala.length && ouvido[inicio + k] === fala[j + k]) k++;
+      if(k >= 4 && inicio + k > melhorFim) melhorFim = inicio + k;
+    }
+  }
+  if(melhorFim < 0) return transcricao;
+  return ouvidoOriginal.slice(melhorFim).join(' ');
+}
+
 async function processarComandoVozIndex(transcricao){
   if(_vozIndexSynth) try{ _vozIndexSynth.cancel(); } catch(e){}
   _vozIndexFalando = false;
+
+  const _semEco = _tirarEcoDaFalaIndex(transcricao);
+  if(!_semEco.trim()) return; // só era eco do próprio site
+  transcricao = _semEco;
 
   const _textoBiometriaI = normalizarTexto(transcricao);
   const _ehPararI = _textoBiometriaI.includes('parar') || _textoBiometriaI.includes('desativar modo voz') || _textoBiometriaI.includes('desligar') || _textoBiometriaI === 'sair' || _textoBiometriaI.includes('cala boca') || _textoBiometriaI.includes('fica quieto') || _textoBiometriaI.includes('fique quieto');

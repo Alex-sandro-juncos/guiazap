@@ -64,14 +64,19 @@ const _VERBOS_NAVEGACAO_VOZ = [
   'bora pra', 'bora para', 'bora pro', 'me leva pra', 'me leva para', 'me leva pro',
   'leva pra', 'leva para', 'mostra', 'mostrar', 'cade', 'cadê', 'acessar',
   'quero acessar', 'quero ir', 'quero ver', 'gostaria de acessar', 'gostaria de ir',
-  'poderia abrir', 'preciso ir', 'preciso acessar', 'entrar em', 'entrar na', 'entrar no'
+  'poderia abrir', 'preciso ir', 'preciso acessar', 'entrar em', 'entrar na', 'entrar no',
+  'levar pra', 'levar para', 'levar pro', 'leva pro', 'leva nos', 'leva nas', 'me leva nos', 'me leva nas',
+  'quero ler', 'ler os', 'ler as', 'ler a ', 'ler o ', 'ver os', 'ver as', 'mostra os', 'mostra as'
 ];
 
 const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'index.html',
     fala: 'Voltando pra página inicial...',
-    gatilhos: ['=inicio', '=início', '=guiazap', 'pagina inicial', 'página inicial', 'voltar pro guiazap', 'voltar para o guiazap', 'ir pro guiazap', 'ir para o guiazap', 'ir para pagina inicial', 'ir para página inicial', 'volta pro guiazap', 'volta pro inicio', 'volta ao inicio', 'me leva pro guiazap'],
+    // "menu" sozinho = menu principal (página inicial). No Papo não vale,
+    // porque lá "menu" é comando do robô de atendimento da loja.
+    excetoEm: { '=menu': ['chat.html'], '=menu principal': [] },
+    gatilhos: ['=menu', '=menu principal', 'menu principal', 'menu inicial', 'ir pro menu', 'ir para o menu', 'ir no menu', 'ir ao menu', 'vai pro menu', 'voltar pro menu', 'volta pro menu', 'voltar para o menu', 'me leva pro menu', 'leva pro menu', '=inicio', '=início', '=guiazap', 'pagina inicial', 'página inicial', 'voltar pro guiazap', 'voltar para o guiazap', 'ir pro guiazap', 'ir para o guiazap', 'ir para pagina inicial', 'ir para página inicial', 'volta pro guiazap', 'volta pro inicio', 'volta ao inicio', 'me leva pro guiazap'],
     palavrasChave: ['guiazap', 'inicio', 'início', 'pagina inicial', 'página inicial']
   },
   {
@@ -176,6 +181,30 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     palavrasChave: ['videos', 'vídeos']
   },
   {
+    arquivo: 'termos.html',
+    fala: 'Indo pros termos de uso...',
+    gatilhos: ['termos de uso', 'termo de uso', 'termos de servico', 'termos de serviço', 'regras de uso', 'regras do site', 'regras do guiazap', '=termos'],
+    palavrasChave: ['termos', 'termo de uso', 'regras']
+  },
+  {
+    arquivo: 'privacidade.html',
+    fala: 'Indo pra política de privacidade...',
+    gatilhos: ['politica de privacidade', 'política de privacidade', 'meus dados pessoais', 'protecao de dados', 'proteção de dados', 'lgpd', '=privacidade'],
+    palavrasChave: ['privacidade', 'lgpd']
+  },
+  {
+    arquivo: 'contato.html',
+    fala: 'Indo pra página de contato do GuiaZap...',
+    gatilhos: ['fale conosco', 'falar com o guiazap', 'falar com o suporte', 'contato com o guiazap', 'contato do guiazap', 'suporte do guiazap', '=contato', '=suporte'],
+    palavrasChave: ['fale conosco', 'suporte', 'contato do guiazap', 'contato com o guiazap']
+  },
+  {
+    arquivo: 'depoimentos.html',
+    fala: 'Indo pros depoimentos...',
+    gatilhos: ['=depoimentos', 'ver depoimentos', 'deixar um depoimento', 'deixar depoimento', 'opiniao sobre o guiazap', 'opinião sobre o guiazap'],
+    palavrasChave: ['depoimentos', 'depoimento']
+  },
+  {
     arquivo: 'pacotes.html',
     fala: 'Indo pra tela de pacotes...',
     gatilhos: ['=pacotes', 'ver pacotes', 'ver planos', 'quero cadastrar minha empresa', 'cadastrar empresa', 'cadastrar minha empresa', 'quero anunciar', 'ver precos', 'ver preços'],
@@ -238,6 +267,7 @@ function verificarNavegacaoUniversalPorVoz(textoNormalizado, paginaAtual){
     if(destino.arquivo === paginaAtual) continue; // já está lá, não faz nada
 
     const bateuGatilhoExato = destino.gatilhos.some(gatilho => {
+      if(destino.excetoEm && destino.excetoEm[gatilho] && destino.excetoEm[gatilho].includes(paginaAtual)) return false;
       if(gatilho.startsWith('=')) return textoNormalizado === gatilho.slice(1);
       return textoNormalizado.includes(gatilho);
     });

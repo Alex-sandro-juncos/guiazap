@@ -313,54 +313,55 @@ async function _baixarPdfZeca(texto){
   }
 }
 
-// Lê a resposta do Zeca em voz alta (TTS) — reaproveita o áudio já
-// gerado se a pessoa clicar "ouvir" de novo na mesma mensagem, em vez de
-// gastar limite gerando o mesmo áudio duas vezes.
-let _zecaAudioTocando = null;
-async function _ouvirRespostaZeca(texto, botao){
-  try{
-    if(botao.dataset.audioBase64){
-      _zecaTocarAudioBase64(botao.dataset.audioBase64, botao);
-      return;
-    }
-    const textoOriginal = botao.textContent;
-    botao.textContent = '⏳ preparando áudio...';
-    botao.disabled = true;
-
-    const token = await _obterTokenZeca();
-    const resp = await fetch('/.netlify/functions/zeca-tts', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: 'Bearer ' + token } : {})
-      },
-      body: JSON.stringify({ texto })
-    });
-    const dados = await resp.json();
-    botao.disabled = false;
-    if(!resp.ok){
-      botao.textContent = textoOriginal;
-      alert(dados.error || 'Não consegui gerar o áudio agora.');
-      return;
-    }
-    botao.dataset.audioBase64 = dados.audioBase64;
-    botao.textContent = '🔊 ouvir';
-    _zecaTocarAudioBase64(dados.audioBase64, botao);
-  } catch(e){
-    console.error(e);
-    botao.disabled = false;
-    botao.textContent = '🔊 ouvir';
-    alert('Deu erro gerando o áudio. Tenta de novo?');
-  }
+// Lê a resposta do Zeca em voz alta. Antes chamava a function
+// "zeca-tts", que NUNCA existiu no servidor — por isso dava sempre "Deu
+// erro gerando o áudio". Agora usa a voz do próprio celular/navegador:
+// é na hora, não gasta crédito nem limite, e funciona até sem login.
+// Tocar de novo no botão enquanto fala = parar.
+let _zecaBotaoFalando = null;
+function _limparTextoParaFalaZeca(texto){
+  return String(texto || '')
+    .replace(/https?:\/\/\S+/g, ' link ')
+    .replace(/[*_#`>|~]/g, ' ')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
-function _zecaTocarAudioBase64(base64, botao){
-  if(_zecaAudioTocando){ _zecaAudioTocando.pause(); }
-  const audio = new Audio('data:audio/mpeg;base64,' + base64);
-  _zecaAudioTocando = audio;
-  const textoOriginal = botao.textContent;
-  botao.textContent = '⏸️ tocando...';
-  audio.play();
-  audio.onended = () => { botao.textContent = textoOriginal === '⏸️ tocando...' ? '🔊 ouvir' : textoOriginal; };
+function _ouvirRespostaZeca(texto, botao){
+  const synth = window.speechSynthesis;
+  if(!synth || typeof SpeechSynthesisUtterance === 'undefined'){
+    alert('Esse navegador não consegue ler em voz alta. Tenta pelo Chrome.');
+    return;
+  }
+  // Já está lendo essa mesma mensagem: para
+  if(_zecaBotaoFalando === botao){
+    synth.cancel();
+    _zecaBotaoFalando = null;
+    botao.textContent = '🔊 ouvir';
+    return;
+  }
+  synth.cancel();
+  if(_zecaBotaoFalando) _zecaBotaoFalando.textContent = '🔊 ouvir';
+
+  const fala = new SpeechSynthesisUtterance(_limparTextoParaFalaZeca(texto));
+  fala.lang = 'pt-BR';
+  fala.rate = 1;
+  const vozPt = (synth.getVoices() || []).find(v => (v.lang || '').toLowerCase().startsWith('pt'));
+  if(vozPt) fala.voice = vozPt;
+
+  const terminar = () => {
+    if(_zecaBotaoFalando === botao){
+      _zecaBotaoFalando = null;
+      botao.textContent = '🔊 ouvir';
+    }
+  };
+  fala.onend = terminar;
+  fala.onerror = terminar;
+
+  _zecaBotaoFalando = botao;
+  botao.disabled = false;
+  botao.textContent = '⏹️ parar';
+  synth.speak(fala);
 }
 
 // Cadastro de produto proposto pelo Zeca (tipo "produto" do zeca-chat) —
