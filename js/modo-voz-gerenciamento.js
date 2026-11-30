@@ -475,10 +475,25 @@
       return;
     }
 
-    // Está no meio do "preencher" guiado: a fala é a resposta do campo
+    // Está no meio do "preencher" guiado: a fala é a resposta do campo —
+    // MAS se a pessoa falou o nome de uma aba/botão da tela (ex: "Produção")
+    // ou de outra página, ela mudou de ideia: sai do preencher e faz isso.
     if(guiado){
-      processarGuiado(transcricao, t);
-      return;
+      const botaoComEsseNome = !guiado.esperandoSalvar && coletarTela().some(e =>
+        (e.tipo === 'botao' || e.tipo === 'link') &&
+        normalizar(e.rotulo).replace(/[^a-z0-9 ]/g, '').trim() === t &&
+        !(guiado.botao && mapaElementos.get(e.id) === guiado.botao));
+      const campoAtual = guiado.campos[guiado.i];
+      const respostaQueNaoServe = campoAtual && campoAtual.tagName === 'SELECT' &&
+        !Array.from(campoAtual.options).some(o => normalizar(o.text).includes(t) || t.includes(normalizar(o.text).replace(/[^a-z0-9 ]/g, '').trim()));
+      const outraPagina = respostaQueNaoServe && typeof verificarNavegacaoUniversalPorVoz === 'function' && verificarNavegacaoUniversalPorVoz(t, cfg.pagina);
+      if(botaoComEsseNome || outraPagina){
+        guiado = null;
+        // segue pro processamento normal lá embaixo (clica a aba / vai pra página)
+      } else {
+        processarGuiado(transcricao, t);
+        return;
+      }
     }
 
     if(/^(preencher|preenche|me ajuda a preencher|vamos preencher|preencher formulario|preencher o formulario|preencher pra mim)\b/.test(t)){
@@ -546,7 +561,12 @@
         }, 900);
         return;
       }
-      falar('Ok, ' + nomeLimpo(exato[0].rotulo) + '.');
+      // Aba/botão que mostrou um formulário: avisa que dá pra preencher por voz
+      setTimeout(() => {
+        const achado = camposDoFormulario();
+        const vazios = achado ? achado.campos.filter(c => c.tagName !== 'SELECT' && !String(c.value || '').trim()).length : 0;
+        falar('Ok, ' + nomeLimpo(exato[0].rotulo) + '.' + (vazios >= 2 ? ' Pra cadastrar aqui, fala "preencher".' : ''));
+      }, 700);
       return;
     }
 
