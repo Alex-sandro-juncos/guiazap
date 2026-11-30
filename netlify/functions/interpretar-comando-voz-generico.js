@@ -91,7 +91,11 @@ ${listaAcoes}
 
 Regras gerais:
 - Preste atenção a erros comuns de transcrição de voz em nomes próprios (nomes de empresas/pessoas costumam sair com letras trocadas ou parecidas foneticamente — tente reconhecer o mais parecido nos dados de contexto abaixo).
-- Nunca invente um id, nome ou valor que não esteja nos dados de contexto.
+${semCache
+  ? `- Nunca invente um id que não esteja na lista "elementos". Os VALORES pra preencher vêm da FALA da pessoa (ex: "despesa de 80 reais, luz" = escolher Despesa, valor 80, descrição luz) — use PREENCHER mesmo que esses valores ainda não estejam na tela.
+- Se a pessoa disser valores pra campos que existem na tela, prefira PREENCHER (e "depois_clicar" no botão de salvar/adicionar só se ela pediu pra salvar/lançar/adicionar).
+- Se o formulário ainda está fechado, use CLICAR no botão que abre ele (ex: "+ Novo", "Adicionar") e diga em voice_response pra pessoa falar "preencher".`
+  : `- Nunca invente um id, nome ou valor que não esteja nos dados de contexto.`}
 - Seja direto e natural na resposta falada, como se fosse uma pessoa explicando rapidamente o que fez.
 
 Dados de contexto atuais dessa tela:

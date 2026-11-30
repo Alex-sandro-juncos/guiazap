@@ -31,6 +31,7 @@
   let ultimoSinal = 0;
   let vigia = null;
   let pendente = null; // { tipo: 'clicar', el, rotulo } esperando "sim"
+  let guiado = null;   // { campos: [el], i, botao } — modo "preencher" perguntando campo por campo
   let confirmouAgora = 0;
   let mapaElementos = new Map();
   let alertOriginal = null, confirmOriginal = null;
@@ -67,7 +68,7 @@
     const painel = document.createElement('div');
     painel.id = 'mvg-painel';
     painel.setAttribute('aria-live', 'polite');
-    painel.innerHTML = '<div class="mvg-status" id="mvg-status">🎙️ Pode falar</div><div class="mvg-ouvido" id="mvg-ouvido"></div><div class="mvg-dica">Fala o nome de um botão, "ler a tela", "ajuda" ou "parar".</div>';
+    painel.innerHTML = '<div class="mvg-status" id="mvg-status">🎙️ Pode falar</div><div class="mvg-ouvido" id="mvg-ouvido"></div><div class="mvg-dica">Fala "preencher", o nome de um botão, "ler a tela", "ajuda" ou "parar".</div>';
     document.body.appendChild(painel);
 
     const toast = document.createElement('div');
@@ -156,6 +157,11 @@
         }
       }
       rot = (rot || el.getAttribute('aria-label') || el.placeholder || el.name || el.id || '').trim();
+      // Sobrou só o id técnico (ex: "lar-novo-tipo")? Usa a última parte: "Tipo"
+      if(/^[a-z0-9]+([_-][a-z0-9]+)+$/i.test(rot)){
+        const ultima = rot.split(/[_-]/).pop();
+        rot = ultima.charAt(0).toUpperCase() + ultima.slice(1);
+      }
       return rot.replace(/\s+/g, ' ').slice(0, 70);
     }
     return (el.getAttribute('aria-label') || el.innerText || el.textContent || el.title || el.value || '').replace(/\s+/g, ' ').trim().slice(0, 70);
@@ -279,6 +285,139 @@
     return null;
   }
 
+  // ---------- MODO GUIADO: "preencher" ----------
+  // A pessoa fala "preencher" (ou "novo lançamento", "cadastrar"...) e o
+  // modo voz acha o formulário que está na tela e vai PERGUNTANDO cada
+  // campo pelo nome. Funciona sem IA, em qualquer tela. No fim lê o
+  // resumo e pergunta se pode salvar.
+  const PALAVRAS_BOTAO_SALVAR = /(salvar|adicionar|cadastrar|enviar|confirmar|registrar|lan[cç]ar|criar|gravar|incluir|finalizar|concluir)/i;
+
+  function ehCampoDeBusca(el){
+    const r = normalizar(rotuloDe(el));
+    return el.type === 'search' || /^(buscar|pesquisar|procurar|filtrar)/.test(r) || r.includes('buscar por');
+  }
+
+  function camposDoFormulario(){
+    const campos = Array.from(document.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea'))
+      .filter(el => visivel(el) && !el.readOnly && !ehCampoDeBusca(el));
+    if(!campos.length) return null;
+    // Agrupa os campos pelo "bloco" onde estão (o form, ou o pedaço da tela
+    // que tem campos + um botão de salvar) e escolhe o bloco com mais campos vazios
+    const grupos = new Map();
+    campos.forEach(el => {
+      let bloco = el.closest('form');
+      if(!bloco){
+        bloco = el.parentElement;
+        while(bloco && bloco !== document.body){
+          const temBotao = Array.from(bloco.querySelectorAll('button, input[type="submit"]')).some(b => visivel(b) && PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b)));
+          if(temBotao) break;
+          bloco = bloco.parentElement;
+        }
+        if(!bloco || bloco === document.body) bloco = el.parentElement;
+      }
+      if(!grupos.has(bloco)) grupos.set(bloco, []);
+      grupos.get(bloco).push(el);
+    });
+    let melhor = null, melhorVazios = -1;
+    grupos.forEach((lista, bloco) => {
+      const vazios = lista.filter(el => el.tagName === 'SELECT' ? false : !String(el.value || '').trim()).length + lista.length * 0.01;
+      if(vazios > melhorVazios){ melhor = { bloco, campos: lista }; melhorVazios = vazios; }
+    });
+    const botoes = Array.from(melhor.bloco.querySelectorAll('button, input[type="submit"]')).filter(b => visivel(b));
+    const botao = botoes.find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b))) || null;
+    return { campos: melhor.campos, botao };
+  }
+
+  function nomeLimpo(t){ return String(t || '').replace(/[^\p{L}\p{N} ,\/()-]/gu, ' ').replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim(); }
+
+  function perguntarCampoGuiado(){
+    const el = guiado.campos[guiado.i];
+    const nome = nomeLimpo(rotuloDe(el)) || 'próximo campo';
+    destacar(el);
+    if(el.tagName === 'SELECT'){
+      const opcoes = Array.from(el.options).map(o => nomeLimpo(o.text)).filter(o => o && !/^(selecione|escolha|--)/i.test(o)).slice(0, 6);
+      falar(nome + ': ' + (opcoes.length ? opcoes.slice(0, -1).join(', ') + (opcoes.length > 1 ? ' ou ' : '') + opcoes[opcoes.length - 1] + '?' : 'qual opção?'));
+      return;
+    }
+    const atual = String(el.value || '').trim();
+    falar(nome + '?' + (atual ? ' Agora está ' + atual + '. Fala o novo, ou "pular" pra manter.' : ''));
+  }
+
+  function comecarGuiado(){
+    const achado = camposDoFormulario();
+    if(!achado){
+      falar('Não achei nenhum formulário aberto nessa tela. Abre o formulário, ou fala o nome do botão, tipo "novo lançamento".');
+      return;
+    }
+    guiado = { campos: achado.campos, i: 0, botao: achado.botao, preenchidos: [] };
+    falar('Vamos preencher. Em qualquer campo pode falar "pular", "voltar" ou "cancelar".');
+    setTimeout(() => { if(guiado) perguntarCampoGuiado(); }, 3800);
+  }
+
+  function respostaParaData(t){
+    const d = new Date();
+    if(t === 'hoje') return d.toISOString().slice(0, 10);
+    if(t === 'amanha'){ d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); }
+    if(t === 'ontem'){ d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); }
+    return null;
+  }
+
+  function terminarGuiado(){
+    const resumo = guiado.campos
+      .filter(el => String(el.value || '').trim())
+      .map(el => nomeLimpo(rotuloDe(el)) + ' ' + (el.tagName === 'SELECT' ? nomeLimpo(el.options[el.selectedIndex] ? el.options[el.selectedIndex].text : el.value) : el.value))
+      .join(', ');
+    if(guiado.botao){
+      guiado.esperandoSalvar = true;
+      falar('Ficou assim: ' + (resumo || 'tudo em branco') + '. Posso ' + nomeLimpo(rotuloDe(guiado.botao)).toLowerCase() + '? Fala "sim" ou "não".');
+    } else {
+      falar('Pronto, preenchi: ' + (resumo || 'nada') + '. Agora fala o nome do botão pra salvar.');
+      guiado = null;
+    }
+  }
+
+  function processarGuiado(transcricao, t){
+    if(['cancelar', 'cancela', 'sair', 'deixa', 'esquece', 'para de preencher', 'parar de preencher'].includes(t)){
+      guiado = null;
+      falar('Tudo bem, parei de preencher. O que já foi preenchido ficou na tela.');
+      return;
+    }
+    if(guiado.esperandoSalvar){
+      const b = guiado.botao;
+      guiado = null;
+      if(/^(sim|pode|confirmo|confirma|isso|claro|salva|salvar|ok|beleza)\b/.test(t)){
+        clicar(b, rotuloDe(b), true);
+        falar('Feito.');
+      } else {
+        falar('Não salvei. Pode conferir na tela, ou fala o nome do botão quando quiser.');
+      }
+      return;
+    }
+    if(t === 'voltar' || t === 'volta' || t === 'anterior'){
+      guiado.i = Math.max(0, guiado.i - 1);
+      perguntarCampoGuiado();
+      return;
+    }
+    const el = guiado.campos[guiado.i];
+    if(t === 'pular' || t === 'pula' || t === 'proximo' || t === 'deixa em branco' || t === 'em branco' || t === 'nada'){
+      // segue sem mexer
+    } else if(el.tagName === 'SELECT'){
+      if(!escolher(el, transcricao)){
+        falar('Não achei essa opção. Fala de novo, ou "pular".');
+        return;
+      }
+    } else if(el.type === 'date' && respostaParaData(t)){
+      preencher(el, respostaParaData(t));
+    } else {
+      // tira "é", "o valor é", "coloca" do começo da resposta
+      const valor = String(transcricao).replace(/^\s*(e|é|o valor e|o valor é|coloca|bota|põe|poe|fica)\s+/i, '').trim();
+      preencher(el, valor);
+    }
+    guiado.i++;
+    if(guiado.i >= guiado.campos.length){ terminarGuiado(); return; }
+    perguntarCampoGuiado();
+  }
+
   // ---------- PROCESSAR UMA FALA ----------
   async function processar(transcricaoBruta){
     let transcricao = tirarEco(transcricaoBruta);
@@ -290,6 +429,17 @@
     if(['parar', 'desligar', 'sair', 'desligar voz', 'parar voz', 'cala a boca', 'fica quieto'].includes(t) || t.includes('desligar o modo voz') || t.includes('desativar modo voz')){
       falar('Modo voz desligado.');
       setTimeout(() => parar(true), 1500);
+      return;
+    }
+
+    // Está no meio do "preencher" guiado: a fala é a resposta do campo
+    if(guiado){
+      processarGuiado(transcricao, t);
+      return;
+    }
+
+    if(/^(preencher|preenche|me ajuda a preencher|vamos preencher|preencher formulario|preencher o formulario|preencher pra mim)\b/.test(t)){
+      comecarGuiado();
       return;
     }
 
@@ -307,7 +457,7 @@
     }
 
     if(t === 'ajuda' || t.includes('o que eu posso falar') || t.includes('o que posso falar') || t.includes('quais comandos')){
-      falar('Você pode falar o nome de um botão ou aba, tipo "salvar". Pra escrever num campo, fala o campo e o valor, tipo "descrição aluguel" ou "valor cento e cinquenta". Também dá pra perguntar o que tem na tela, falar "ler a tela", "desce", "sobe", ir pra outra página, ou "parar".');
+      falar('Fala "preencher" que eu vou perguntando campo por campo. Ou fala o nome de um botão ou aba, tipo "salvar". Pra escrever direto, fala o campo e o valor, tipo "descrição aluguel" ou "valor cento e cinquenta". Também dá pra perguntar o que tem na tela, falar "ler a tela", "desce", "sobe", ir pra outra página, ou "parar".');
       return;
     }
 
@@ -342,7 +492,18 @@
     if(exato.length === 1){
       const el = mapaElementos.get(exato[0].id);
       clicar(el, exato[0].rotulo);
-      if(!pendente) falar('Ok, ' + exato[0].rotulo.replace(/[^\p{L}\p{N} ]/gu, '').trim() + '.');
+      if(pendente) return;
+      // Botão de "novo/adicionar/cadastrar" que abre formulário: já começa a perguntar
+      if(/^(\+|novo|nova|adicionar|cadastrar|lancar|lançar|incluir|criar)/i.test(nomeLimpo(exato[0].rotulo))){
+        setTimeout(() => {
+          const achado = camposDoFormulario();
+          const vazios = achado ? achado.campos.filter(c => c.tagName !== 'SELECT' && !String(c.value || '').trim()).length : 0;
+          if(vazios >= 2) comecarGuiado();
+          else falar('Ok, ' + nomeLimpo(exato[0].rotulo) + '.');
+        }, 900);
+        return;
+      }
+      falar('Ok, ' + nomeLimpo(exato[0].rotulo) + '.');
       return;
     }
 
@@ -448,7 +609,7 @@
         return;
       }
     }
-    falar(resposta || 'Não entendi. Fala "ajuda" pra ver o que dá pra fazer.');
+    falar(resposta || 'Não entendi. Fala "preencher" que eu vou perguntando, ou "ajuda".');
   }
 
   // ---------- ALERT/CONFIRM sem travar a voz ----------
@@ -532,12 +693,13 @@
         criarReconhecimento();
       }
     }, 4000);
-    falar(cfg.boasVindas || ('Comando de voz ligado em ' + (cfg.nome || 'essa tela') + '. Fala o nome de um botão, faz uma pergunta, ou fala "ajuda".'));
+    falar(cfg.boasVindas || ('Comando de voz ligado em ' + (cfg.nome || 'essa tela') + '. Fala "preencher" que eu vou perguntando, fala o nome de um botão, ou "ajuda".'));
   }
 
   function parar(porPedido){
     ativo = false;
     pendente = null;
+    guiado = null;
     clearInterval(vigia);
     if(reconhecimento){
       reconhecimento.onresult = null; reconhecimento.onend = null; reconhecimento.onerror = null;
@@ -572,5 +734,5 @@
   window.addEventListener('pagehide', () => { if(ativo) localStorage.setItem('retomarModoVozAoCarregar', '1'); });
 
   // Pra teste
-  window._mvgInterno = { normalizar, tirarEco, coletarTela, processar, setUltimoFalado: t => { ultimoTextoFalado = t; } };
+  window._mvgInterno = { estadoGuiado: () => guiado, normalizar, tirarEco, coletarTela, processar, setUltimoFalado: t => { ultimoTextoFalado = t; } };
 })();
