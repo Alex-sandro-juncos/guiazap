@@ -213,6 +213,14 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     gatilhos: ['=pacotes', 'ver pacotes', 'ver planos', 'quero cadastrar minha empresa', 'cadastrar empresa', 'cadastrar minha empresa', 'quero anunciar', 'ver precos', 'ver preços'],
     palavrasChave: ['pacotes', 'planos', 'cadastrar empresa']
   },
+  {
+    // De qualquer página: vai pra página inicial e ela fala o código
+    arquivo: 'index.html?voz=codigo',
+    fala: 'Vou te mostrar seu código na página inicial...',
+    excetoEm: { '=meu codigo': ['index.html'], 'codigo guiazap': ['index.html'], 'codigo guia zap': ['index.html'], 'codigo do papo': ['index.html'] },
+    gatilhos: ['=meu codigo', 'codigo guiazap', 'codigo guia zap', 'codigo do papo'],
+    palavrasChave: []
+  },
   // ---- Telas de gerenciamento (antes não tinha como ir pra elas por voz)
   {
     arquivo: 'meular.html',
@@ -471,4 +479,28 @@ function juntarDigitosFaladosComum(transcricao, contexto, minimo){
   }
   _digitosParciaisComum = { digitos: '', quando: 0, contexto: null };
   return acumulado;
+}
+
+
+// ---------- ECO: o microfone ouvindo a própria voz do site ----------
+// Tira do começo da fala o pedaço que é repetição do que o site acabou de
+// falar (ex: "modo voz ativado, pode falar o que você procura... meu código
+// guiazap" -> "meu código guiazap"). Se a fala era só eco, devolve ''.
+function tirarEcoDaFalaComum(transcricao, textoFalado){
+  // "para" e "pra" contam como a mesma palavra (o site fala "pra", o
+  // reconhecimento às vezes escreve "para")
+  const norm = w => { const x = String(w || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); return x === 'para' ? 'pra' : x; };
+  const fala = String(textoFalado || '').split(/\s+/).map(norm).filter(Boolean);
+  const original = String(transcricao || '').trim().split(/\s+/).filter(Boolean);
+  const ouvido = original.map(norm);
+  if(ouvido.length < 4 || fala.length < 4) return transcricao;
+  let fim = -1;
+  for(let i = 0; i < 2 && i < ouvido.length; i++){
+    for(let j = 0; j < fala.length; j++){
+      let k = 0;
+      while(i + k < ouvido.length && j + k < fala.length && ouvido[i + k] === fala[j + k]) k++;
+      if(k >= 4 && i + k > fim) fim = i + k;
+    }
+  }
+  return fim < 0 ? transcricao : original.slice(fim).join(' ');
 }

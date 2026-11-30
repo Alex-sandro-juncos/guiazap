@@ -3385,6 +3385,13 @@ async function tratarFalaPessoaOuEmpresaVitrine(transcricao){
 }
 
 async function processarComandoVozVitrine(transcricao){
+  // O microfone às vezes pega a própria voz da Vitrine junto com o pedido
+  // (ex: "...dizer meu carrinho pra ouvir o que já tem, meu código guiazap"
+  // e aí respondia o carrinho). Tira esse eco antes de entender o comando.
+  if(typeof tirarEcoDaFalaComum === 'function'){
+    transcricao = tirarEcoDaFalaComum(transcricao, _ultimoTextoFaladoVitrine);
+    if(!String(transcricao).trim()) return;
+  }
   // Blindagem geral: se qualquer erro inesperado acontecer em qualquer
   // ponto do processamento do comando, avisa em voz em vez de ficar mudo
   // silenciosamente (um erro sem tratamento antes travava sem nenhum aviso)

@@ -147,6 +147,49 @@ async function exibirBadgeMeuCodigoGuiaZap(){
   }
 }
 
+function _pedeMeuCodigoGuiaZap(t){
+  if(t.includes('barra')) return false; // "código de barras" é outra coisa
+  return /\b(meu|o meu|qual (e|o) (o )?meu)\s+codigo\b/.test(t)
+    || /codigo (do |da )?(guia ?zap|papo)/.test(t)
+    || t === 'codigo';
+}
+
+// Fala o código GuiaZap da pessoa, letra por letra, e mostra na tela
+async function falarMeuCodigoGuiaZapIndex(){
+  if(!currentUser){
+    falarVozIndex('Pra ver seu código, entra na sua conta primeiro.');
+    return;
+  }
+  const codigo = await garantirCodigoGuiaZap();
+  if(!codigo){
+    falarVozIndex('Não consegui pegar seu código agora. Tenta de novo daqui a pouco.');
+    return;
+  }
+  const box = document.getElementById('codigo-guiazap-box');
+  const input = document.getElementById('codigo-guiazap-input');
+  if(box && input){ box.style.display = 'block'; input.value = codigo; box.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  const soletrado = String(codigo).split('').map(c => /[a-z]/i.test(c) ? c.toUpperCase() + ',' : c).join(' ');
+  falarVozIndex('Seu código GuiaZap é: ' + soletrado + '. Passa ele pra quem quiser te achar no Papo.');
+}
+
+// Veio de outra página pedindo o código ("meu código guiazap" lá na
+// Vitrine, por exemplo): fala assim que a página e o login carregarem
+(function(){
+  try{
+    if(new URLSearchParams(location.search).get('voz') !== 'codigo') return;
+    let tentativas = 0;
+    const esperar = setInterval(() => {
+      tentativas++;
+      if(typeof currentUser !== 'undefined' && currentUser){
+        clearInterval(esperar);
+        setTimeout(falarMeuCodigoGuiaZapIndex, 1500);
+      } else if(tentativas > 20){
+        clearInterval(esperar);
+      }
+    }, 500);
+  } catch(e){}
+})();
+
 async function mostrarMeuCodigoGuiaZap(){
   if(!currentUser) return;
   const box = document.getElementById('codigo-guiazap-box');
@@ -5249,6 +5292,13 @@ async function processarComandoVozIndex(transcricao){
   }
 
   const textoNormalizado = normalizarTexto(transcricao);
+
+  // "Meu código GuiaZap" / "código do Papo": fala o código (antes não tinha
+  // esse comando e a fala ia parar na Vitrine)
+  if(!_estadoCadastroVoz && !_estadoAtendimentoVoz && _pedeMeuCodigoGuiaZap(textoNormalizado)){
+    await falarMeuCodigoGuiaZapIndex();
+    return;
+  }
 
   // Se estamos no meio do cadastro de empresa por voz, essa fala pertence
   // a essa etapa — não passa pelos comandos normais
