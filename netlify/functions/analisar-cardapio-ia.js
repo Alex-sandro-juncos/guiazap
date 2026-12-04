@@ -47,7 +47,9 @@ Responda APENAS com um JSON válido (sem texto antes ou depois, sem markdown, se
 
 Regras importantes:
 - Se o item tiver dois preços por tamanho (ex: 500g/800g), coloque em "variacoes" e deixe "preco" como null.
-- Se não conseguir ler algum preço com certeza, não invente — coloque null nesse campo.
+- O preço pode estar na MESMA linha do nome ou na linha de BAIXO (ou ao lado, separado por pontinhos). Um número tipo "12,99", "12.99", "R$ 12" ou "12" logo depois/abaixo do nome é o preço desse item.
+- O cardápio pode ser ESCRITO À MÃO: letra de forma, "R$" rabiscado, vírgula parecendo ponto, número na frente do nome indicando quantidade ("1 Batata frita" = produto "Batata frita"). Leia com atenção e use o melhor palpite razoável.
+- Só coloque null no preço se realmente não houver nenhum número perto do item.
 - Ignore textos que não são produtos (título do cardápio, telefone, endereço, redes sociais).
 - Nunca invente produtos que não estão na imagem.`;
 
@@ -59,7 +61,10 @@ Regras importantes:
         'anthropic-version': '2023-06-01'
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-5',
+        // Modelo mais rápido: o tempo limite das functions do Netlify é curto,
+        // e com cardápio grande o modelo maior passava do limite ("Erro ao
+        // processar a foto"). Dá pra trocar pela variável CARDAPIO_MODEL.
+        model: process.env.CARDAPIO_MODEL || process.env.HAIKU_MODEL || 'claude-haiku-4-5-20251001',
         max_tokens: 4096,
         system: promptSistema,
         messages: [

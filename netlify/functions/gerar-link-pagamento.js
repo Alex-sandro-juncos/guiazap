@@ -263,7 +263,7 @@ exports.handler = async function (event) {
     // 8. Envia o link gerado para o cliente no chat
     const totalFormatado = Number(pedido.total).toFixed(2).replace('.', ',');
     await responderNoChat(
-      `${itensSemPreco.length > 0 ? `⚠️ Atenção: ${itensSemPreco.join(', ')} ficou(aram) de fora por não ter preço cadastrado.\n\n` : ''}💳 Prontinho! Clica no link abaixo pra pagar R$ ${totalFormatado} com segurança pelo Mercado Pago:\n\n${prefData.init_point}\n\n🔑 Seu código de confirmação: *${pedido.codigo_confirmacao}*\nAssim que o pagamento for confirmado, a empresa recebe o aviso automaticamente.`,
+      `${itensSemPreco.length > 0 ? `⚠️ Atenção: ${itensSemPreco.join(', ')} ficou(aram) de fora por não ter preço cadastrado.\n\n` : ''}💳 Prontinho! Clica no link abaixo pra pagar R$ ${totalFormatado} com segurança pelo Mercado Pago:\n\n${prefData.init_point}\n\n🔑 Seu código de confirmação fica em *Minhas compras* (só você vê). Assim que o pagamento for confirmado, a empresa recebe o aviso automaticamente.`,
       donoUserId
     );
 

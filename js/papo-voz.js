@@ -896,6 +896,12 @@ async function processarComandoVozPapo(transcricao){
       fecharConversa();
       _estadoVozPapo.etapa = 'lista';
       falarVozPapo('Lista de conversas. ' + listarConversasEmVoz());
+    } else if(typeof destinoVoltarPaginaVoz === 'function'){
+      const d = destinoVoltarPaginaVoz();
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+      falarVozPapo('Saindo do Papo, voltando...');
+      setTimeout(() => { window.location.href = d.url; }, 1200);
     } else {
       falarVozPapo('Você já está na lista de conversas. Fala "guiazap" ou qualquer outro comando de navegação pra sair.');
     }

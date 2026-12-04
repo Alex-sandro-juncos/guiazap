@@ -243,8 +243,26 @@ async function copiarCurriculoTexto(){
 
   const msg = document.getElementById('cv-copiar-msg');
 
-  if(!nome){ msg.textContent = 'Preencha ao menos o nome antes de copiar.'; msg.style.color = '#a4402f'; return; }
+  if(!nome){ msg.textContent = 'Preencha ao menos o nome antes de copiar.'; msg.style.color = '#a4402f'; return false; }
 
+  const texto = textoCurriculoCv();
+  try{
+    await navigator.clipboard.writeText(texto);
+    msg.textContent = 'Currículo copiado! Agora é só colar na conversa do WhatsApp.';
+    msg.style.color = 'var(--verde-escuro)';
+    return true;
+  } catch(e){
+    if(_vozCvAtiva) return false; // pela voz não abre caixinha (trava o modo voz)
+    prompt('Copie o texto abaixo:', texto);
+    return false;
+  }
+}
+
+// Monta o currículo em texto (com *negrito* do WhatsApp)
+function textoCurriculoCv(){
+  const v = id => (document.getElementById(id) || { value: '' }).value.trim();
+  const nome = v('cv-input-nome'), telefone = v('cv-input-telefone'), email = v('cv-input-email'), cidade = v('cv-input-cidade');
+  const objetivo = v('cv-input-objetivo'), experiencia = v('cv-input-experiencia'), formacao = v('cv-input-formacao'), habilidades = v('cv-input-habilidades');
   let texto = `*CURRÍCULO*\n\n*${nome}*\n`;
   const contato = [telefone, email, cidade].filter(Boolean).join(' · ');
   if(contato) texto += `${contato}\n`;
@@ -252,14 +270,7 @@ async function copiarCurriculoTexto(){
   if(experiencia) texto += `\n*Experiência profissional:*\n${experiencia}\n`;
   if(formacao) texto += `\n*Formação/Escolaridade:*\n${formacao}\n`;
   if(habilidades) texto += `\n*Habilidades e cursos:*\n${habilidades}\n`;
-
-  try{
-    await navigator.clipboard.writeText(texto);
-    msg.textContent = 'Currículo copiado! Agora é só colar na conversa do WhatsApp.';
-    msg.style.color = 'var(--verde-escuro)';
-  } catch(e){
-    prompt('Copie o texto abaixo:', texto);
-  }
+  return texto;
 }
 
 function carregarFotoCv(event){
@@ -268,6 +279,11 @@ function carregarFotoCv(event){
   const reader = new FileReader();
   reader.onload = function(e){
     document.getElementById('cv-preview-foto').src = e.target.result;
+    // Preenchendo por voz e esperando a foto: segue pro próximo campo
+    if(typeof _estadoPreenchimentoCv !== 'undefined' && _estadoPreenchimentoCv && /^foto/.test(_estadoPreenchimentoCv.etapa)){
+      _estadoPreenchimentoCv.etapa = 'nome';
+      if(typeof falarVozCv === 'function') falarVozCv('Foto colocada. Agora, qual seu nome completo?');
+    }
   };
   reader.readAsDataURL(file);
 }
@@ -396,7 +412,7 @@ function normalizarTextoCv(str){
 
 atualizarPreviewCv();
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -638,8 +654,8 @@ function iniciarModoVozCv(retomandoAutomaticamente){
   if(_aguardandoAtivacaoCv){
     falarVozCv('Modo voz em espera. Fala "ativar" pra preencher o currículo.');
   } else {
-    _estadoPreenchimentoCv = { etapa: 'nome' };
-    falarVozCv('Vamos preencher seu currículo por voz. Qual seu nome completo?');
+    _estadoPreenchimentoCv = { etapa: 'foto' };
+    falarVozCv('Vamos preencher seu currículo por voz. Primeiro, a foto. ' + 'Quer colocar uma foto no currículo? Fala "tirar foto" pra usar a câmera, "galeria" pra escolher uma que já tem, ou "pular".');
   }
 }
 
@@ -664,8 +680,8 @@ function _criarReconhecimentoCv(SpeechRecognitionApi){
       const t = normalizarTextoCv(transcricao);
       if(t.includes('ativar') || t.includes('guiazap')){
         _aguardandoAtivacaoCv = false;
-        _estadoPreenchimentoCv = { etapa: 'nome' };
-        falarVozCv('Modo voz ativado. Vamos preencher seu currículo. Qual seu nome completo?');
+        _estadoPreenchimentoCv = { etapa: 'foto' };
+        falarVozCv('Modo voz ativado. Vamos preencher seu currículo. ' + 'Quer colocar uma foto no currículo? Fala "tirar foto" pra usar a câmera, "galeria" pra escolher uma que já tem, ou "pular".');
       } else {
         falarVozCv('Fala "ativar" pra começar.');
       }
@@ -784,7 +800,20 @@ async function processarEtapaPreenchimentoCv(transcricao){
   // etapas a fala é DADO sendo ditado (nome, telefone, cidade, objetivo,
   // experiência, etc), e uma menção a "vagas" ou "blog" no meio do texto
   // não pode disparar navegação sem querer.
-  if(estado.etapa === 'confirmar' && typeof verificarNavegacaoUniversalPorVoz === 'function'){
+  // "voltar" sozinho em qualquer etapa = página anterior (antes virava o
+  // nome da pessoa). O que já foi preenchido fica salvo no formulário.
+  if(typeof pedeVoltarPaginaVoz === 'function' && pedeVoltarPaginaVoz(transcricao)){
+    const d = destinoVoltarPaginaVoz();
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozCv('Voltando...');
+    setTimeout(() => { window.location.href = d.url; }, 1200);
+    return;
+  }
+
+  // (no fim, "enviar pro banco de talentos" é ENVIAR o currículo, não ir
+  // pra página do Banco de Talentos)
+  if(estado.etapa === 'confirmar' && !/\b(banco|talentos|enviar|mandar|whats|zap|baixar|pdf|copiar|ler|revisar)\b/.test(textoNorm) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destinoUniversal = verificarNavegacaoUniversalPorVoz(textoNorm, 'curriculo.html');
     if(destinoUniversal){
       localStorage.setItem('retomarModoVozAoCarregar', '1');
@@ -792,6 +821,37 @@ async function processarEtapaPreenchimentoCv(transcricao){
       setTimeout(() => { window.location.href = destinoUniversal.url; }, 1200);
       return;
     }
+  }
+
+  // Foto: dá as opções (câmera ou galeria). O celular só deixa abrir a
+  // câmera/galeria com um toque, então tenta abrir e, se não abrir,
+  // destaca o botão certo pra pessoa tocar.
+  if(estado.etapa === 'foto' || estado.etapa === 'foto_esperando'){
+    const querCamera = /(tirar|camera|selfie|bater|tira)/.test(textoNorm);
+    const querGaleria = /(galeria|escolher|arquivo|fotos do celular|ja tenho|que eu tenho)/.test(textoNorm);
+    const seguir = pulou || /\b(nao|sem foto|depois|pronto|ja foi|foi|continuar|proximo|seguir|ok)\b/.test(textoNorm);
+    if(querCamera || querGaleria){
+      const inputs = document.querySelectorAll('.btn-foto-opcao input[type=file]');
+      const input = querCamera ? inputs[0] : inputs[1];
+      const botao = input ? input.closest('.btn-foto-opcao') : null;
+      if(botao){
+        botao.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        botao.style.transition = 'box-shadow 0.3s';
+        botao.style.boxShadow = '0 0 0 4px #f5a623';
+        setTimeout(() => { botao.style.boxShadow = ''; }, 8000);
+      }
+      try{ if(input) input.click(); } catch(e){}
+      estado.etapa = 'foto_esperando';
+      falarVozCv((querCamera ? 'Abrindo a câmera.' : 'Abrindo a galeria.') + ' Se não abriu, toca no botão ' + (querCamera ? '"Tirar foto"' : '"Escolher da galeria"') + ', que está destacado. Quando terminar eu sigo sozinho, ou fala "pronto".');
+      return;
+    }
+    if(seguir){
+      estado.etapa = 'nome';
+      falarVozCv('Certo. Qual seu nome completo?');
+      return;
+    }
+    falarVozCv('Fala "tirar foto", "galeria", ou "pular".');
+    return;
   }
 
   if(estado.etapa === 'nome'){
@@ -879,22 +939,62 @@ async function processarEtapaPreenchimentoCv(transcricao){
     if(!pulou) document.getElementById('cv-input-habilidades').value = transcricao.trim();
     atualizarPreviewCv();
     estado.etapa = 'confirmar';
-    falarVozCv('Currículo preenchido! Quer enviar pro Banco de Talentos agora? Fala "sim" ou "não".');
+    falarVozCv('Currículo preenchido! O que você quer fazer agora? ' + _OPCOES_FINAL_CV);
+    return;
+  }
+
+  // Fim: o que fazer com o currículo pronto (antes só perguntava do Banco
+  // de Talentos e não falava de baixar nem de mandar no WhatsApp)
+  if(estado.etapa === 'zap_numero'){
+    if(/^(cancelar|cancela|deixa|nao)$/.test(textoNorm)){ estado.etapa = 'confirmar'; falarVozCv('Ok. Mais alguma coisa? ' + _OPCOES_FINAL_CV); return; }
+    const numero = typeof numeroWhatsappFalado === 'function' ? numeroWhatsappFalado(transcricao) : null;
+    const escolherLa = /\b(escolher|lista|contatos|eu escolho|qualquer)\b/.test(textoNorm);
+    if(!numero && !escolherLa){ falarVozCv('Não entendi o número. Fala com DDD, ou "escolher lá".'); return; }
+    _estadoPreenchimentoCv = null;
+    const url = typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(textoCurriculoCv(), numero) : 'https://wa.me/?text=' + encodeURIComponent(textoCurriculoCv());
+    falarVozCv(numero ? 'Abrindo o WhatsApp com o currículo já escrito. Lá é só tocar em enviar.' : 'Abrindo a lista do WhatsApp. Escolhe o contato e toca em enviar.');
+    setTimeout(() => { window.location.href = url; }, 3500);
     return;
   }
 
   if(estado.etapa === 'confirmar'){
-    _estadoPreenchimentoCv = null;
-    if(textoNorm.includes('sim') || textoNorm.includes('confirma') || textoNorm.includes('enviar')){
-      falarVozCv('Enviando...');
+    if(/\b(banco|talentos|empresas|sim|confirma)\b/.test(textoNorm) || /^enviar$/.test(textoNorm)){
+      falarVozCv('Enviando pro Banco de Talentos...');
       await enviarParaBancoTalentos();
-      falarVozCv('Currículo enviado pro Banco de Talentos!');
-    } else {
-      falarVozCv('Tudo bem, o currículo ficou preenchido na tela mas não foi enviado ainda. Você pode revisar e enviar quando quiser.');
+      const m = ((document.getElementById('cv-banco-msg') || document.querySelector('[id*="banco"][id*="msg"]') || {}).textContent || '');
+      falarVozCv((/erro|preencha|crie uma conta|entre/i.test(m) ? 'Não deu: ' + m : 'Pronto, currículo no Banco de Talentos! As empresas já podem te achar.') + ' Mais alguma coisa? ' + _OPCOES_FINAL_CV);
+      return;
     }
+    if(/\b(whats|zap|mandar|enviar pra|mensagem)\b/.test(textoNorm)){
+      estado.etapa = 'zap_numero';
+      falarVozCv('Mandar o currículo no WhatsApp pra quem? Fala o número com DDD, ou "escolher lá" pra abrir a lista de contatos.');
+      return;
+    }
+    if(/\b(baixar|pdf|imprimir|salvar)\b/.test(textoNorm)){
+      falarVozCv('Vou abrir a tela de imprimir. Lá, escolhe "Salvar como PDF" e toca no botão de baixar. Se quiser, peça ajuda pra alguém nessa parte.');
+      setTimeout(() => { try{ window.print(); } catch(e){} }, 4500);
+      return;
+    }
+    if(/\b(copiar|copia)\b/.test(textoNorm)){
+      const ok = await copiarCurriculoTexto();
+      falarVozCv((ok ? 'Copiei o currículo. É só colar onde quiser.' : 'O celular não deixou copiar pela voz. Fala "mandar no WhatsApp" que eu já abro com o texto pronto.') + ' Mais alguma coisa?');
+      return;
+    }
+    if(/\b(ler|revisar|ouvir|como ficou|repete)\b/.test(textoNorm)){
+      falarVozCv(textoCurriculoCv().replace(/\*/g, '').replace(/\n+/g, '. ') + ' ' + _OPCOES_FINAL_CV);
+      return;
+    }
+    if(/^(nao|nada|pronto|terminei|so isso|acabou|ok)$/.test(textoNorm)){
+      _estadoPreenchimentoCv = null;
+      falarVozCv('Tudo bem! O currículo ficou preenchido na tela. Se precisar, fala "voltar" ou o nome de outra página.');
+      return;
+    }
+    falarVozCv('Não entendi. ' + _OPCOES_FINAL_CV);
     return;
   }
 }
+
+const _OPCOES_FINAL_CV = 'Fala "enviar pro banco de talentos", "mandar no WhatsApp", "baixar PDF", "ler meu currículo", ou "pronto".';
 
 function formatarTelefoneComMascara(digitos){
   // (46) 99999-9999 pra celular (11 dígitos) ou (46) 9999-9999 pra fixo
@@ -955,7 +1055,7 @@ window.addEventListener('pageshow', function(event){
 <script>
 document.addEventListener('DOMContentLoaded', function(){
   if(typeof prepararAcessoVozCego === 'function'){
-    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozCv === 'function') iniciarModoVozCv(true); });
+    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozCv === 'function') iniciarModoVozCv(!(typeof consumirRetomarModoVozDireto === 'function' && consumirRetomarModoVozDireto())); });
   }
 });
 </script>

@@ -327,10 +327,34 @@ function _aceitarChamadaPopup(){
   window.location.href = 'chat.html?atenderPendente=1';
 }
 
+// Um sino só: o "ativar avisos no celular" (push) fica DENTRO do painel de
+// notificações, em vez de um segundo sino do lado. A página informa como
+// ativar em window.notifPushConfig = { ativar(), suportado(), ativo() }.
+function _notifRenderLinhaPush(){
+  const painel = document.getElementById('painel-notificacoes');
+  const cfg = window.notifPushConfig;
+  if(!painel || !cfg) return;
+  let linha = document.getElementById('notif-linha-push');
+  if(!cfg.suportado || !cfg.suportado()){ if(linha) linha.remove(); return; }
+  if(!linha){
+    linha = document.createElement('div');
+    linha.id = 'notif-linha-push';
+    const titulo = painel.querySelector('.painel-notif-titulo');
+    if(titulo) titulo.insertAdjacentElement('afterend', linha); else painel.prepend(linha);
+  }
+  const ativo = cfg.ativo && cfg.ativo();
+  linha.innerHTML = ativo
+    ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:9px 16px; font-size:0.8rem; color:#0b5e3a; background:#e6f7ee; border-bottom:1px solid #eee;"><span>✅ Avisos no celular ativados</span><button type="button" id="notif-btn-push" style="background:none; border:1px solid #0b5e3a; color:#0b5e3a; border-radius:14px; padding:3px 10px; font-size:0.75rem; cursor:pointer;">Verificar</button></div>`
+    : `<div style="padding:10px 16px; font-size:0.8rem; color:#7c4a03; background:#fff3cd; border-bottom:1px solid #eee;">🛎️ Ative os avisos no celular pra não perder chamadas e mensagens do Papo quando o site estiver fechado.<button type="button" id="notif-btn-push" style="display:block; width:100%; margin-top:8px; background:#6b46c1; color:white; border:none; border-radius:8px; padding:8px; font-weight:700; font-size:0.8rem; cursor:pointer;">Ativar avisos</button></div>`;
+  const b = document.getElementById('notif-btn-push');
+  if(b) b.onclick = async () => { try{ await cfg.ativar(); } catch(e){} setTimeout(_notifRenderLinhaPush, 800); };
+}
+
 function toggleNotificacoes(){
   const painel = document.getElementById('painel-notificacoes');
   const overlay = document.getElementById('overlay-notificacoes');
   const abrindo = !painel.classList.contains('aberto');
+  if(abrindo) _notifRenderLinhaPush();
   painel.classList.toggle('aberto', abrindo);
   overlay.classList.toggle('aberto', abrindo);
 }

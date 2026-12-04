@@ -694,6 +694,15 @@ async function processarComandoVozFrete(transcricao){
   // Navegação universal só fora das etapas de DITADO livre (endereço) —
   // senão o nome de uma rua parecido com "vitrine"/"blog" etc. poderia
   // disparar navegação sem querer no meio do preenchimento
+  if(typeof pedeVoltarPaginaVoz === 'function' && pedeVoltarPaginaVoz(transcricao)){
+    const d = destinoVoltarPaginaVoz();
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozFrete('Voltando...');
+    setTimeout(() => { window.location.href = d.url; }, 1200);
+    return;
+  }
+
   const etapasDeDitadoLivre = ['rua_retirada', 'bairro_retirada', 'cidade_retirada', 'rua_entrega', 'bairro_entrega', 'cidade_entrega'];
   if(!etapasDeDitadoLivre.includes(estado.etapa) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destino = verificarNavegacaoUniversalPorVoz(t, 'chamar-frete.html');
@@ -890,8 +899,25 @@ async function processarComandoVozFrete(transcricao){
 }
 </script>
 <script src="js/modo-escuro.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
+<script>
+// Chegou aqui pedindo por voz (ou com o modo voz sempre ligado): continua
+// ouvindo e falando sozinho, sem precisar tocar no microfone de novo.
+if(typeof prepararAcessoVozCego === "function"){
+  prepararAcessoVozCego(function(){ if(typeof consumirRetomarModoVozDireto === "function") consumirRetomarModoVozDireto(); if(_vozFreteAtiva) return;
+    iniciarModoVozFrete();
+    // Veio do chamado por voz da página inicial, já com os endereços
+    // preenchidos: não pergunta tudo de novo, vai direto pro valor.
+    const ret = (document.getElementById('ret-rua').value || '').trim();
+    const ent = (document.getElementById('ent-rua').value || '').trim();
+    if(ret && ent){
+      _estadoVozFrete = { etapa: 'valor' };
+      falarVozFrete('Tá tudo preenchido: retirada na ' + ret + ', entrega na ' + ent + '. Qual valor você quer oferecer pelo frete? Fala o número, ou "calcular" pra eu sugerir.');
+    }
+  });
+}
+</script>
 </body>
 </html>

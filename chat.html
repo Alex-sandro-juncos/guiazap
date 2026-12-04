@@ -114,6 +114,18 @@
   }
   .item-conversa .check-lista { font-size: 0.85rem; color: #999; }
   .item-conversa .check-lista.lido { color: #53bdeb; }
+  .faixa-nao-lidas-papo {
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    background:#e6f7ee; color:#0b5e3a; font-weight:700; font-size:0.85rem;
+    padding:10px 14px; border-bottom:1px solid #cfe9db;
+  }
+  .faixa-nao-lidas-papo button {
+    background:var(--verde-whats, #25d366); color:white; border:none; border-radius:16px;
+    padding:6px 12px; font-weight:700; font-size:0.78rem; cursor:pointer; flex-shrink:0;
+  }
+  .faixa-nao-lidas-papo-leve { background:transparent; border-bottom:1px dashed #cfe9db; }
+  body.dark-mode .faixa-nao-lidas-papo { background:#12392a; color:#bdf0d4; border-color:#1e5b42; }
+  body.dark-mode .faixa-nao-lidas-papo-leve { background:transparent; }
   .item-conversa .bolinha-nao-lida {
     background: var(--verde-whats); color: white; border-radius: 50%; min-width: 20px; height: 20px;
     display: flex; align-items: center; justify-content: center; font-size: 0.7rem; font-weight: 700; flex-shrink: 0; margin-left: 8px;
@@ -501,7 +513,7 @@
     <button type="button" class="papo-fab" onclick="adicionarContatoPorCodigo()" title="Adicionar contato por código">+</button>
 
     <nav class="papo-nav-inferior">
-      <button type="button" class="papo-nav-item ativo" id="nav-conversas" onclick="trocarAbaPapo('conversas')">
+      <button type="button" class="papo-nav-item ativo" id="nav-conversas" onclick="tocarNavConversasPapo()">
         <span class="papo-nav-icone">💬</span><span>Conversas</span>
         <span class="papo-nav-badge" id="badge-nav-conversas" style="display:none;"></span>
       </button>
@@ -672,7 +684,7 @@
 
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
-<script src="js/notificacoes.js"></script>
+<script src="js/notificacoes.js?v=20261204"></script>
 <script>
 const supabaseClientChat = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -1067,7 +1079,14 @@ function atualizarAvisoAtivarPush(){
   const icone = document.getElementById('btn-ativar-push-icone');
   if(!icone) return;
   const suportado = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  icone.style.display = (suportado && currentUserChat) ? 'inline-block' : 'none';
+  // Um sino só: o "ativar avisos" fica dentro do painel de notificações
+  window.notifPushConfig = {
+    suportado: () => suportado && !!currentUserChat,
+    ativo: () => typeof Notification !== 'undefined' && Notification.permission === 'granted',
+    ativar: ativarNotificacoesPushPapo
+  };
+  icone.style.display = 'none';
+  return;
   icone.title = Notification.permission === 'granted'
     ? 'Notificações ativadas (toque pra verificar/reativar)'
     : 'Ativar notificações (chamadas e mensagens mesmo com o site fechado)';
@@ -1134,6 +1153,38 @@ function toggleMenuPapoMais(){
 }
 
 let abaPapoAtual = 'conversas';
+
+// ---------- SÓ AS NÃO LIDAS ----------
+// Tocar em "💬 Conversas" junta no topo só as conversas que ainda têm
+// mensagem não lida — pra não precisar rolar procurando uma lá embaixo.
+// Tocar de novo (ou em "Ver todas") volta pra lista completa.
+let _soNaoLidasPapo = false;
+
+function _totalConversasNaoLidasPapo(){
+  return (conversasCarregadasCache || []).filter(c => c.naoLidas > 0).length;
+}
+
+function tocarNavConversasPapo(){
+  const jaEstava = abaPapoAtual === 'conversas';
+  trocarAbaPapo('conversas');
+  const qtd = _totalConversasNaoLidasPapo();
+  if(jaEstava) _soNaoLidasPapo = !_soNaoLidasPapo && qtd > 0;
+  else _soNaoLidasPapo = qtd > 0;
+  filtrarListaConversas();
+  const box = document.getElementById('chat-lista-box');
+  if(box){ box.scrollTop = 0; const aba = document.getElementById('papo-aba-conversas'); if(aba) aba.scrollTop = 0; }
+  try{ window.scrollTo(0, 0); } catch(e){}
+}
+
+function verTodasConversasPapo(){
+  _soNaoLidasPapo = false;
+  filtrarListaConversas();
+}
+
+function verSoNaoLidasPapo(){
+  _soNaoLidasPapo = _totalConversasNaoLidasPapo() > 0;
+  filtrarListaConversas();
+}
 
 function trocarAbaPapo(aba){
   abaPapoAtual = aba;
@@ -1668,12 +1719,29 @@ function formatarHoraOuDataChat(dataStr){
 function renderizarListaConversas(lista){
   const box = document.getElementById('chat-lista-box');
 
+  // Faixa no topo: com o filtro ligado mostra "só não lidas · ver todas";
+  // desligado, se tiver não lidas, oferece juntar elas
+  const qtdNaoLidasTotal = _totalConversasNaoLidasPapo();
+  if(_soNaoLidasPapo && qtdNaoLidasTotal === 0) _soNaoLidasPapo = false;
+  let faixa = '';
+  if(_soNaoLidasPapo){
+    lista = lista.filter(c => c.naoLidas > 0);
+    faixa = `<div class="faixa-nao-lidas-papo">📬 ${qtdNaoLidasTotal === 1 ? '1 conversa não lida' : qtdNaoLidasTotal + ' conversas não lidas'}<button type="button" onclick="verTodasConversasPapo()">Ver todas</button></div>`;
+  } else if(qtdNaoLidasTotal > 0){
+    faixa = `<div class="faixa-nao-lidas-papo faixa-nao-lidas-papo-leve">📬 ${qtdNaoLidasTotal === 1 ? '1 conversa não lida' : qtdNaoLidasTotal + ' conversas não lidas'}<button type="button" onclick="verSoNaoLidasPapo()">Ver só elas</button></div>`;
+  }
+
+  if(lista.length === 0){
+    box.innerHTML = faixa + '<div class="vazio-chat"><div class="vazio-chat-texto">Nenhuma conversa encontrada.</div></div>';
+    return;
+  }
+
   if(lista.length === 0){
     box.innerHTML = '<div class="vazio-chat"><div class="vazio-chat-texto">Nenhuma conversa encontrada.</div></div>';
     return;
   }
 
-  box.innerHTML = lista.map(c => {
+  box.innerHTML = faixa + lista.map(c => {
     const fotoFallback = c.fotoExibida ? escapeHtmlChat(c.fotoExibida) : 'https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(c.nomeExibido);
     const checkHtml = c.ultimaMsgDeMim ? `<span class="check-lista${c.ultimaMsgLida ? ' lido' : ''}">${c.ultimaMsgLida ? '✓✓' : '✓'}</span>` : '';
     return `
@@ -4034,8 +4102,8 @@ window.addEventListener('appinstalled', () => {
 <script src="js/papo-acessibilidade.js"></script>
 <script src="js/voz-biometria.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
-<script src="js/papo-voz.js?v=20261130"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/papo-voz.js?v=20261204"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
   if(typeof prepararAcessoVozCego === 'function'){

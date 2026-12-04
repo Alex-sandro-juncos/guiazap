@@ -331,7 +331,14 @@ function iniciarModoVozMeusPedidos(){
     }
   }, 4000);
 
-  falarVozMeusPedidos('Modo voz ativado. Fala "todos", "em andamento", "concluídos", ou "aguardando pagamento" pra filtrar.');
+  // Espera os pedidos carregarem (até ~4s) antes de dizer quantos são
+  let _esperaPedidosVoz = 0;
+  const _saudarPedidosVoz = () => {
+    if(!todosMeusPedidos.length && _esperaPedidosVoz++ < 8){ setTimeout(_saudarPedidosVoz, 500); return; }
+    const _emAndamentoVoz = todosMeusPedidos.filter(p => ['aguardando_confirmacao','aceito','preparando','pronto','saiu_entrega'].includes(p.status)).length;
+    falarVozMeusPedidos('Suas compras. Você tem ' + todosMeusPedidos.length + (todosMeusPedidos.length === 1 ? ' pedido' : ' pedidos') + (_emAndamentoVoz ? ', ' + _emAndamentoVoz + ' em andamento' : '') + '. Fala "em andamento", "concluídos", "aguardando pagamento" ou "todos" que eu leio os pedidos.');
+  };
+  _saudarPedidosVoz();
 }
 
 function _criarReconhecimentoMeusPedidos(Api){
@@ -407,8 +414,121 @@ function _selecionarAbaMeusPedidosPorStatus(status){
   if(btn) mudarAbaMeusPedidos(status, btn);
 }
 
+// ---------- LER OS PEDIDOS EM VOZ ALTA ----------
+// Antes só dizia "Mostrando pedidos em andamento" — quem não enxerga não
+// sabia quais eram. Agora lê cada pedido (loja, produtos, total, situação)
+// e deixa escolher um pelo número pra ouvir o código, abrir a conversa,
+// rastrear a entrega ou relatar um problema.
+let _pedidosFaladosVoz = [];
+let _pedidoEmFocoVoz = null;
+let _disputaVozMeusPedidos = null;
+
+function _statusFaladoMeusPedidos(status){
+  return statusTextoMeusPedidos(status).replace(/^[^\p{L}]+/u, '').trim().toLowerCase();
+}
+function _valorFaladoMeusPedidos(v){
+  return Number(v || 0).toFixed(2).replace('.', ',') + ' reais';
+}
+function _itensFaladosMeusPedidos(p){
+  const itens = (p.itens || []).map(i => (i.quantidade && i.quantidade > 1 ? i.quantidade + ' ' : '') + i.nome);
+  return itens.length ? itens.join(', ') : 'sem itens';
+}
+function _listaDaAbaMeusPedidos(){
+  const statusFiltro = abaStatusMeusPedidosAtual ? abaStatusMeusPedidosAtual.split(',') : null;
+  return statusFiltro ? todosMeusPedidos.filter(p => statusFiltro.includes(p.status)) : todosMeusPedidos;
+}
+function lerPedidosVozMeusPedidos(nomeAba){
+  const lista = _listaDaAbaMeusPedidos();
+  _pedidosFaladosVoz = lista.slice(0, 6);
+  _pedidoEmFocoVoz = null;
+  if(!lista.length){
+    falarVozMeusPedidos('Nenhum pedido ' + nomeAba + '.');
+    return;
+  }
+  const partes = _pedidosFaladosVoz.map((p, i) => (i + 1) + ': ' + (p.profissionais ? p.profissionais.name : 'Empresa') + ', ' + _itensFaladosMeusPedidos(p) + ', total ' + _valorFaladoMeusPedidos(p.total) + ', ' + _statusFaladoMeusPedidos(p.status));
+  falarVozMeusPedidos(lista.length + (lista.length === 1 ? ' pedido ' : ' pedidos ') + nomeAba + '. ' + partes.join('. ') + (lista.length > 6 ? '. E mais ' + (lista.length - 6) + '.' : '.') + ' Fala o número do pedido pra mais detalhes.');
+}
+function _focarPedidoVozMeusPedidos(p){
+  _pedidoEmFocoVoz = p;
+  const cards = document.querySelectorAll('#lista-meus-pedidos .card-pedido');
+  const idx = _listaDaAbaMeusPedidos().indexOf(p);
+  if(cards[idx]) cards[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const data = new Date(p.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  let fala = 'Pedido na ' + (p.profissionais ? p.profissionais.name : 'empresa') + ', feito em ' + data + '. ' + _itensFaladosMeusPedidos(p) + '. Total ' + _valorFaladoMeusPedidos(p.total) + (p.forma_pagamento ? ', pagamento: ' + p.forma_pagamento : '') + '. Situação: ' + _statusFaladoMeusPedidos(p.status) + '.';
+  if(p.codigo_confirmacao && !['concluido', 'recusado', 'cancelado'].includes(p.status)) fala += ' Código de confirmação: ' + String(p.codigo_confirmacao).split('').join(' ') + '.';
+  const ops = ['"conversa" pra abrir o Papo com a loja'];
+  if(p.status === 'saiu_entrega') ops.push('"rastrear" pra saber onde está o entregador');
+  if(p.status === 'concluido') ops.push('"tive um problema" pra reclamar');
+  fala += ' Fala ' + ops.join(', ') + ', ou "voltar" pra lista.';
+  falarVozMeusPedidos(fala);
+}
+function _numeroFaladoMeusPedidos(t){
+  const ord = { um: 1, primeiro: 1, dois: 2, segundo: 2, tres: 3, terceiro: 3, quatro: 4, quarto: 4, cinco: 5, quinto: 5, seis: 6, sexto: 6, ultimo: -1 };
+  const d = t.match(/^(o |a |pedido |numero )*(\d)$/);
+  if(d) return parseInt(d[2], 10);
+  for(const w of t.split(' ')){ if(ord[w]) return ord[w] === -1 ? _pedidosFaladosVoz.length : ord[w]; }
+  return null;
+}
+
+async function tratarPedidoVozMeusPedidos(t, transcricao){
+  // Relatar problema (antes eram caixinhas de texto que travavam a voz)
+  if(_disputaVozMeusPedidos){
+    const d = _disputaVozMeusPedidos;
+    if(/^(cancelar|cancela|deixa|desistir|esquece)$/.test(t)){ _disputaVozMeusPedidos = null; falarVozMeusPedidos('Tudo bem, não abri reclamação.'); return true; }
+    if(d.etapa === 'motivo'){ d.motivo = transcricao.trim(); d.etapa = 'descricao'; falarVozMeusPedidos('Entendi: ' + d.motivo + '. Agora conta com mais detalhes o que aconteceu.'); return true; }
+    if(d.etapa === 'descricao'){ d.descricao = transcricao.trim(); d.etapa = 'confirmar'; falarVozMeusPedidos('Vou abrir a reclamação: ' + d.motivo + '. Detalhes: ' + d.descricao + '. Posso enviar? Fala sim ou não.'); return true; }
+    if(d.etapa === 'confirmar'){
+      if(/^(sim|pode|envia|enviar|manda|isso|ok)\b/.test(t)){
+        _disputaVozMeusPedidos = null;
+        const { error } = await supabaseClientMeusPedidos.from('disputas').insert({ pedido_id: d.pedido.id, profissional_id: d.pedido.profissional_id, cliente_user_id: currentUserMeusPedidos.id, motivo: d.motivo, descricao_cliente: d.descricao });
+        falarVozMeusPedidos(error ? 'Não consegui abrir a reclamação agora. Tenta de novo daqui a pouco.' : 'Reclamação registrada! A loja vai ser avisada e pode responder. Se não resolver, o GuiaZap pode ajudar.');
+        return true;
+      }
+      if(/^nao\b/.test(t)){ _disputaVozMeusPedidos = null; falarVozMeusPedidos('Ok, não enviei.'); return true; }
+      falarVozMeusPedidos('Fala "sim" pra enviar a reclamação, ou "não".');
+      return true;
+    }
+  }
+
+  if(_pedidoEmFocoVoz){
+    const p = _pedidoEmFocoVoz;
+    if(/\b(conversa|papo|chat|falar com|mensagem)\b/.test(t)){
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+      falarVozMeusPedidos('Abrindo a conversa com ' + (p.profissionais ? p.profissionais.name : 'a loja') + '...');
+      setTimeout(() => { window.location.href = 'chat.html?empresa=' + p.profissional_id; }, 1200);
+      return true;
+    }
+    if(/\b(rastrear|onde esta|localizacao|entregador)\b/.test(t)){
+      if(p.status !== 'saiu_entrega'){ falarVozMeusPedidos('Esse pedido ainda não saiu pra entrega.'); return true; }
+      rastrearEntrega(p.id);
+      falarVozMeusPedidos('Abri o mapa com a localização do entregador na tela.');
+      return true;
+    }
+    if(/\b(problema|reclamar|reclamacao|disputa|nao chegou|veio errado)\b/.test(t)){
+      if(p.status !== 'concluido'){ falarVozMeusPedidos('Dá pra reclamar só depois que o pedido é concluído. Se precisar falar com a loja agora, fala "conversa".'); return true; }
+      const { data: ja } = await supabaseClientMeusPedidos.from('disputas').select('id, status').eq('pedido_id', p.id).maybeSingle();
+      if(ja){ falarVozMeusPedidos('Você já abriu uma reclamação pra esse pedido. A loja e o GuiaZap vão analisar.'); return true; }
+      _disputaVozMeusPedidos = { pedido: p, etapa: 'motivo' };
+      falarVozMeusPedidos('Qual foi o problema? Por exemplo: "produto não chegou", "veio diferente", ou "cobrança errada". Ou "cancelar".');
+      return true;
+    }
+    if(/\b(codigo|repete|repetir|detalhes)\b/.test(t)){ _focarPedidoVozMeusPedidos(p); return true; }
+    if(/^(voltar|volta|lista|outros)$/.test(t)){ _pedidoEmFocoVoz = null; lerPedidosVozMeusPedidos('nessa lista'); return true; }
+  }
+
+  if(_pedidosFaladosVoz.length){
+    const n = _numeroFaladoMeusPedidos(t);
+    if(n && _pedidosFaladosVoz[n - 1]){ _focarPedidoVozMeusPedidos(_pedidosFaladosVoz[n - 1]); return true; }
+  }
+  if(/^(ler|le|quais|quais sao|o que tem|lista|ler pedidos|meus pedidos)$/.test(t)){ lerPedidosVozMeusPedidos('nessa lista'); return true; }
+  return false;
+}
+
 async function processarComandoVozMeusPedidos(transcricao){
   const t = transcricao.toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+  if(await tratarPedidoVozMeusPedidos(t.replace(/[.,!?]/g, '').trim(), transcricao)) return;
 
   if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destino = verificarNavegacaoUniversalPorVoz(t, 'meus-pedidos.html');
@@ -427,10 +547,10 @@ async function processarComandoVozMeusPedidos(transcricao){
   }
   if(t === 'parar'){ falarVozMeusPedidos('Ok, modo voz continua ativo.'); return; }
 
-  if(t.includes('todos')){ _selecionarAbaMeusPedidosPorStatus(''); falarVozMeusPedidos('Mostrando todos os pedidos.'); return; }
-  if(t.includes('andamento')){ _selecionarAbaMeusPedidosPorStatus('aguardando_confirmacao,aceito,preparando,pronto,saiu_entrega'); falarVozMeusPedidos('Mostrando pedidos em andamento.'); return; }
-  if(t.includes('conclu')){ _selecionarAbaMeusPedidosPorStatus('concluido'); falarVozMeusPedidos('Mostrando pedidos concluídos.'); return; }
-  if(t.includes('aguardando pagamento') || t.includes('pagamento')){ _selecionarAbaMeusPedidosPorStatus('aguardando_pagamento'); falarVozMeusPedidos('Mostrando pedidos aguardando pagamento.'); return; }
+  if(t.includes('todos')){ _selecionarAbaMeusPedidosPorStatus(''); lerPedidosVozMeusPedidos('no total'); return; }
+  if(t.includes('andamento')){ _selecionarAbaMeusPedidosPorStatus('aguardando_confirmacao,aceito,preparando,pronto,saiu_entrega'); lerPedidosVozMeusPedidos('em andamento'); return; }
+  if(t.includes('conclu')){ _selecionarAbaMeusPedidosPorStatus('concluido'); lerPedidosVozMeusPedidos('concluídos'); return; }
+  if(t.includes('aguardando pagamento') || t.includes('pagamento')){ _selecionarAbaMeusPedidosPorStatus('aguardando_pagamento'); lerPedidosVozMeusPedidos('aguardando pagamento'); return; }
 
   if(typeof chamarIAGenericaVoz === 'function'){
     const resultadoIA = await chamarIAGenericaVoz(transcricao, 'meus-pedidos', [
@@ -460,7 +580,7 @@ if('serviceWorker' in navigator){
   });
 }
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/captura-erros.js"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>

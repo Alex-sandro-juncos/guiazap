@@ -400,7 +400,8 @@ function iniciarModoVozCorridas(){
     }
   }, 4000);
 
-  falarVozCorridas('Modo voz ativado. Fala "aceito" ou "recuso" quando chegar uma corrida.');
+  // Espera as corridas carregarem do banco antes de falar o resumo
+  setTimeout(() => { if(_vozCorridasAtiva) falarVozCorridas(_resumoCorridasVoz()); }, 1500);
 }
 
 function _criarReconhecimentoCorridas(Api){
@@ -470,7 +471,42 @@ function falarVozCorridas(texto){
   }, Math.max(6000, (texto || '').length * 90));
 }
 
+function _resumoCorridasVoz(){
+  const lista = (typeof todasCorridas !== 'undefined' && todasCorridas) || [];
+  const p = lista.filter(c => c.status === 'pendente').length;
+  const a = lista.filter(c => c.status === 'aceita').length;
+  const h = lista.filter(c => c.status === 'recusada' || c.status === 'finalizada').length;
+  let fala = 'GuiaCorridas. ';
+  fala += p ? (p === 1 ? 'Tem uma corrida esperando sua resposta. ' : 'Tem ' + p + ' corridas esperando resposta. ') : 'Nenhuma corrida esperando resposta agora. ';
+  if(a) fala += (a === 1 ? 'Uma em andamento. ' : a + ' em andamento. ');
+  if(h) fala += h + (h === 1 ? ' no histórico. ' : ' no histórico. ');
+  fala += p ? 'Fala "aceito" ou "recuso". ' : 'Quando chegar uma, eu aviso e você fala "aceito" ou "recuso". ';
+  fala += 'Também dá pra falar "em andamento", "histórico", "pendentes", ou "voltar".';
+  return fala;
+}
+
+function _lerAbaCorridasVoz(aba){
+  const lista = (typeof todasCorridas !== 'undefined' && todasCorridas) || [];
+  const filtro = aba === 'pendentes' ? (c => c.status === 'pendente') : aba === 'andamento' ? (c => c.status === 'aceita') : (c => c.status === 'recusada' || c.status === 'finalizada');
+  const itens = lista.filter(filtro);
+  const nomeAba = aba === 'pendentes' ? 'pendentes' : aba === 'andamento' ? 'em andamento' : 'no histórico';
+  if(!itens.length) return 'Nenhuma corrida ' + nomeAba + '.';
+  const partes = itens.slice(0, 5).map((c, i) => (i + 1) + ': ' + (c.empresaNome || 'entrega') + ', ' + (NOMES_STATUS[c.status] || c.status));
+  return itens.length + (itens.length === 1 ? ' corrida ' : ' corridas ') + nomeAba + '. ' + partes.join('. ') + (itens.length > 5 ? '. E mais ' + (itens.length - 5) + '.' : '.');
+}
+
 async function processarComandoVozCorridas(texto){
+  const tAba = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if(/\b(desligar|parar|sair|cancelar)\b/.test(tAba) && tAba.split(' ').length <= 3){
+    falarVozCorridas('Modo voz desligado.');
+    setTimeout(pararModoVozCorridas, 1200);
+    return;
+  }
+  if(/andamento|a caminho/.test(tAba)){ trocarAbaCorridas('andamento'); falarVozCorridas(_lerAbaCorridasVoz('andamento')); return; }
+  if(/historico|anteriores|ja fiz|entregues/.test(tAba)){ trocarAbaCorridas('historico'); falarVozCorridas(_lerAbaCorridasVoz('historico')); return; }
+  if(/pendente|esperando/.test(tAba)){ trocarAbaCorridas('pendentes'); falarVozCorridas(_lerAbaCorridasVoz('pendentes')); return; }
+  if(/o que (da|posso)|opcoes|ajuda|repete|resumo/.test(tAba)){ falarVozCorridas(_resumoCorridasVoz()); return; }
+
   const pendente = todasCorridas.find(c => c.status === 'pendente');
 
   if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
@@ -621,8 +657,15 @@ window.addEventListener('appinstalled', () => {
 });
 </script>
 <script src="js/modo-escuro.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
+<script>
+// Chegou aqui pedindo por voz (ou com o modo voz sempre ligado): continua
+// ouvindo e falando sozinho, sem precisar tocar no microfone de novo.
+if(typeof prepararAcessoVozCego === "function"){
+  prepararAcessoVozCego(function(){ if(typeof consumirRetomarModoVozDireto === "function") consumirRetomarModoVozDireto(); if(!_vozCorridasAtiva) iniciarModoVozCorridas(); });
+}
+</script>
 </body>
 </html>

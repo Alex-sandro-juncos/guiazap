@@ -341,12 +341,33 @@
 
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
-<script src="js/zeca.js?v=20261129"></script>
+<script src="js/zeca.js?v=20261204"></script>
 <script>
   // Nessa página o painel já começa aberto (não tem botão flutuante
   // escondendo ele) — só marca como aberto.
   _zecaAberto = true;
   _zecaInicializarDragDrop();
+
+  // Veio de outra página pedindo "falar com o Zeca" pelo modo voz: já
+  // começa a conversa por voz; "sair do Zeca" volta pra página de antes
+  (function(){
+    let pedido = null;
+    try{ pedido = JSON.parse(localStorage.getItem('abrir_zeca_por_voz') || 'null'); } catch(e){}
+    localStorage.removeItem('abrir_zeca_por_voz');
+    if(!pedido || typeof abrirZecaPorVoz !== 'function') return;
+    setTimeout(function(){
+      abrirZecaPorVoz({
+        pergunta: pedido.pergunta,
+        aoSair: function(){
+          localStorage.setItem('retomarModoVozAoCarregar', '1');
+          if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+          else localStorage.setItem('retomar_modo_voz_direto', '1');
+          var volta = /^[\w\-]+\.html$/.test(pedido.voltarPara || '') ? pedido.voltarPara : 'index.html';
+          window.location.href = volta;
+        }
+      });
+    }, 900);
+  })();
 
   // A tela de boas-vindas (título + sugestões) some assim que a
   // conversa de verdade começa — enviar mensagem, clicar numa sugestão,
@@ -392,5 +413,6 @@
     carregarConversaZeca(_zecaConversaSessaoInicial, true);
   }
 </script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 </body>
 </html>

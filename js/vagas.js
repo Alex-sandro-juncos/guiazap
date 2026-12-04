@@ -79,6 +79,25 @@ function popularFiltrosVaga(){
   // mantém filtros se existirem no HTML
 }
 
+// Preenche "Todas as empresas" e "Todos os tipos" com o que existe nas
+// vagas abertas (antes ficavam vazios), mostrando quantas vagas tem cada
+function popularFiltrosSelectVagas(){
+  const empSel = document.getElementById('v-filter-empresa-vaga');
+  const tipoSel = document.getElementById('v-filter-tipo-vaga');
+  const chave = vagas.map(v => v.id).join(',');
+  if(!empSel || !tipoSel || empSel.dataset.chave === chave) return;
+  empSel.dataset.chave = chave;
+  const empresas = {}, tipos = {};
+  vagas.forEach(v => {
+    if(v.profissionais){ const id = String(v.profissional_id); empresas[id] = empresas[id] || { nome: v.profissionais.name, n: 0 }; empresas[id].n++; }
+    if(v.tipo){ tipos[v.tipo] = (tipos[v.tipo] || 0) + 1; }
+  });
+  const empAtual = empSel.value, tipoAtual = tipoSel.value;
+  empSel.innerHTML = '<option value="">Todas as empresas</option>' + Object.keys(empresas).sort((a, b) => empresas[a].nome.localeCompare(empresas[b].nome, 'pt-BR')).map(id => `<option value="${escapeHtmlVagas(id)}">${escapeHtmlVagas(empresas[id].nome)} (${empresas[id].n})</option>`).join('');
+  tipoSel.innerHTML = '<option value="">Todos os tipos</option>' + Object.keys(tipos).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(t => `<option value="${escapeHtmlVagas(t)}">${escapeHtmlVagas(t)} (${tipos[t]})</option>`).join('');
+  empSel.value = empAtual; tipoSel.value = tipoAtual;
+}
+
 function renderVagas(){
   const grid = document.getElementById('v-grid-vaga');
   if(!grid) return;
@@ -88,7 +107,7 @@ function renderVagas(){
   if(filtroHomeOfficeAtivo) lista = lista.filter(v => v.home_office);
   if(filtroSemExperienciaAtivo) lista = lista.filter(v => v.sem_experiencia);
 
-  const buscaEl = document.getElementById('v-busca-vaga');
+  const buscaEl = (document.getElementById('v-search-vaga') || document.getElementById('v-busca-vaga'));
   if(buscaEl && buscaEl.value.trim()){
     const q = normalizarTextoVagas(buscaEl.value);
     lista = lista.filter(v =>
@@ -97,6 +116,12 @@ function renderVagas(){
       normalizarTextoVagas(v.profissionais && v.profissionais.name).includes(q)
     );
   }
+
+  popularFiltrosSelectVagas();
+  const empSel = document.getElementById('v-filter-empresa-vaga');
+  const tipoSel = document.getElementById('v-filter-tipo-vaga');
+  if(empSel && empSel.value) lista = lista.filter(v => String(v.profissional_id) === empSel.value);
+  if(tipoSel && tipoSel.value) lista = lista.filter(v => (v.tipo || '') === tipoSel.value);
 
   if(vagaFiltroId){
     lista = lista.filter(v => v.id === vagaFiltroId);
@@ -128,7 +153,8 @@ function renderVagas(){
         ${podeVerCandidatos ? `<button type="button" class="btn-whats" style="background:#6b46c1; border:none; cursor:pointer; margin-top:6px;" onclick="toggleCandidatosCompativeis('${v.id}')">🎯 Ver candidatos compatíveis</button>
         <div class="candidatos-compativeis-box" id="candidatos-compativeis-${v.id}" style="display:none; margin-top:8px;"></div>` : ''}
         <div class="card-vaga-acoes">
-          ${wa ? `<a class="btn-whats" href="https://wa.me/55${wa}?text=${encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.')}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          ${wa ? `<a class="btn-whats" href="https://wa.me/55${wa}?text=${encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
+          ${!podeExcluir && v.profissional_id ? `<a class="btn-papo-vaga" href="chat.html?empresa=${encodeURIComponent(v.profissional_id)}&msg=${encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.')}">🗨️ Conversar no Papo</a>` : ''}
           ${podeExcluir ? `<button type="button" class="btn-cancelar" onclick="excluirVaga('${v.id}')">Excluir</button>` : ''}
         </div>
       </div>
@@ -308,15 +334,8 @@ function iniciarModoVozVagas(retomandoAutomaticamente){
     alert('Seu navegador não suporta reconhecimento de voz. Tenta pelo Chrome no celular ou computador.');
     return;
   }
-  if(!currentUserVagas){
-    alert('Faça login na página inicial pra publicar vaga por voz.');
-    return;
-  }
-  if(meusCadastrosVagas.length === 0){
-    alert('Você precisa ter um cadastro ativo no GuiaZap pra publicar vaga.');
-    return;
-  }
-
+  // Login/cadastro só são exigidos na hora de PUBLICAR vaga — pra ouvir as
+  // vagas ou ir montar currículo, qualquer pessoa pode usar a voz
   _vozVagasAtiva = true;
   if(typeof ativarModoVozPermanente === 'function') ativarModoVozPermanente();
   document.getElementById('btn-modo-voz-vagas').style.background = '#a4402f';
@@ -331,18 +350,17 @@ function iniciarModoVozVagas(retomandoAutomaticamente){
     // palavra de ativação — só entra no fluxo de publicar vaga de propósito
     document.getElementById('voz-vagas-status').textContent = '🎙️ Modo voz em espera';
   } else {
-    _estadoVozVagas = { etapa: 'titulo', rascunho: '', dados: {} };
+    _estadoVozVagas = { etapa: 'menu' };
     document.getElementById('voz-vagas-status').textContent = '🎙️ Modo voz ativado';
-    abrirFormVaga();
   }
 
   _criarReconhecimentoVagas(SpeechRecognitionApi);
   _iniciarVigiaVozVagas(SpeechRecognitionApi);
   if(typeof iniciarBiometriaSeConfigurada === 'function') iniciarBiometriaSeConfigurada();
   if(_aguardandoAtivacaoVagas){
-    falarVozVagas('Modo voz em espera. Fala "ativar" pra publicar uma vaga.');
+    falarVozVagas('Modo voz em espera. Fala "ativar" pra começar.');
   } else {
-    falarVozVagas('Modo voz ativado. Vamos publicar uma vaga juntos. Qual o cargo ou título da vaga?');
+    setTimeout(falarMenuVozVagas, 600);
   }
 }
 
@@ -370,9 +388,8 @@ function _criarReconhecimentoVagas(SpeechRecognitionApi){
       const t = normalizarTextoVagas(transcricao);
       if(t.includes('ativar') || t.includes('guiazap')){
         _aguardandoAtivacaoVagas = false;
-        _estadoVozVagas = { etapa: 'titulo', rascunho: '', dados: {} };
-        abrirFormVaga();
-        falarVozVagas('Modo voz ativado. Vamos publicar uma vaga. Qual o cargo?');
+        _estadoVozVagas = { etapa: 'menu' };
+        falarMenuVozVagas();
       } else {
         falarVozVagas('Fala "ativar" pra começar.');
       }
@@ -481,6 +498,178 @@ function ehNaoVagas(t){
   return t === 'nao' || t === 'não' || t === 'errado' || t === 'corrigir' || t === 'de novo' || t === 'repetir';
 }
 
+// ---------- MENU DE VOZ DO CONTRATA-SE ----------
+// Antes o modo voz daqui já abria direto "publicar vaga". Agora pergunta o
+// que a pessoa quer: ouvir as vagas, publicar uma vaga ou montar currículo.
+function _vagasVisiveisVoz(){
+  let lista = vagas.slice();
+  if(filtroHomeOfficeAtivo) lista = lista.filter(v => v.home_office);
+  if(filtroSemExperienciaAtivo) lista = lista.filter(v => v.sem_experiencia);
+  const buscaEl = (document.getElementById('v-search-vaga') || document.getElementById('v-busca-vaga'));
+  if(buscaEl && buscaEl.value.trim()){
+    const q = normalizarTextoVagas(buscaEl.value);
+    lista = lista.filter(v => normalizarTextoVagas(v.titulo).includes(q) || normalizarTextoVagas(v.descricao).includes(q) || normalizarTextoVagas(v.profissionais && v.profissionais.name).includes(q));
+  }
+  const empSel = document.getElementById('v-filter-empresa-vaga');
+  const tipoSel = document.getElementById('v-filter-tipo-vaga');
+  if(empSel && empSel.value) lista = lista.filter(v => String(v.profissional_id) === empSel.value);
+  if(tipoSel && tipoSel.value) lista = lista.filter(v => (v.tipo || '') === tipoSel.value);
+  return lista;
+}
+function falarMenuVozVagas(){
+  _estadoVozVagas = { etapa: 'menu' };
+  const n = vagas.length;
+  falarVozVagas('Contrata-se. ' + (n ? 'Tem ' + n + (n === 1 ? ' vaga aberta' : ' vagas abertas') + '. ' : 'Ainda não tem vaga aberta. ') + 'O que você quer: ouvir as vagas, ouvir os tipos de vaga, publicar uma vaga, ou montar seu currículo?');
+}
+function _resumoVagaVoz(v){
+  return v.titulo + (v.profissionais ? ', na ' + v.profissionais.name : '') + (v.tipo ? ', ' + v.tipo : '') + (v.salario ? ', salário ' + v.salario : '');
+}
+function lerVagasVoz(prefixo){
+  const lista = _vagasVisiveisVoz();
+  _estadoVozVagas = { etapa: 'vagas', lista: lista.slice(0, 8) };
+  if(!lista.length){
+    _estadoVozVagas = { etapa: 'menu' };
+    falarVozVagas((prefixo || '') + 'Nenhuma vaga encontrada agora. Quer montar seu currículo pra ficar no banco de talentos? Fala "currículo".');
+    return;
+  }
+  const itens = lista.slice(0, 8).map((v, i) => (i + 1) + ': ' + _resumoVagaVoz(v));
+  falarVozVagas((prefixo || '') + lista.length + (lista.length === 1 ? ' vaga. ' : ' vagas. ') + itens.join('. ') + (lista.length > 8 ? '. E mais ' + (lista.length - 8) : '') + '. Fala o número pra saber mais da vaga.');
+}
+function _focarVagaVoz(v){
+  _estadoVozVagas = { etapa: 'vaga', vaga: v, lista: (_estadoVozVagas && _estadoVozVagas.lista) || [v] };
+  vagaFiltroId = null;
+  const cards = Array.from(document.querySelectorAll('#v-grid-vaga .card-vaga'));
+  const idx = _vagasVisiveisVoz().indexOf(v);
+  if(cards[idx]) cards[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  let fala = 'Vaga de ' + _resumoVagaVoz(v) + '.';
+  if(v.home_office) fala += ' É home office.';
+  if(v.sem_experiencia) fala += ' Não precisa de experiência.';
+  if(v.descricao) fala += ' O que faz: ' + v.descricao + '.';
+  if(v.requisitos) fala += ' Requisitos: ' + v.requisitos + '.';
+  const temZap = v.profissionais && v.profissionais.whatsapp;
+  fala += ' Fala ' + (temZap ? '"WhatsApp" pra mandar mensagem pra empresa no WhatsApp, ' : '') + '"Papo" pra conversar com a empresa aqui no GuiaZap, "próxima", ou "voltar" pra lista.';
+  falarVozVagas(fala);
+}
+function _numeroFaladoVagas(t){
+  const ord = { um: 1, primeiro: 1, primeira: 1, dois: 2, segundo: 2, segunda: 2, tres: 3, terceiro: 3, terceira: 3, quatro: 4, quarto: 4, quarta: 4, cinco: 5, quinto: 5, quinta: 5, seis: 6, sexta: 6, sete: 7, setima: 7, oito: 8, oitava: 8, ultima: -1, ultimo: -1 };
+  const d = t.match(/^(a |o |vaga |numero )*(\d{1,2})$/);
+  if(d) return parseInt(d[2], 10);
+  for(const w of t.split(' ')){ if(ord[w]) return ord[w]; }
+  return null;
+}
+function _comecarPublicarVagaVoz(){
+  if(!currentUserVagas){ falarVozVagas('Pra publicar vaga, primeiro entra na sua conta na página inicial. Fala "menu" que eu te levo.'); return; }
+  if(!meusCadastrosVagas.length){ falarVozVagas('Pra publicar vaga, você precisa ter uma empresa ou cadastro ativo no GuiaZap. Fala "cadastrar empresa" que eu te levo.'); return; }
+  abrirFormVaga();
+  const sel = document.getElementById('vg-profissional');
+  const opcoes = sel ? Array.from(sel.options).filter(o => o.value) : [];
+  if(opcoes.length > 1){
+    // Tem mais de uma empresa: pergunta de qual é a vaga (antes ficava a
+    // primeira da lista sem a pessoa saber)
+    _estadoVozVagas = { etapa: 'empresa_vaga', opcoes };
+    falarVozVagas('Vamos publicar uma vaga. De qual empresa é a vaga? ' + opcoes.map((o, i) => (i + 1) + ': ' + o.textContent.trim()).join('. ') + '. Fala o número ou o nome.');
+    return;
+  }
+  _estadoVozVagas = { etapa: 'titulo', rascunho: '', dados: {} };
+  falarVozVagas('Vamos publicar uma vaga' + (opcoes[0] ? ' da ' + opcoes[0].textContent.trim() : '') + '. Qual o cargo ou título da vaga?');
+}
+function tratarMenuVozVagas(t, transcricao){
+  const est = _estadoVozVagas;
+  if(est && est.etapa === 'empresa_vaga'){
+    let escolhida = null;
+    const n = _numeroFaladoVagas(t);
+    if(n && n > 0 && est.opcoes[n - 1]) escolhida = est.opcoes[n - 1];
+    if(!escolhida) escolhida = est.opcoes.find(o => { const nome = normalizarVozVagas(o.textContent); return t.includes(nome) || nome.split(' ').filter(w => w.length > 3).some(w => t.includes(w)); }) || null;
+    if(!escolhida){ falarVozVagas('Não entendi qual empresa. Fala o número de 1 a ' + est.opcoes.length + '.'); return true; }
+    document.getElementById('vg-profissional').value = escolhida.value;
+    _estadoVozVagas = { etapa: 'titulo', rascunho: '', dados: {} };
+    falarVozVagas('Vaga da ' + escolhida.textContent.trim() + '. Qual o cargo ou título da vaga?');
+    return true;
+  }
+  if(!est || !['menu', 'vagas', 'vaga'].includes(est.etapa)) return false;
+
+  if(/\b(publicar|anunciar|divulgar|cadastrar|criar|postar|colocar)\b.*\bvaga|\bpublicar\b|\banunciar\b/.test(t)){ _comecarPublicarVagaVoz(); return true; }
+  if(/curriculo|curriculum/.test(t)){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozVagas('Indo montar seu currículo...');
+    setTimeout(() => { window.location.href = 'curriculo.html'; }, 1200);
+    return true;
+  }
+  if(est.etapa === 'vaga'){
+    const v = est.vaga;
+    if(/\b(papo|chat|conversar aqui|pelo guiazap)\b/.test(t) || (/\b(interesse|candidatar|candidato|quero essa|quero a vaga|conversar|falar com)\b/.test(t) && !(v.profissionais && v.profissionais.whatsapp) && !/\b(whats|zap)\b/.test(t))){
+      const msg = 'Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.';
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+      falarVozVagas('Abrindo o Papo com a ' + ((v.profissionais && v.profissionais.name) || 'empresa') + ', já com a mensagem: ' + msg);
+      setTimeout(() => { window.location.href = 'chat.html?empresa=' + encodeURIComponent(v.profissional_id) + '&msg=' + encodeURIComponent(msg); }, 4500);
+      return true;
+    }
+    if(/\b(interesse|candidatar|candidato|quero essa|quero a vaga|whats|zap|mandar mensagem|falar com)\b/.test(t)){
+      const wa = v.profissionais && v.profissionais.whatsapp ? v.profissionais.whatsapp.replace(/\D/g, '') : '';
+      if(!wa){ falarVozVagas('Essa empresa não tem WhatsApp cadastrado. Fala "voltar" pra ver outras vagas.'); return true; }
+      falarVozVagas('Abrindo o WhatsApp da ' + (v.profissionais.name || 'empresa') + ' com a mensagem: "Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse." Lá é só tocar em enviar.');
+      setTimeout(() => { window.location.href = 'https://wa.me/55' + wa + '?text=' + encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.'); }, 5000);
+      return true;
+    }
+    if(/^(proxima|proximo|seguinte|outra)\b/.test(t)){
+      const lista = est.lista || [];
+      const i = lista.indexOf(v);
+      if(lista[i + 1]){ _focarVagaVoz(lista[i + 1]); } else { falarVozVagas('Essa era a última vaga. Fala "voltar" pra ouvir a lista de novo.'); }
+      return true;
+    }
+    if(/^(voltar|volta|lista|outras)$/.test(t)){ lerVagasVoz(''); return true; }
+    if(/^(repete|repetir|de novo)$/.test(t)){ _focarVagaVoz(v); return true; }
+  }
+  if(est.etapa === 'vagas' || est.etapa === 'vaga'){
+    let n = _numeroFaladoVagas(t);
+    if(n === -1) n = (est.lista || []).length;
+    if(n && est.lista && est.lista[n - 1]){ _focarVagaVoz(est.lista[n - 1]); return true; }
+  }
+  // Tipos de vaga e empresas: fala quais existem, e escolhe falando o nome
+  const _tiposOpc = Array.from((document.getElementById('v-filter-tipo-vaga') || { options: [] }).options).filter(o => o.value);
+  const _empOpc = Array.from((document.getElementById('v-filter-empresa-vaga') || { options: [] }).options).filter(o => o.value);
+  if(/\b(tipos?|modalidades?)\b/.test(t) && !/\b(todos os tipos|qualquer tipo)\b/.test(t)){
+    _estadoVozVagas = Object.assign({}, est, { etapa: est.etapa, escolhendo: 'tipo' });
+    falarVozVagas(_tiposOpc.length ? 'Tipos de vaga: ' + _tiposOpc.map(o => o.textContent.replace(/\s*\((\d+)\)/, (m, n) => ', ' + n + (n === '1' ? ' vaga' : ' vagas'))).join('; ') + '. Fala o tipo que você quer, ou "todos os tipos".' : 'Ainda não tem tipos de vaga cadastrados.');
+    return true;
+  }
+  if(/\b(empresas|quais empresas|que empresas)\b/.test(t) && !/todas as empresas/.test(t)){
+    falarVozVagas(_empOpc.length ? 'Empresas com vaga: ' + _empOpc.map(o => o.textContent.replace(/\s*\((\d+)\)/, (m, n) => ', ' + n + (n === '1' ? ' vaga' : ' vagas'))).join('; ') + '. Fala "vagas da" e o nome da empresa, ou "todas as empresas".' : 'Nenhuma empresa com vaga aberta agora.');
+    return true;
+  }
+  if(/\b(todos os tipos|qualquer tipo)\b/.test(t)){ document.getElementById('v-filter-tipo-vaga').value = ''; renderVagas(); lerVagasVoz('Todos os tipos: '); return true; }
+  if(/\btodas as empresas\b/.test(t)){ document.getElementById('v-filter-empresa-vaga').value = ''; renderVagas(); lerVagasVoz('Todas as empresas: '); return true; }
+  const _tipoFalado = _tiposOpc.find(o => t.includes(normalizarVozVagas(o.value)));
+  if(_tipoFalado){ document.getElementById('v-filter-tipo-vaga').value = _tipoFalado.value; renderVagas(); lerVagasVoz('Vagas ' + _tipoFalado.value + ': '); return true; }
+  const _empFalada = _empOpc.find(o => { const nome = normalizarVozVagas(o.textContent.replace(/\(\d+\)/, '')).trim(); return nome && (t.includes(nome) || nome.split(' ').filter(w => w.length > 3).some(w => t.includes(w))); });
+  if(_empFalada){ document.getElementById('v-filter-empresa-vaga').value = _empFalada.value; renderVagas(); lerVagasVoz('Vagas da ' + _empFalada.textContent.replace(/\s*\(\d+\)/, '') + ': '); return true; }
+
+  if(/\b(home office|de casa)\b/.test(t)){ filtroHomeOfficeAtivo = true; renderVagas(); lerVagasVoz('Só home office: '); return true; }
+  if(/\bsem experiencia\b/.test(t)){ filtroSemExperienciaAtivo = true; renderVagas(); lerVagasVoz('Sem experiência: '); return true; }
+  // "vagas de atendente", "procurar vaga de motorista"
+  const busca = t.match(/\b(?:vagas?|emprego|trabalho)\s+(?:de|pra|para)\s+(.+)$/);
+  if(busca){
+    const el = (document.getElementById('v-search-vaga') || document.getElementById('v-busca-vaga'));
+    if(el){ el.value = busca[1]; renderVagas(); }
+    lerVagasVoz('Procurando "' + busca[1] + '": ');
+    return true;
+  }
+  if(/\b(ouvir|ver|quais|ler|lista|procurar|procuro|emprego|vagas|todas)\b/.test(t)){
+    const el = (document.getElementById('v-search-vaga') || document.getElementById('v-busca-vaga'));
+    if(el && /todas/.test(t)){ el.value = ''; filtroHomeOfficeAtivo = false; filtroSemExperienciaAtivo = false; renderVagas(); }
+    lerVagasVoz('');
+    return true;
+  }
+  if(/^(o que (da|posso)|ajuda|opcoes|menu de vagas)/.test(t)){ falarMenuVozVagas(); return true; }
+  if(est.etapa === 'menu'){
+    falarVozVagas('Não entendi. Fala "ouvir as vagas", "publicar vaga", ou "montar currículo".');
+    return true;
+  }
+  return false;
+}
+
 async function processarComandoVozVagas(transcricao){
   if(!_estadoVozVagas || _vozVagasFalando) return;
   const t = normalizarVozVagas(transcricao);
@@ -507,6 +696,8 @@ async function processarComandoVozVagas(transcricao){
   // menu"), é navegação — antes "montar currículo grátis" virava o cargo
   // da vaga.
   const _pareceIrPraOutroLugarVg = /^(eu )?(quero |queria |gostaria de )?(ir|vai|vamos|voltar|volta|abrir|abre|abra|montar|monta|monte|fazer meu|fazer um|me leva|leva|levar|entrar|ver meus|ver minhas)\b/.test(t);
+  // Ouvindo uma vaga: "voltar" volta pra lista de vagas, não sai da página
+  if(estado.etapa === 'vaga' && /^(voltar|volta|lista|outras)$/.test(t)){ lerVagasVoz(''); return; }
   if((!_etapasDeDadosVg.includes(estado.etapa) || _pareceIrPraOutroLugarVg) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destinoUniversal = verificarNavegacaoUniversalPorVoz(t, 'vagas.html');
     if(destinoUniversal){
@@ -516,6 +707,8 @@ async function processarComandoVozVagas(transcricao){
       return;
     }
   }
+
+  if(tratarMenuVozVagas(t, transcricao)) return;
 
   if(estado.etapa === 'titulo'){
     estado.rascunho = transcricao.trim();

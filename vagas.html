@@ -75,6 +75,26 @@
     font-weight: 700;
     text-decoration: none;
   }
+  /* Classes que o js/vagas.js usa de verdade (o CSS antigo tinha outros
+     nomes, e os cards ficavam sem estilo nenhum) */
+  .card-vaga-titulo { font-size: 1.05rem; font-weight: 800; color: #1c1c1c; }
+  .card-vaga-meta { font-size: 0.8rem; color: #8a8270; margin-top: 4px; }
+  .card-vaga-salario { font-size: 0.88rem; color: var(--verde-escuro); font-weight: 700; margin-top: 6px; }
+  .card-vaga-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .card-vaga-tags:empty { display: none; }
+  .tag-vaga { background: #ede9fe; color: #6b46c1; font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 50px; }
+  .card-vaga-desc { font-size: 0.86rem; color: #444; margin-top: 8px; line-height: 1.4; }
+  .card-vaga-req { font-size: 0.82rem; color: #555; margin-top: 6px; }
+  .card-vaga-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .card-vaga-acoes .btn-whats, .card-vaga-acoes .btn-papo-vaga {
+    flex: 1; min-width: 120px; text-align: center; color: white; padding: 10px; border-radius: 10px;
+    font-size: 0.88rem; font-weight: 700; text-decoration: none; border: none; cursor: pointer;
+  }
+  .card-vaga-acoes .btn-whats { background: var(--verde-whats); }
+  .card-vaga-acoes .btn-papo-vaga { background: #6b46c1; }
+  .card-vaga-acoes .btn-cancelar { flex-basis: 100%; }
+  body.dark-mode .card-vaga-titulo { color: #f0f0f0; }
+  body.dark-mode .card-vaga-desc, body.dark-mode .card-vaga-req { color: #ccc; }
   .link-compartilhar-vaga {
     background: #6b46c1;
     color: white;
@@ -231,8 +251,8 @@
 <script src="js/modo-escuro.js"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
-<script src="js/vagas.js?v=20261130"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/vagas.js?v=20261204b"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Papo">💬<span class="btn-chat-flutuante-label">Papo</span></a>
 
 <script src="js/voz-biometria.js"></script>
@@ -240,7 +260,7 @@
 <script>
 document.addEventListener('DOMContentLoaded', function(){
   if(typeof prepararAcessoVozCego === 'function'){
-    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozVagas === 'function') iniciarModoVozVagas(true); });
+    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozVagas === 'function') iniciarModoVozVagas(!(typeof consumirRetomarModoVozDireto === 'function' && consumirRetomarModoVozDireto())); });
   }
 });
 </script>
@@ -267,6 +287,6 @@ document.addEventListener('DOMContentLoaded', function(){
     </div>
   </div>
 
-<script src="js/zeca.js?v=20261129"></script>
+<script src="js/zeca.js?v=20261204"></script>
 </body>
 </html>

@@ -216,7 +216,7 @@ async function marcarPedidoPago({ pagamento, SUPABASE_URL, headers }) {
           conversa_id: pedido.conversa_id,
           remetente_user_id: donoUserId,
           tipo: 'texto',
-          texto: `🎉 Pagamento confirmado! Pedido pago via Mercado Pago:\n${itensTexto}\n\nTotal: R$ ${Number(pedido.total).toFixed(2).replace('.', ',')}\n🔑 Código de confirmação: ${pedido.codigo_confirmacao}`,
+          texto: `🎉 Pagamento confirmado! Pedido pago via Mercado Pago:\n${itensTexto}\n\nTotal: R$ ${Number(pedido.total).toFixed(2).replace('.', ',')}\n🔑 O código de confirmação fica só com quem comprou (em Minhas compras). Ele é informado na hora da entrega.`,
           lida: false,
           enviado_por_bot: true
         })

@@ -162,8 +162,9 @@ exports.handler = async function (event) {
         conversa_id: conversaId,
         remetente_user_id: usuario.id,
         tipo: 'texto',
-        texto: `✅ Pedido pago por voz! Código de confirmação: ${codigoConfirmacao}`,
-        lida: false
+        texto: `✅ Pedido pago por voz!\n🔑 O código de confirmação fica só com quem comprou (em Minhas compras). Ele é informado na hora da entrega.`,
+        lida: false,
+        enviado_por_bot: true
       })
     });
 

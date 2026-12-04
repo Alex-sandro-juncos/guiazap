@@ -85,7 +85,7 @@ const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'vitrine.html',
     fala: 'Indo pra Vitrine...',
-    gatilhos: ['=vitrine', 'ir para vitrine', 'ir pra vitrine', 'ver vitrine', 'abrir vitrine', 'quero comprar', 'fazer compras', 'fazer uma compra', 'ir para compras', 'ir pra compras', 'quero ir para compras', 'quero ir pra compras', 'ir as compras', 'ir às compras', 'ver produtos', 'tô afim de comprar', 'to afim de comprar'],
+    gatilhos: ['=vitrine', 'ir para vitrine', 'ir pra vitrine', 'ver vitrine', 'abrir vitrine', 'quero comprar', 'fazer compras', 'fazer uma compra', 'ir para compras', 'ir pra compras', 'quero ir para compras', 'quero ir pra compras', 'ir as compras', 'ir às compras', 'ver produtos', 'tô afim de comprar', 'to afim de comprar', 'produtos em destaque', 'vitrine completa', 'ver vitrine completa', 'ver a vitrine completa'],
     palavrasChave: ['vitrine', 'produtos', 'loja']
   },
   {
@@ -180,7 +180,7 @@ const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'videos.html',
     fala: 'Indo pra tela de vídeos...',
-    gatilhos: ['=videos', '=vídeos', 'ver videos', 'ver vídeos', 'abrir videos', 'abrir vídeos'],
+    gatilhos: ['=videos', '=vídeos', '=video', '=vídeo', 'ver videos', 'ver vídeos', 'abrir videos', 'abrir vídeos', 'videos em destaque', 'vídeos em destaque', 'video em destaque', 'vídeo em destaque', 'ver todos os videos', 'ver todos os vídeos', 'videos das empresas', 'vídeos das empresas', 'assistir videos', 'assistir vídeos', 'quero ver videos', 'quero ver vídeos', 'os videos', 'os vídeos'],
     palavrasChave: ['videos', 'vídeos']
   },
   {
@@ -229,6 +229,53 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     fala: 'Vou abrir a conexão do Mercado Pago na página inicial...',
     excetoEm: {'conectar ao mercado pago': ['index.html'], 'conectar mercado pago': ['index.html'], 'conectar o mercado pago': ['index.html'], 'conectar meu mercado pago': ['index.html'], 'conectar com o mercado pago': ['index.html'], 'conectar com mercado pago': ['index.html'], 'ligar o mercado pago': ['index.html'], 'ligar mercado pago': ['index.html'], 'configurar mercado pago': ['index.html'], 'configurar o mercado pago': ['index.html'], 'vincular mercado pago': ['index.html'], 'vincular o mercado pago': ['index.html'] },
     gatilhos: ['conectar ao mercado pago', 'conectar mercado pago', 'conectar o mercado pago', 'conectar meu mercado pago', 'conectar com o mercado pago', 'conectar com mercado pago', 'ligar o mercado pago', 'ligar mercado pago', 'configurar mercado pago', 'configurar o mercado pago', 'vincular mercado pago', 'vincular o mercado pago'],
+    palavrasChave: []
+  },
+  {
+    // Trocar a senha da conta: o lugar é a página inicial (logado)
+    arquivo: 'index.html?voz=senha',
+    fala: 'Vou abrir a troca de senha na página inicial...',
+    excetoEm: {'trocar senha': ['index.html'], 'trocar a senha': ['index.html'], 'trocar minha senha': ['index.html'], 'mudar senha': ['index.html'], 'mudar a senha': ['index.html'], 'mudar minha senha': ['index.html'], 'alterar senha': ['index.html'], 'alterar a senha': ['index.html'], 'alterar minha senha': ['index.html'], 'nova senha': ['index.html'], 'redefinir senha': ['index.html'] },
+    gatilhos: ['trocar senha', 'trocar a senha', 'trocar minha senha', 'mudar senha', 'mudar a senha', 'mudar minha senha', 'alterar senha', 'alterar a senha', 'alterar minha senha', 'nova senha', 'redefinir senha'],
+    palavrasChave: []
+  },
+  // Sair / trocar de conta: é feito na página inicial, com confirmação
+  {
+    arquivo: 'index.html?voz=trocarconta',
+    fala: 'Vou pra página inicial pra trocar de conta...',
+    excetoEm: {'trocar de conta': ['index.html'], 'trocar a conta': ['index.html'], 'mudar de conta': ['index.html'], 'entrar em outra conta': ['index.html'], 'entrar com outra conta': ['index.html'], 'usar outra conta': ['index.html']},
+    gatilhos: ['trocar de conta', 'trocar a conta', 'mudar de conta', 'entrar em outra conta', 'entrar com outra conta', 'usar outra conta'],
+    palavrasChave: []
+  },
+  {
+    arquivo: 'index.html?voz=sairconta',
+    fala: 'Vou pra página inicial pra sair da conta...',
+    excetoEm: {'sair da minha conta': ['index.html'], 'sair da conta': ['index.html'], 'sair dessa conta': ['index.html'], 'sair do meu login': ['index.html'], 'deslogar': ['index.html'], 'desconectar da conta': ['index.html'], 'fazer logout': ['index.html'], 'logout': ['index.html']},
+    gatilhos: ['sair da minha conta', 'sair da conta', 'sair dessa conta', 'sair do meu login', 'deslogar', 'desconectar da conta', 'fazer logout', 'logout'],
+    palavrasChave: []
+  },
+  {
+    // Postar vídeo: o formulário fica na página inicial (no card da empresa)
+    arquivo: 'index.html?voz=video',
+    fala: 'Indo postar o vídeo na página inicial...',
+    excetoEm: {'postar video': ['index.html', 'videos.html'], 'postar vídeo': ['index.html', 'videos.html'], 'postar um video': ['index.html', 'videos.html'], 'postar um vídeo': ['index.html', 'videos.html'], 'publicar video': ['index.html', 'videos.html'], 'publicar vídeo': ['index.html', 'videos.html'], 'publicar um video': ['index.html', 'videos.html'], 'publicar um vídeo': ['index.html', 'videos.html'], 'gravar video': ['index.html', 'videos.html'], 'gravar vídeo': ['index.html', 'videos.html'], 'gravar um video': ['index.html', 'videos.html'], 'gravar um vídeo': ['index.html', 'videos.html'], 'colocar video': ['index.html', 'videos.html'], 'colocar vídeo': ['index.html', 'videos.html'], 'colocar um video': ['index.html', 'videos.html'], 'colocar um vídeo': ['index.html', 'videos.html'], 'enviar video': ['index.html', 'videos.html'], 'enviar vídeo': ['index.html', 'videos.html'], 'subir video': ['index.html', 'videos.html'], 'subir vídeo': ['index.html', 'videos.html']},
+    gatilhos: ['postar video', 'postar vídeo', 'postar um video', 'postar um vídeo', 'publicar video', 'publicar vídeo', 'publicar um video', 'publicar um vídeo', 'gravar video', 'gravar vídeo', 'gravar um video', 'gravar um vídeo', 'colocar video', 'colocar vídeo', 'colocar um video', 'colocar um vídeo', 'enviar video', 'enviar vídeo', 'subir video', 'subir vídeo'],
+    palavrasChave: []
+  },
+  {
+    // Stories/novidades postadas ficam na fileira da página inicial
+    arquivo: 'index.html?voz=stories',
+    fala: 'Indo ver as novidades na página inicial...',
+    excetoEm: {'=stories': ['index.html'], '=story': ['index.html'], '=storys': ['index.html'], '=estori': ['index.html'], '=estoris': ['index.html'], '=estorias': ['index.html'], '=historias': ['index.html'], '=novidades': ['index.html'], 'ver stories': ['index.html'], 'ver os stories': ['index.html'], 'ver story': ['index.html'], 'ver o story': ['index.html'], 'ver estori': ['index.html'], 'ver estoris': ['index.html'], 'ver as historias': ['index.html'], 'ver as novidades': ['index.html'], 'ver novidades': ['index.html'], 'stories publicados': ['index.html'], 'os stories': ['index.html'], 'novidades publicadas': ['index.html'], 'ver os status': ['index.html']},
+    gatilhos: ['=stories', '=story', '=storys', '=estori', '=estoris', '=estorias', '=historias', '=novidades', 'ver stories', 'ver os stories', 'ver story', 'ver o story', 'ver estori', 'ver estoris', 'ver as historias', 'ver as novidades', 'ver novidades', 'stories publicados', 'os stories', 'novidades publicadas', 'ver os status'],
+    palavrasChave: []
+  },
+  {
+    // "Indique e ganhe": o link de indicação fica na página inicial
+    arquivo: 'index.html?voz=indique',
+    fala: 'Vou abrir o indique e ganhe na página inicial...',
+    excetoEm: {'indique e ganhe': ['index.html'], 'indica e ganha': ['index.html'], 'indique ganhe': ['index.html'], 'link de indicacao': ['index.html'], 'meu link de indicacao': ['index.html'], 'indicar o guiazap': ['index.html'], 'indicar empresa': ['index.html'], 'indicar uma empresa': ['index.html'], 'indicacao': ['index.html'] },
+    gatilhos: ['indique e ganhe', 'indica e ganha', 'indique ganhe', 'link de indicacao', 'meu link de indicacao', 'indicar o guiazap', 'indicar empresa', 'indicar uma empresa', 'indicacao'],
     palavrasChave: []
   },
   // ---- Telas de gerenciamento (antes não tinha como ir pra elas por voz)
@@ -332,6 +379,22 @@ function consumirRetomarModoVozDireto(){
 
 function verificarNavegacaoUniversalPorVoz(textoNormalizado, paginaAtual){
   if(!textoNormalizado) return null;
+  // O celular escreve "guia zap" separado — junta pra bater com "guiazap"
+  textoNormalizado = textoNormalizado.replace(/\bguia\s+zap\b/g, 'guiazap');
+  // "voltar" sozinho = página anterior (no Papo, "voltar" dentro de uma
+  // conversa fecha a conversa — lá isso é tratado pela própria página)
+  if(paginaAtual !== 'chat.html' && pedeVoltarPaginaVoz(textoNormalizado)) return destinoVoltarPaginaVoz();
+
+  // "Falar com o Zeca" em qualquer página: vai pra página do Zeca já
+  // conversando por voz (a Vitrine e a página inicial abrem o Zeca ali
+  // mesmo, antes de chegar aqui)
+  if(paginaAtual !== 'zeca.html' && typeof pedeFalarComZeca === 'function'){
+    const pedidoZeca = pedeFalarComZeca(textoNormalizado);
+    if(pedidoZeca){
+      try{ localStorage.setItem('abrir_zeca_por_voz', JSON.stringify({ pergunta: pedidoZeca.pergunta || '', voltarPara: paginaAtual || 'index.html' })); } catch(e){}
+      return { url: 'zeca.html', fala: 'Chamando o Zeca...' };
+    }
+  }
 
   for(const destino of _DESTINOS_NAVEGACAO_VOZ){
     if(destino.arquivo === paginaAtual) continue; // já está lá, não faz nada
@@ -513,4 +576,402 @@ function tirarEcoDaFalaComum(transcricao, textoFalado){
     }
   }
   return fim < 0 ? transcricao : original.slice(fim).join(' ');
+}
+
+
+// ---------- TOCOU NUM LINK COM O MODO VOZ LIGADO ----------
+// Se a pessoa está com o modo voz ligado e toca num link do próprio GuiaZap
+// (ex: "📦 Pedidos recebidos"), a próxima página continua com a voz ligada,
+// falando direto, igual quando o pedido é feito falando.
+(function(){
+  function _modoVozVisivelNaTela(){
+    const paineis = document.querySelectorAll('[id^="painel-modo-voz"], [id^="painel-voz"]');
+    for(const p of paineis){
+      if(p.style.display && p.style.display !== 'none') return true;
+      if(!p.style.display && p.offsetParent !== null) return true;
+    }
+    return false;
+  }
+  document.addEventListener('click', function(ev){
+    const a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+    if(!a) return;
+    const href = a.getAttribute('href') || '';
+    if(!href || /^(#|javascript:|mailto:|tel:|whatsapp:|sms:)/i.test(href)) return;
+    if(/^https?:/i.test(href) && a.host !== location.host) return;
+    if(a.target === '_blank') return;
+    if(!_modoVozVisivelNaTela()) return;
+    try{
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      marcarRetomarModoVozDireto();
+    } catch(e){}
+  }, true);
+})();
+
+
+// ---------- FALAR COM O ZECA ----------
+// "falar com o Zeca", "chama o Zeca", "oi Zeca, ...", "abrir o Zeca".
+// Devolve null se não é com o Zeca; senão { pergunta } — a pergunta é o
+// resto da frase (ex: "Zeca, cria uma imagem de um bolo"), ou '' se a
+// pessoa só chamou ele.
+function pedeFalarComZeca(textoNormalizado){
+  const t = (textoNormalizado || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!/\bzeca\b/.test(t)) return null;
+  const chamou = /\b(falar|fala|conversar|converso|chamar|chama|chame|abrir|abre|abra|quero|preciso|cade|ativar|ativa|liga|ligar|perguntar|pergunta|pede|pedir)\b.{0,20}\bzeca\b/.test(t) || /^(oi|ei|ola|e ai|alo|hey|opa)?\s*zeca\b/.test(t) || /\bzeca$/.test(t);
+  if(!chamou) return null;
+  const resto = t
+    .replace(/\b((eu )?(quero|preciso|vou|queria|gostaria de) )?(falar|fala|conversar|chamar|chama|chame|abrir|abre|abra|ativar|ativa|liga|ligar|perguntar|pergunta|pedir|pede)?\s*(com |pro |pra |para |ao |a |o )?(o )?zeca\b/, ' ')
+    .replace(/^(oi|ei|ola|e ai|alo|hey|opa)\b/, ' ')
+    .replace(/\b(pra mim|por favor|ai|aqui)\s*$/, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return { pergunta: resto.split(' ').filter(Boolean).length >= 2 ? resto : '' };
+}
+
+// Passa a conversa pro Zeca. Na página que tem o botão do Zeca, abre ele
+// ali mesmo (pausando a voz da página e voltando quando a pessoa sair);
+// nas outras, vai pra página do Zeca.
+function entregarVozAoZeca(pedido, pararVozDaPagina, retomarVozDaPagina){
+  if(typeof window.abrirZecaPorVoz === 'function' && document.getElementById('painel-zeca')){
+    if(typeof pararVozDaPagina === 'function') pararVozDaPagina();
+    setTimeout(() => {
+      window.abrirZecaPorVoz({
+        pergunta: pedido && pedido.pergunta,
+        aoSair: function(){ if(typeof retomarVozDaPagina === 'function') retomarVozDaPagina(); }
+      });
+    }, 500);
+    return true;
+  }
+  try{
+    localStorage.setItem('abrir_zeca_por_voz', JSON.stringify({ pergunta: (pedido && pedido.pergunta) || '', voltarPara: location.pathname.split('/').pop() || 'index.html' }));
+  } catch(e){}
+  if(typeof pararVozDaPagina === 'function') pararVozDaPagina();
+  window.location.href = 'zeca.html';
+  return true;
+}
+
+
+// ---------- DENÚNCIA POR VOZ (genérico) ----------
+// Pra quem não enxerga: lê os motivos do <select> numerados, pergunta se
+// quer explicar, confirma e envia. Uso:
+//   iniciarDenunciaVozGenerica({ nome, selectId, descricaoId, msgId, boxId, enviar, falar })
+//   tratarDenunciaVozGenerica(transcricao) → true se a fala era pra isso
+let _denunciaVozGen = null;
+
+function _limparDenunciaVoz(x){
+  return (x || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function _motivosDenunciaVozGen(cfg){
+  const sel = document.getElementById(cfg.selectId);
+  return sel ? Array.from(sel.options).filter(o => o.value).map(o => ({ valor: o.value, texto: o.textContent.trim() })) : [];
+}
+function iniciarDenunciaVozGenerica(cfg){
+  const box = document.getElementById(cfg.boxId);
+  if(box){ box.style.display = 'block'; if(box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  const motivos = _motivosDenunciaVozGen(cfg);
+  _denunciaVozGen = Object.assign({}, cfg, { etapa: 'motivo' });
+  cfg.falar('Denúncia de ' + cfg.nome + '. Qual o motivo? ' + motivos.map((m, i) => (i + 1) + ': ' + m.texto).join('. ') + '. Fala o número ou o motivo, ou "cancelar".');
+}
+async function tratarDenunciaVozGenerica(transcricao){
+  const est = _denunciaVozGen;
+  if(!est) return false;
+  const t = _limparDenunciaVoz(transcricao);
+  const fechar = () => { const b = document.getElementById(est.boxId); if(b) b.style.display = 'none'; };
+  if(/^(cancelar|cancela|deixa|deixa pra la|desistir|esquece|nao quero mais)$/.test(t)){
+    _denunciaVozGen = null; fechar(); est.falar('Tudo bem, cancelei a denúncia.'); return true;
+  }
+  if(est.etapa === 'motivo'){
+    const motivos = _motivosDenunciaVozGen(est);
+    if(/^(repete|repetir|quais|quais sao|de novo|nao entendi)/.test(t)){
+      est.falar('Os motivos são: ' + motivos.map((m, i) => (i + 1) + ': ' + m.texto).join('. ') + '.'); return true;
+    }
+    const ord = { um: 1, primeiro: 1, dois: 2, segundo: 2, tres: 3, terceiro: 3, quatro: 4, quarto: 4, cinco: 5, quinto: 5, seis: 6, sexto: 6 };
+    const dig = t.match(/\b(\d)\b/);
+    let n = dig ? parseInt(dig[1], 10) : null;
+    if(!n) for(const w of t.split(' ')){ if(ord[w]){ n = ord[w]; break; } }
+    let escolhido = n && motivos[n - 1] ? motivos[n - 1] : null;
+    if(!escolhido){
+      const pares = [[/golpe|fraude|engan(ou|aram)/, /golpe|fraude/], [/falso|fake|nao existe/, /falso/], [/ofensiv|palavrao|racis|preconceit|pornogra|violen/, /ofensiv/], [/categoria|lugar errado/, /categoria/], [/preco|valor|caro/, /preco/], [/foto|descri|enganos/, /enganos|foto/], [/outro|outra coisa|nenhum desses/, /outro/]];
+      for(const [fala, mot] of pares){ if(fala.test(t)){ escolhido = motivos.find(x => mot.test(_limparDenunciaVoz(x.texto))); if(escolhido) break; } }
+    }
+    if(!escolhido){ est.falar('Não entendi o motivo. Fala o número de 1 a ' + motivos.length + ', ou "repete".'); return true; }
+    document.getElementById(est.selectId).value = escolhido.valor;
+    est.motivo = escolhido.texto; est.etapa = 'descricao';
+    est.falar('Motivo: ' + escolhido.texto + '. Quer explicar o que aconteceu? Fala agora, ou "pular".');
+    return true;
+  }
+  if(est.etapa === 'descricao'){
+    const campo = document.getElementById(est.descricaoId);
+    if(campo) campo.value = /^(pular|pula|nao|nao precisa|sem descricao|nada|so isso)$/.test(t) ? '' : transcricao.trim();
+    est.etapa = 'confirmar';
+    est.falar('Vou denunciar ' + est.nome + ' por: ' + est.motivo + (campo && campo.value ? ', dizendo: ' + campo.value : '') + '. Posso enviar? Fala sim ou não.');
+    return true;
+  }
+  if(est.etapa === 'confirmar'){
+    if(/^(sim|pode|envia|enviar|manda|confirmo|isso|ok|beleza)\b/.test(t)){
+      _denunciaVozGen = null;
+      await est.enviar();
+      const msg = document.getElementById(est.msgId);
+      est.falar(msg && /erro/.test(msg.textContent) ? 'Não consegui enviar a denúncia agora. Tenta de novo daqui a pouco.' : 'Denúncia enviada. Obrigado por ajudar a manter o GuiaZap seguro.');
+      return true;
+    }
+    if(/^nao\b/.test(t)){ _denunciaVozGen = null; fechar(); est.falar('Ok, não enviei a denúncia.'); return true; }
+    est.falar('Fala "sim" pra enviar a denúncia, ou "não" pra cancelar.');
+    return true;
+  }
+  return false;
+}
+
+
+// ---------- AVALIAÇÃO POR VOZ (genérico) ----------
+// "De 1 a 5, que nota você dá?" → comentário opcional → confirmar → envia.
+//   iniciarAvaliacaoVozGenerica({ nome, boxId, comentarioId, msgId, selecionarNota(n), enviar(), falar(t) }, notaJaFalada?)
+//   tratarAvaliacaoVozGenerica(transcricao) → true se a fala era pra isso
+// Se a pessoa abriu a avaliação tocando e fala "cinco estrelas", a página
+// pode ensinar onde está a caixinha aberta em window._acharAvaliacaoAbertaVoz.
+let _avaliacaoVozGen = null;
+
+function _notaFaladaVoz(t){
+  const m = t.match(/\b([1-5])\b/);
+  if(m) return parseInt(m[1], 10);
+  const n = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };
+  for(const w of t.split(' ')){ if(n[w]) return n[w]; }
+  if(/\b(excelente|perfeito|maravilhos|otimo|otima|nota maxima|nota dez|top)\b/.test(t)) return 5;
+  if(/\b(muito bom|muito boa|gostei muito)\b/.test(t)) return 4;
+  if(/\b(pessimo|pessima|horrivel|terrivel)\b/.test(t)) return 1;
+  return null;
+}
+
+function iniciarAvaliacaoVozGenerica(cfg, notaJaFalada){
+  const box = document.getElementById(cfg.boxId);
+  if(box){ box.style.display = 'block'; if(box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  _avaliacaoVozGen = Object.assign({}, cfg, { etapa: 'nota' });
+  if(notaJaFalada) return _registrarNotaAvaliacaoVoz(notaJaFalada);
+  cfg.falar('Avaliação de ' + cfg.nome + '. De 1 a 5 estrelas, que nota você dá? 5 é ótimo e 1 é muito ruim.');
+}
+
+function _registrarNotaAvaliacaoVoz(nota){
+  const est = _avaliacaoVozGen;
+  est.selecionarNota(nota);
+  est.nota = nota;
+  est.etapa = 'comentario';
+  est.falar(nota + (nota === 1 ? ' estrela' : ' estrelas') + '. Quer deixar um comentário? Fala agora, ou "pular".');
+}
+
+async function tratarAvaliacaoVozGenerica(transcricao){
+  const t = _limparDenunciaVoz(transcricao);
+  if(!_avaliacaoVozGen){
+    // Abriu a avaliação tocando e falou a nota ("cinco estrelas")
+    if(!/(estrela|nota|avali)/.test(t) || typeof window._acharAvaliacaoAbertaVoz !== 'function') return false;
+    const cfg = window._acharAvaliacaoAbertaVoz();
+    if(!cfg) return false;
+    iniciarAvaliacaoVozGenerica(cfg, _notaFaladaVoz(t));
+    return true;
+  }
+  const est = _avaliacaoVozGen;
+  if(/^(cancelar|cancela|deixa|deixa pra la|desistir|esquece|nao quero mais)$/.test(t)){
+    _avaliacaoVozGen = null;
+    const b = document.getElementById(est.boxId); if(b) b.style.display = 'none';
+    est.falar('Tudo bem, cancelei a avaliação.');
+    return true;
+  }
+  if(est.etapa === 'nota'){
+    const nota = _notaFaladaVoz(t);
+    if(!nota){ est.falar('Não entendi a nota. Fala um número de 1 a 5.'); return true; }
+    _registrarNotaAvaliacaoVoz(nota);
+    return true;
+  }
+  if(est.etapa === 'comentario'){
+    const campo = document.getElementById(est.comentarioId);
+    if(campo) campo.value = /^(pular|pula|nao|nao precisa|sem comentario|nada|so isso|nenhum)$/.test(t) ? '' : transcricao.trim();
+    est.etapa = 'confirmar';
+    est.falar('Vou mandar ' + est.nota + (est.nota === 1 ? ' estrela' : ' estrelas') + ' pra ' + est.nome + (campo && campo.value ? ', com o comentário: ' + campo.value : '') + '. Posso enviar? Fala sim ou não.');
+    return true;
+  }
+  if(est.etapa === 'confirmar'){
+    if(/^(sim|pode|envia|enviar|manda|confirmo|isso|ok|beleza)\b/.test(t)){
+      _avaliacaoVozGen = null;
+      await est.enviar();
+      const msg = document.getElementById(est.msgId);
+      const txt = msg ? msg.textContent : '';
+      est.falar(/erro/.test(txt) ? 'Não consegui enviar a avaliação agora. Tenta de novo daqui a pouco.' : (/ja avaliou|já avaliou/.test(txt) ? 'Você já avaliou isso nesse aparelho.' : 'Avaliação enviada. Obrigado!'));
+      return true;
+    }
+    if(/^nao\b/.test(t)){ _avaliacaoVozGen = null; const b = document.getElementById(est.boxId); if(b) b.style.display = 'none'; est.falar('Ok, não enviei a avaliação.'); return true; }
+    est.falar('Fala "sim" pra enviar a avaliação, ou "não" pra cancelar.');
+    return true;
+  }
+  return false;
+}
+
+
+// ---------- ZECA E PAPO: BOTÕES FLUTUANTES ARRASTÁVEIS ----------
+// Os botões "✨ Zeca" e "💬 Papo" ficam por cima da tela e às vezes tampam
+// o que a pessoa quer ver. Agora dá pra ARRASTAR cada um pra onde quiser
+// (segura e arrasta); o lugar fica salvo nesse aparelho. Segurar parado
+// por 1 segundo, sem arrastar, volta o botão pro lugar de origem.
+(function(){
+  const SELETORES = { '.btn-zeca-flutuante': 'pos_botao_zeca', '.btn-chat-flutuante': 'pos_botao_papo' };
+
+  function avisoRapido(texto){
+    let el = document.getElementById('aviso-botao-flutuante');
+    if(!el){
+      el = document.createElement('div');
+      el.id = 'aviso-botao-flutuante';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:18px;transform:translateX(-50%);background:#1c1c2e;color:#fff;padding:9px 14px;border-radius:12px;font-size:0.85rem;z-index:100001;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:90vw;text-align:center;';
+      document.body.appendChild(el);
+    }
+    el.textContent = texto;
+    el.style.display = 'block';
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
+  }
+
+  function aplicarPosicao(btn, pos){
+    const w = window.innerWidth, h = window.innerHeight;
+    const bw = btn.offsetWidth || 120, bh = btn.offsetHeight || 52;
+    const x = Math.min(Math.max(4, pos.x * w), w - bw - 4);
+    const y = Math.min(Math.max(4, pos.y * h), h - bh - 4);
+    btn.style.left = x + 'px';
+    btn.style.top = y + 'px';
+    btn.style.right = 'auto';
+    btn.style.bottom = 'auto';
+  }
+
+  function voltarOrigem(btn, chave){
+    try{ localStorage.removeItem(chave); } catch(e){}
+    btn.style.left = btn.style.top = btn.style.right = btn.style.bottom = '';
+  }
+
+  function prepararBotao(btn, chave){
+    if(btn._arrastavel) return;
+    btn._arrastavel = true;
+    btn.style.touchAction = 'none';
+    btn.title = (btn.title ? btn.title + ' — ' : '') + 'segura e arrasta pra mudar de lugar';
+
+    try{
+      const salvo = JSON.parse(localStorage.getItem(chave) || 'null');
+      if(salvo && typeof salvo.x === 'number') aplicarPosicao(btn, salvo);
+    } catch(e){}
+
+    let inicio = null, arrastou = false, timerSegurar = null;
+
+    btn.addEventListener('pointerdown', ev => {
+      if(ev.button !== undefined && ev.button !== 0) return;
+      const r = btn.getBoundingClientRect();
+      inicio = { px: ev.clientX, py: ev.clientY, dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+      arrastou = false;
+      try{ btn.setPointerCapture(ev.pointerId); } catch(e){}
+      clearTimeout(timerSegurar);
+      timerSegurar = setTimeout(() => {
+        if(inicio && !arrastou){
+          voltarOrigem(btn, chave);
+          arrastou = true; // não abre o Zeca/Papo nesse toque
+          avisoRapido('Botão de volta no lugar de origem');
+          if(navigator.vibrate) try{ navigator.vibrate(30); } catch(e){}
+        }
+      }, 1000);
+    });
+
+    btn.addEventListener('pointermove', ev => {
+      if(!inicio) return;
+      if(!arrastou && Math.hypot(ev.clientX - inicio.px, ev.clientY - inicio.py) < 10) return;
+      if(!arrastou){ arrastou = true; clearTimeout(timerSegurar); }
+      ev.preventDefault();
+      const w = window.innerWidth, h = window.innerHeight;
+      aplicarPosicao(btn, { x: (ev.clientX - inicio.dx) / w, y: (ev.clientY - inicio.dy) / h });
+    });
+
+    const terminar = () => {
+      clearTimeout(timerSegurar);
+      if(inicio && arrastou && btn.style.left){
+        const w = window.innerWidth, h = window.innerHeight;
+        try{ localStorage.setItem(chave, JSON.stringify({ x: parseFloat(btn.style.left) / w, y: parseFloat(btn.style.top) / h })); } catch(e){}
+      }
+      inicio = null;
+    };
+    btn.addEventListener('pointerup', terminar);
+    btn.addEventListener('pointercancel', terminar);
+
+    // Arrastou ou segurou: esse toque não conta como clique
+    btn.addEventListener('click', ev => {
+      if(arrastou){ ev.preventDefault(); ev.stopImmediatePropagation(); arrastou = false; }
+    }, true);
+  }
+
+  function prepararTodos(){
+    Object.keys(SELETORES).forEach(sel => {
+      document.querySelectorAll(sel).forEach(btn => prepararBotao(btn, SELETORES[sel]));
+    });
+  }
+
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepararTodos);
+  else prepararTodos();
+  window.addEventListener('load', prepararTodos);
+  // Girou a tela / mudou o tamanho: mantém o botão dentro da tela
+  window.addEventListener('resize', () => {
+    Object.keys(SELETORES).forEach(sel => {
+      document.querySelectorAll(sel).forEach(btn => {
+        try{
+          const salvo = JSON.parse(localStorage.getItem(SELETORES[sel]) || 'null');
+          if(salvo) aplicarPosicao(btn, salvo);
+        } catch(e){}
+      });
+    });
+  });
+})();
+
+
+// ---------- WHATSAPP: MANDAR PRA UM NÚMERO OU ESCOLHER NA LISTA ----------
+// O site não consegue mexer dentro do WhatsApp (escolher o contato lá é
+// com a pessoa). Por isso, pelo modo voz, primeiro pergunta o número: com o
+// número, abre direto a conversa certa já com a mensagem escrita. Sem
+// número, abre a lista "Enviar para..." do próprio WhatsApp.
+function numeroWhatsappFalado(texto){
+  let d = (texto || '').replace(/\D/g, '');
+  if(d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  if(d.startsWith('0')) d = d.replace(/^0+/, '');
+  return (d.length === 10 || d.length === 11) ? d : null;
+}
+function urlWhatsappCompartilhar(mensagem, numero){
+  const txt = encodeURIComponent(mensagem);
+  if(numero) return 'https://wa.me/55' + numero + '?text=' + txt;
+  // No Android, "whatsapp://send" abre direto a lista "Enviar para..."
+  if(/Android/i.test(navigator.userAgent)) return 'whatsapp://send?text=' + txt;
+  return 'https://api.whatsapp.com/send?text=' + txt;
+}
+
+
+// ---------- "VOLTAR" EM QUALQUER PÁGINA ----------
+// "voltar", "volta", "página anterior", "voltar pra trás": volta pra página
+// de onde a pessoa veio (do próprio GuiaZap); se não tiver, vai pra inicial.
+function pedeVoltarPaginaVoz(texto){
+  const t = (texto || '').toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim();
+  return /^(voltar|volta|volte|voltar pagina|volta pagina|pagina anterior|voltar a pagina anterior|volta a pagina anterior|voltar pra tras|volta pra tras|voltar para tras|voltar uma pagina|volta uma pagina|voltar de onde eu vim|voltar pra pagina anterior|voltar para a pagina anterior)$/.test(t);
+}
+function destinoVoltarPaginaVoz(){
+  let url = 'index.html';
+  try{
+    if(document.referrer){
+      const r = new URL(document.referrer);
+      if(r.origin === location.origin && r.pathname !== location.pathname) url = r.pathname.replace(/^\//, '') + (/[?&]voz=/.test(r.search) ? '' : r.search); // sem refazer pedidos de voz (?voz=...)
+    }
+  } catch(e){}
+  if(!url || url === '/') url = 'index.html';
+  return { url, fala: 'Voltando...' };
+}
+
+
+// ---------- MODO SOMENTE VOZ (bloqueia toque) — escolha salva ----------
+// Vale pra página inicial e Vitrine juntas (antes cada uma tinha a sua, e
+// ativar numa não valia na outra). Só sai com "desativar modo somente voz"
+// + PIN; sair do app ou a voz parar não desliga mais.
+function modoSomenteVozSalvo(){
+  return localStorage.getItem('modo_somente_voz_ativo') === '1'
+    || localStorage.getItem('modo_somente_voz_ativo_vitrine') === '1'
+    || localStorage.getItem('modo_somente_voz_ativo_index') === '1';
+}
+function salvarModoSomenteVoz(ligado){
+  ['modo_somente_voz_ativo', 'modo_somente_voz_ativo_vitrine', 'modo_somente_voz_ativo_index'].forEach(k => {
+    if(ligado) localStorage.setItem(k, '1'); else localStorage.removeItem(k);
+  });
 }

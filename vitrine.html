@@ -852,8 +852,40 @@ Content-Type: application/json
 <script src="js/modo-escuro.js"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
-<script src="js/vitrine.js?v=20261130g"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/vitrine.js?v=20261204g"></script>
+<script src="js/busca-por-imagem.js?v=20261204"></script>
+<script>
+if(typeof instalarBuscaPorImagem === 'function'){
+  instalarBuscaPorImagem({
+    inputId: 'v-search',
+    contexto: 'produtos',
+    aplicarBusca: function(){ renderProdutos(); },
+    contarResultados: function(){ return document.querySelectorAll('.card-produto').length; },
+    obterCategorias: function(){
+      var lista = (typeof produtos !== 'undefined' ? produtos : []);
+      return Array.from(new Set(lista.map(function(p){ return p.categoria; }).filter(Boolean)));
+    },
+    falar: function(t){ if(typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva && typeof falarVozVitrine === 'function') falarVozVitrine(t); }
+  });
+}
+// Veio de outra página com "?busca=..." (ex: busca por foto na página
+// inicial que não achou empresa): espera os produtos carregarem e busca
+(function(){
+  var busca = new URLSearchParams(location.search).get('busca');
+  if(!busca) return;
+  var tentativas = 0;
+  var t = setInterval(function(){
+    tentativas++;
+    var carregou = typeof produtos !== 'undefined' && produtos.length > 0;
+    if(carregou || tentativas > 40){
+      clearInterval(t);
+      var campo = document.getElementById('v-search');
+      if(campo){ campo.value = busca; renderProdutos(); }
+    }
+  }, 250);
+})();
+</script>
 
 <script src="js/voz-biometria.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
@@ -890,6 +922,6 @@ document.addEventListener('DOMContentLoaded', function(){
     </div>
   </div>
 
-<script src="js/zeca.js?v=20261129"></script>
+<script src="js/zeca.js?v=20261204"></script>
 </body>
 </html>

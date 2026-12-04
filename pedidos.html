@@ -31,6 +31,7 @@
   .status-concluido { background: #e8f5e9; color: #1a7a3c; }
   .status-recusado, .status-cancelado { background: #fdeaea; color: #a4402f; }
   .card-pedido .itens-pedido { font-size: 0.85rem; color: #444; margin-top: 8px; line-height: 1.5; }
+  body.dark-mode .card-pedido .itens-pedido { color: #ddd; }
   .card-pedido .total-pedido { font-size: 0.9rem; font-weight: 700; color: var(--verde-escuro); margin-top: 8px; }
   .card-pedido .data-pedido { font-size: 0.72rem; color: #999; margin-top: 4px; }
   .acoes-pedido { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
@@ -110,7 +111,7 @@
 <div id="cupom-impressao"></div>
 
 <script src="js/modo-escuro.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -267,7 +268,7 @@ function exportarPedidosCsv(){
     const data = new Date(p.created_at).toLocaleString('pt-BR');
     const empresa = p.profissionais ? p.profissionais.name : '';
     const linha = [
-      data, empresa, p.codigo_confirmacao || '', p.status || '',
+      data, empresa, p.codigo_confirmacao ? 'com o cliente' : '', p.status || '',
       (p.subtotal || 0).toString().replace('.', ','),
       (p.taxa_entrega || 0).toString().replace('.', ','),
       (p.total || 0).toString().replace('.', ','),
@@ -328,13 +329,21 @@ function renderPedidos(){
     } else if(p.status === 'preparando'){
       acoes = `<button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'pronto')">📦 Marcar como pronto</button>`;
     } else if(p.status === 'pronto'){
-      acoes = `
-        ${p.taxa_entrega > 0 ? `<button type="button" class="btn-avancar" style="background:#a4402f;" onclick="avisarTodosMotoboys('${p.id}')">📢 Avisar todos os motoboys</button>` : ''}
+      // Entrega: chama motoboy / sai pra entrega. Retirada: a loja conclui
+      // quando o cliente busca (com o código dele).
+      acoes = p.taxa_entrega > 0 ? `
+        <button type="button" class="btn-avancar" style="background:#a4402f;" onclick="abrirChamarMotoboy('${p.id}')">🛵 Chamar motoboy</button>
         <button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'saiu_entrega')">🛵 Saiu pra entrega</button>
-        <button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Concluir (retirada)</button>
+      ` : `
+        <button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Cliente retirou (pedir código)</button>
       `;
     } else if(p.status === 'saiu_entrega'){
-      acoes = `<button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Marcar como entregue</button>`;
+      // Quem confirma a entrega é quem ENTREGOU: o motoboy, no GuiaCorridas,
+      // com o código do cliente. A loja só confirma se ela mesma entregou
+      // (sem motoboy na corrida).
+      acoes = p.motoboy_user_id
+        ? `<div style="font-size:0.82rem; background:#ede9fe; color:#4c2d91; padding:8px 10px; border-radius:8px; margin-top:6px;">🛵 Com o entregador. Ele marca como entregue no GuiaCorridas, com o código que o cliente passar.</div>`
+        : `<button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Eu mesmo entreguei (pedir código)</button>`;
     }
 
     return `
@@ -348,7 +357,7 @@ function renderPedidos(){
         ${p.endereco_entrega ? `<div class="data-pedido">📍 ${escapeHtmlPedidos(p.endereco_entrega)}</div>` : ''}
         ${p.latitude_entrega != null && p.longitude_entrega != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${p.latitude_entrega},${p.longitude_entrega}" target="_blank" style="display:inline-block; font-size:0.78rem; font-weight:700; color:#1565c0; text-decoration:none;">🗺️ Ver no mapa</a>` : ''}
         ${p.forma_pagamento ? `<div class="data-pedido">💳 ${escapeHtmlPedidos(p.forma_pagamento)}</div>` : ''}
-        ${p.codigo_confirmacao && !['concluido', 'recusado', 'cancelado'].includes(p.status) ? `<div style="background:#fff3cd; color:#7c4a03; font-weight:800; padding:6px 10px; border-radius:8px; margin-top:6px; font-size:0.85rem;">🔑 Código de confirmação: ${escapeHtmlPedidos(p.codigo_confirmacao)}</div>` : ''}
+        ${p.codigo_confirmacao && !['concluido', 'recusado', 'cancelado'].includes(p.status) ? `<div style="background:#fff3cd; color:#7c4a03; font-weight:700; padding:6px 10px; border-radius:8px; margin-top:6px; font-size:0.8rem;">🔑 Na entrega, peça o código de confirmação pro cliente (só ele tem)</div>` : ''}
         <div class="data-pedido">${dataFormatada}</div>
         <div class="acoes-pedido">
           ${acoes}
@@ -417,6 +426,11 @@ async function recusarPedidoPorVoz(pedidoId){
 async function mudarStatusPedidoNucleo(pedidoId, novoStatus, codigoDigitado){
   const pedido = todosPedidos.find(p => p.id === pedidoId);
 
+  // Entrega com motoboy: só o entregador conclui (no GuiaCorridas)
+  if(novoStatus === 'concluido' && pedido && pedido.status === 'saiu_entrega' && pedido.motoboy_user_id){
+    return { ok: false, error: 'Esse pedido está com o entregador — quem marca como entregue é ele, no GuiaCorridas, com o código do cliente.' };
+  }
+
   if(novoStatus === 'concluido' && pedido && pedido.codigo_confirmacao){
     // Pedido com código: quem confere é o BANCO (confirmar_entrega_pedido),
     // não o navegador — e o banco recusa concluir de outro jeito.
@@ -477,14 +491,27 @@ async function mudarStatusPedidoPorVoz(pedidoId, novoStatus, codigoFalado){
   return await mudarStatusPedidoNucleo(pedidoId, novoStatus, codigoFalado);
 }
 
-async function notificarMotoboysDisponiveis(pedido, todasAsCidades){
+// modo: false/'auto' (automático ao ficar pronto), true/'todos' (todas as
+// cidades), 'cidade' (todos da cidade da loja), 'preferidos' (só os
+// preferidos), ou um id de motoboy específico (motoboyId). Devolve quantos
+// foram avisados (pra mostrar/falar o resultado).
+async function notificarMotoboysDisponiveis(pedido, todasAsCidades, motoboyId){
   const { data: motoboysDaEmpresa } = await supabaseClientPedidos.from('motoboys').select('id, user_id, preferido, cidade, nome_exibicao').eq('profissional_id', pedido.profissional_id).eq('ativo', true);
-  if(!motoboysDaEmpresa || motoboysDaEmpresa.length === 0) return;
+  if(!motoboysDaEmpresa || motoboysDaEmpresa.length === 0) return 0;
 
   const cidadeEmpresa = pedido.profissionais ? pedido.profissionais.cidade : null;
 
   let destinatarios;
-  if(todasAsCidades){
+  if(Array.isArray(motoboyId)){
+    const ids = motoboyId.map(String);
+    destinatarios = motoboysDaEmpresa.filter(m => ids.includes(String(m.id)));
+  } else if(motoboyId){
+    destinatarios = motoboysDaEmpresa.filter(m => String(m.id) === String(motoboyId));
+  } else if(todasAsCidades === 'preferidos'){
+    destinatarios = motoboysDaEmpresa.filter(m => m.preferido);
+  } else if(todasAsCidades === 'cidade'){
+    destinatarios = cidadeEmpresa ? motoboysDaEmpresa.filter(m => m.cidade === cidadeEmpresa) : motoboysDaEmpresa;
+  } else if(todasAsCidades === true || todasAsCidades === 'todos'){
     // Botão manual "avisar todos" — ignora região e preferência, chama todo mundo
     destinatarios = motoboysDaEmpresa;
   } else {
@@ -502,7 +529,7 @@ async function notificarMotoboysDisponiveis(pedido, todasAsCidades){
   const idsOcupados = new Set((ocupados || []).map(o => o.motoboy_id));
   destinatarios = destinatarios.filter(m => !idsOcupados.has(m.id));
 
-  if(destinatarios.length === 0) return;
+  if(destinatarios.length === 0) return 0;
 
   // Cria o "chamado" de verdade pra cada motoboy notificado — sem isso, a
   // notificação só aparecia como um push solto, sem nenhuma corrida
@@ -527,20 +554,170 @@ async function notificarMotoboysDisponiveis(pedido, todasAsCidades){
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sessaoNotifCorrida ? sessaoNotifCorrida.access_token : ''}` },
       body: JSON.stringify({
-        titulo: '🛵 Nova entrega disponível!',
+        titulo: (typeof _veiculoChamadaMotoboy !== 'undefined' && _veiculoChamadaMotoboy === 'carro') ? '🚗 Nova entrega (precisa de carro)!' : '🛵 Nova entrega disponível!',
         mensagem: `Corrida de R$ ${Number(pedido.taxa_entrega).toFixed(2).replace('.', ',')} esperando`,
         url: '/corridas.html',
         userIds: destinatarios.map(m => m.user_id)
       })
     }).catch(e => console.error('erro ao notificar motoboys', e));
   }
+  return destinatarios.length;
 }
 
 async function avisarTodosMotoboys(pedidoId){
+  abrirChamarMotoboy(pedidoId);
+}
+
+// ---------- CHAMAR MOTOBOY: escolher quem ----------
+// Antes só tinha "avisar todos os motoboys, de qualquer cidade". Agora dá
+// pra escolher: os preferidos, todos da cidade, todos, ou um específico.
+let _chamarMotoboyCache = null;
+async function _motoboysParaPedido(pedido){
+  const { data: lista } = await supabaseClientPedidos.from('motoboys').select('id, user_id, preferido, cidade, nome_exibicao').eq('profissional_id', pedido.profissional_id).eq('ativo', true);
+  const motos = lista || [];
+  const { data: ocupados } = motos.length ? await supabaseClientPedidos.from('corridas_motoboy').select('motoboy_id').eq('status', 'aceita').in('motoboy_id', motos.map(m => m.id)) : { data: [] };
+  const idsOcupados = new Set((ocupados || []).map(o => o.motoboy_id));
+  const cidade = pedido.profissionais ? pedido.profissionais.cidade : null;
+  motos.forEach(m => { m.ocupado = idsOcupados.has(m.id); });
+  // Veículo de cada um (vem do cadastro de entregador no GuiaZap, se tiver)
+  try{
+    const uids = motos.map(m => m.user_id).filter(Boolean);
+    if(uids.length){
+      const { data: perfis } = await supabaseClientPedidos.from('profissionais').select('user_id, veiculo_tipos').eq('plano', 'entregador').in('user_id', uids);
+      const porUser = {};
+      (perfis || []).forEach(p => { porUser[p.user_id] = (p.veiculo_tipos || '').split(',').filter(Boolean); });
+      motos.forEach(m => { m.veiculos = porUser[m.user_id] || null; });
+    }
+  } catch(e){ console.error('veículos dos motoboys', e); }
+  // Entregadores do GuiaZap (Pacote Corridas e Fretes) da mesma cidade — não
+  // precisam estar cadastrados como motoboy da loja. Antes eles nunca eram
+  // avisados, e a corrida não aparecia pra ninguém.
+  let regiao = [];
+  try{
+    let q = supabaseClientPedidos.from('profissionais').select('id, user_id, name, cidade, veiculo_tipos').eq('plano', 'entregador').eq('status_pagamento', 'ativo');
+    if(cidade) q = q.eq('cidade', cidade);
+    const { data: ent } = await q;
+    const jaSaoMotoboys = new Set(motos.map(m => m.user_id));
+    regiao = (ent || []).filter(e => !jaSaoMotoboys.has(e.user_id));
+    regiao.forEach(e => { e.veiculos = (e.veiculo_tipos || '').split(',').filter(Boolean); });
+  } catch(e){ console.error('entregadores da região', e); }
+  return {
+    regiao,
+    todos: motos,
+    livres: motos.filter(m => !m.ocupado),
+    preferidos: motos.filter(m => m.preferido && !m.ocupado),
+    daCidade: motos.filter(m => (!cidade || m.cidade === cidade) && !m.ocupado),
+    cidade
+  };
+}
+
+// Veículo pedido pra entrega: 'qualquer', 'moto' ou 'carro' (compra
+// grande, pesada ou volumosa que não cabe na moto)
+let _veiculoChamadaMotoboy = 'qualquer';
+function _serveProVeiculo(m, veiculo){
+  if(veiculo === 'qualquer') return true;
+  if(!m.veiculos || !m.veiculos.length) return veiculo === 'moto'; // motoboy sem cadastro de veículo: conta como moto
+  return m.veiculos.includes(veiculo);
+}
+function _filtrarGruposPorVeiculo(g, veiculo){
+  const f = lista => lista.filter(m => _serveProVeiculo(m, veiculo));
+  return Object.assign({}, g, { todos: f(g.todos), livres: f(g.livres), preferidos: f(g.preferidos), daCidade: f(g.daCidade), regiao: f(g.regiao) });
+}
+function escolherVeiculoChamada(veiculo){
+  _veiculoChamadaMotoboy = veiculo;
+  if(_chamarMotoboyCache) abrirChamarMotoboy(_chamarMotoboyCache.pedidoId, _chamarMotoboyCache.gCompleto);
+}
+
+async function abrirChamarMotoboy(pedidoId, gJaCarregado){
   const pedido = todosPedidos.find(p => p.id === pedidoId);
   if(!pedido) return;
-  await notificarMotoboysDisponiveis(pedido, true);
-  alert('📢 Aviso enviado pra todos os motoboys cadastrados, de qualquer cidade.');
+  if(!_chamarMotoboyCache || _chamarMotoboyCache.pedidoId !== pedidoId) { if(!gJaCarregado) _veiculoChamadaMotoboy = 'qualquer'; }
+  const gCompleto = gJaCarregado || await _motoboysParaPedido(pedido);
+  const g = _filtrarGruposPorVeiculo(gCompleto, _veiculoChamadaMotoboy);
+  _chamarMotoboyCache = { pedidoId, g, gCompleto };
+  let modal = document.getElementById('modal-chamar-motoboy');
+  if(!modal){
+    modal = document.createElement('div');
+    modal.id = 'modal-chamar-motoboy';
+    modal.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:3000; display:flex; align-items:flex-end; justify-content:center;';
+    modal.onclick = ev => { if(ev.target === modal) modal.remove(); };
+    document.body.appendChild(modal);
+  }
+  const btn = (acao, texto, n, cor) => `<button type="button" onclick="chamarMotoboyEscolhido('${acao}')" ${n === 0 ? 'disabled' : ''} style="display:block; width:100%; text-align:left; padding:12px 14px; margin-bottom:8px; border-radius:10px; border:none; background:${n === 0 ? '#ddd' : cor}; color:${n === 0 ? '#888' : 'white'}; font-weight:700; font-size:0.9rem; cursor:${n === 0 ? 'default' : 'pointer'};">${texto} <span style="font-weight:400; opacity:0.85;">(${n} livre${n !== 1 ? 's' : ''})</span></button>`;
+  modal.innerHTML = `
+    <div style="background:var(--cinza-card, #fff); width:100%; max-width:460px; border-radius:18px 18px 0 0; padding:16px 16px 22px; max-height:85vh; overflow-y:auto;">
+      <div style="font-weight:800; font-size:1.05rem; margin-bottom:4px;">🛵 Chamar motoboy</div>
+      <div style="font-size:0.8rem; opacity:0.75; margin-bottom:12px;">Quem você quer avisar dessa entrega? Quem aceitar primeiro fica com a corrida.</div>
+      <div style="font-weight:700; font-size:0.85rem; margin-bottom:6px;">Precisa de qual veículo?</div>
+      <div style="display:flex; gap:6px; margin-bottom:12px;">
+        ${[['qualquer', '🛵🚗 Qualquer'], ['moto', '🏍️ Moto'], ['carro', '🚗 Carro (compra grande/pesada)']].map(([v, t]) => `<button type="button" onclick="escolherVeiculoChamada('${v}')" style="flex:1; padding:8px 6px; border-radius:10px; font-size:0.78rem; font-weight:700; cursor:pointer; border:2px solid ${_veiculoChamadaMotoboy === v ? '#0f766e' : '#ddd'}; background:${_veiculoChamadaMotoboy === v ? '#0f766e' : 'transparent'}; color:${_veiculoChamadaMotoboy === v ? 'white' : 'inherit'};">${t}</button>`).join('')}
+      </div>
+      ${g.todos.length === 0 && g.regiao.length === 0 ? '<div style="padding:12px; background:#fff3cd; color:#7c4a03; border-radius:10px; font-size:0.85rem;">Não achei motoboys seus nem entregadores do GuiaZap na sua cidade. Cadastre motoboys no <a href="banco-entregadores.html" style="color:#7c4a03; font-weight:700;">banco de entregadores</a>.</div>' : `
+        ${btn('preferidos', '⭐ Meus preferidos', g.preferidos.length, '#b8860b')}
+        ${btn('cidade', '📍 Todos ' + (g.cidade ? 'de ' + escapeHtmlPedidos(g.cidade) : 'da minha cidade'), g.daCidade.length, '#0f766e')}
+        ${btn('todos', '🌎 Todos, de qualquer cidade', g.livres.length, '#a4402f')}
+        ${btn('regiao', '🛵 Entregadores do GuiaZap ' + (g.cidade ? 'em ' + escapeHtmlPedidos(g.cidade) : 'da região'), g.regiao.length, '#6b46c1')}
+        <div style="font-weight:700; font-size:0.85rem; margin:14px 0 6px;">👤 Ou um específico:</div>
+        ${g.regiao.map(e => `<button type="button" onclick="chamarMotoboyEscolhido('regiao', null, '${e.id}')" style="display:flex; justify-content:space-between; width:100%; padding:10px 12px; margin-bottom:6px; border-radius:10px; border:1px solid #d8c8f0; background:transparent; color:inherit; font-size:0.88rem; cursor:pointer;"><span>🛵 ${escapeHtmlPedidos(e.name || 'Entregador')}</span><span style="font-size:0.78rem; opacity:0.8;">${(e.veiculos || []).map(v => v === 'carro' ? '🚗' : '🏍️').join('')} ${escapeHtmlPedidos(e.cidade || '')}</span></button>`).join('')}
+        ${g.todos.map(m => `<button type="button" onclick="chamarMotoboyEscolhido('um', '${m.id}')" ${m.ocupado ? 'disabled' : ''} style="display:flex; justify-content:space-between; width:100%; padding:10px 12px; margin-bottom:6px; border-radius:10px; border:1px solid #ddd; background:transparent; color:inherit; font-size:0.88rem; cursor:${m.ocupado ? 'default' : 'pointer'}; opacity:${m.ocupado ? 0.5 : 1};"><span>${m.preferido ? '⭐ ' : ''}${escapeHtmlPedidos(m.nome_exibicao || 'Motoboy')}</span><span style="font-size:0.78rem; opacity:0.8;">${m.ocupado ? 'em corrida' : (m.veiculos && m.veiculos.includes('carro') ? '🚗 ' : '') + escapeHtmlPedidos(m.cidade || '')}</span></button>`).join('')}
+      `}
+      <div id="chamar-motoboy-msg" role="status" style="font-size:0.85rem; margin-top:8px;"></div>
+      <button type="button" onclick="document.getElementById('modal-chamar-motoboy').remove()" style="display:block; width:100%; margin-top:8px; padding:10px; border:none; background:transparent; color:inherit; opacity:0.7; cursor:pointer;">Fechar</button>
+    </div>`;
+  return g;
+}
+
+async function _chamarEntregadoresRegiao(pedido, lista){
+  let n = 0;
+  for(const e of lista){
+    const { error } = await supabaseClientPedidos.from('corridas_motoboy').insert({
+      pedido_id: pedido.id,
+      entregador_profissional_id: e.id,
+      status: 'pendente',
+      endereco_manual: pedido.endereco_entrega || null,
+      valor_manual: pedido.taxa_entrega ? Number(pedido.taxa_entrega).toFixed(2).replace('.', ',') : null,
+      empresa_nome_manual: (pedido.profissionais ? pedido.profissionais.name : 'Loja') + (_veiculoChamadaMotoboy === 'carro' ? ' · precisa de CARRO 🚗' : _veiculoChamadaMotoboy === 'moto' ? ' · moto' : '')
+    });
+    if(error){ console.error('erro ao chamar entregador da região', e.id, error); continue; }
+    n++;
+  }
+  if(n){
+    const { data: { session } } = await supabaseClientPedidos.auth.getSession();
+    fetch('/.netlify/functions/enviar-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
+      body: JSON.stringify({ titulo: _veiculoChamadaMotoboy === 'carro' ? '🚗 Nova entrega (precisa de carro)!' : '🛵 Nova entrega disponível!', mensagem: `Corrida de R$ ${Number(pedido.taxa_entrega || 0).toFixed(2).replace('.', ',')} esperando`, url: '/corridas.html', userIds: lista.map(e => e.user_id).filter(Boolean) })
+    }).catch(e => console.error(e));
+  }
+  return n;
+}
+
+async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
+  const c = _chamarMotoboyCache;
+  if(!c) return;
+  const pedido = todosPedidos.find(p => p.id === c.pedidoId);
+  if(!pedido) return;
+  let n;
+  if(acao === 'regiao'){
+    const lista = entregadorId ? c.g.regiao.filter(e => String(e.id) === String(entregadorId)) : c.g.regiao;
+    n = await _chamarEntregadoresRegiao(pedido, lista);
+    if(!n && lista.length){
+      const msg = document.getElementById('chamar-motoboy-msg');
+      if(msg){ msg.textContent = 'Não consegui criar a corrida pros entregadores do GuiaZap (permissão do banco). Me avisa que eu ajusto.'; msg.style.color = '#a4402f'; }
+      return 0;
+    }
+  } else {
+    // Usa os grupos já filtrados pelo veículo escolhido (moto/carro)
+    const grupo = acao === 'um' ? [{ id: motoboyId }] : acao === 'preferidos' ? c.g.preferidos : acao === 'cidade' ? c.g.daCidade : c.g.livres;
+    n = grupo.length ? await notificarMotoboysDisponiveis(pedido, 'auto', grupo.map(m => m.id)) : 0;
+  }
+  const nomes = { preferidos: 'seus motoboys preferidos', cidade: 'os motoboys da sua cidade', todos: 'todos os motoboys', um: 'o motoboy escolhido', regiao: 'entregadores do GuiaZap' };
+  const texto = n ? `📢 Aviso enviado pra ${n === 1 && acao === 'um' ? 'o motoboy escolhido' : n + ' motoboy' + (n !== 1 ? 's' : '') + ' (' + nomes[acao] + ')'}. Quem aceitar primeiro fica com a entrega.` : 'Ninguém livre nesse grupo agora. Tenta outro grupo.';
+  const msg = document.getElementById('chamar-motoboy-msg');
+  if(msg){ msg.textContent = texto; msg.style.color = n ? 'var(--verde-escuro)' : '#a4402f'; }
+  if(typeof falarVozPedidos === 'function' && typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos(texto.replace('📢 ', ''));
+  if(n) setTimeout(() => { const m = document.getElementById('modal-chamar-motoboy'); if(m) m.remove(); }, 2500);
+  return n;
 }
 
 // ---------- IMPRESSÃO DO CUPOM ----------
@@ -567,7 +744,7 @@ function imprimirCupomPedido(pedidoId){
     <div class="cupom-total">TOTAL: R$ ${Number(p.total).toFixed(2).replace('.', ',')}</div>
     ${p.forma_pagamento ? `<div class="cupom-linha">Pagamento: ${escapeHtmlPedidos(p.forma_pagamento)}</div>` : ''}
     ${p.endereco_entrega ? `<hr><div class="cupom-linha"><b>ENTREGAR EM:</b></div><div class="cupom-linha">${escapeHtmlPedidos(p.endereco_entrega)}</div>` : '<hr><div class="cupom-linha"><b>RETIRADA NO LOCAL</b></div>'}
-    ${p.codigo_confirmacao ? `<hr><div class="cupom-linha"><b>Código de confirmação: ${escapeHtmlPedidos(p.codigo_confirmacao)}</b></div>` : ''}
+    ${p.codigo_confirmacao ? `<hr><div class="cupom-linha"><b>Peça o código de confirmação ao cliente na entrega</b></div>` : ''}
   `;
 
   setTimeout(() => window.print(), 100);
@@ -744,6 +921,44 @@ function lerPedidosNovosEmVoz(){
   falarVozPedidos(`${pendentes.length} pedidos esperando. ${resumo}. Fala "aceitar pedido 1", por exemplo.`);
 }
 
+let _chamarMotoboyVoz = null;
+async function tratarChamarMotoboyPorVoz(t){
+  if(_chamarMotoboyVoz){
+    const g = _chamarMotoboyVoz.g;
+    if(/^(cancelar|cancela|deixa|nao)$/.test(t)){ _chamarMotoboyVoz = null; const m = document.getElementById('modal-chamar-motoboy'); if(m) m.remove(); falarVozPedidos('Ok, não chamei ninguém.'); return true; }
+    if(/\bcarro\b/.test(t) || /\bmoto\b/.test(t) && !/motoboy/.test(t) || /qualquer veiculo/.test(t)){
+      _veiculoChamadaMotoboy = /carro/.test(t) ? 'carro' : /qualquer/.test(t) ? 'qualquer' : 'moto';
+      const gF = await abrirChamarMotoboy(_chamarMotoboyCache.pedidoId, _chamarMotoboyCache.gCompleto);
+      _chamarMotoboyVoz = { g: gF };
+      falarVozPedidos((_veiculoChamadaMotoboy === 'carro' ? 'Só quem tem carro: ' : _veiculoChamadaMotoboy === 'moto' ? 'Só moto: ' : 'Qualquer veículo: ') + gF.preferidos.length + ' preferidos, ' + gF.daCidade.length + ' da cidade, ' + gF.livres.length + ' no total, e ' + gF.regiao.length + ' entregadores do GuiaZap. Quem você quer avisar?');
+      return true;
+    }
+    let acao = null, id = null;
+    if(/prefer/.test(t)) acao = 'preferidos';
+    else if(/cidade|daqui|perto/.test(t)) acao = 'cidade';
+    else if(/guiazap|regiao|independente|de fora/.test(t)) acao = 'regiao';
+    else if(/todos|qualquer/.test(t)) acao = 'todos';
+    else {
+      const m = g.todos.find(x => !x.ocupado && x.nome_exibicao && normalizarTextoPedidos(x.nome_exibicao).split(' ').filter(w => w.length > 2).some(w => t.includes(w)));
+      if(m){ acao = 'um'; id = m.id; }
+    }
+    if(!acao){ falarVozPedidos('Não entendi. Fala "preferidos", "da cidade", "todos", ou o nome do motoboy.'); return true; }
+    _chamarMotoboyVoz = null;
+    await chamarMotoboyEscolhido(acao, id);
+    return true;
+  }
+  if(!/\b(motoboy|motoboys|entregador|entregadores|chamar entrega)\b/.test(t)) return false;
+  // Qual pedido: o primeiro de entrega que ainda não saiu
+  const pedido = todosPedidos.find(p => p.taxa_entrega > 0 && ['aceito', 'preparando', 'pronto'].includes(p.status));
+  if(!pedido){ falarVozPedidos('Não tem pedido de entrega esperando motoboy agora.'); return true; }
+  const g = await abrirChamarMotoboy(pedido.id);
+  if(!g || (!g.todos.length && !g.regiao.length)){ falarVozPedidos('Não achei motoboys seus nem entregadores do GuiaZap na sua cidade.'); return true; }
+  _chamarMotoboyVoz = { g };
+  const livresNomes = g.livres.slice(0, 5).map(m => (m.preferido ? 'preferido ' : '') + (m.nome_exibicao || 'motoboy')).join(', ');
+  falarVozPedidos('Chamar motoboy pra entrega de ' + Number(pedido.total).toFixed(2).replace('.', ',') + ' reais. Quem você quer avisar? ' + g.preferidos.length + ' preferidos, ' + g.daCidade.length + ' da cidade, ou ' + g.livres.length + ' no total, e ' + g.regiao.length + ' entregadores do GuiaZap na região. Livres agora: ' + (livresNomes || 'ninguém') + '. Se a compra for grande ou pesada, fala "carro" primeiro. Depois fala "preferidos", "da cidade", "todos", "entregadores do GuiaZap", ou o nome de um.');
+  return true;
+}
+
 async function processarComandoVozPedidos(transcricao){
   if(_vozPedidosSynth) try{ _vozPedidosSynth.cancel(); } catch(e){}
   _vozPedidosFalando = false;
@@ -762,6 +977,9 @@ async function processarComandoVozPedidos(transcricao){
   }
 
   const textoNorm = normalizarTextoPedidos(transcricao);
+
+  // Chamar motoboy por voz: escolhe o grupo (preferidos, cidade, todos) ou um
+  if(await tratarChamarMotoboyPorVoz(textoNorm)) return;
 
   // Comando de navegação universal — funciona igual em todas as páginas
   // com modo voz (a lista fica em js/comandos-navegacao-voz.js)
@@ -867,6 +1085,10 @@ async function executarAcaoVozPedidos(resultado){
         saiu_entrega: 'concluido'
       }[pedido.status];
 
+      if(proximoStatus === 'concluido' && pedido.status === 'saiu_entrega' && pedido.motoboy_user_id){
+        falarVozPedidos('Esse pedido está com o entregador. Quem marca como entregue é ele, no GuiaCorridas, com o código do cliente.');
+        return;
+      }
       if(proximoStatus === 'concluido' && pedido.codigo_confirmacao){
         // Não conclui direto — pede o código de confirmação por voz primeiro
         _aguardandoCodigoConfirmacaoVoz = { pedidoId: params.id };
@@ -968,7 +1190,7 @@ window.addEventListener('pageshow', function(event){
 <script>
 document.addEventListener('DOMContentLoaded', function(){
   if(typeof prepararAcessoVozCego === 'function'){
-    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozPedidos === 'function') iniciarModoVozPedidos(true); });
+    prepararAcessoVozCego(function(){ if(typeof iniciarModoVozPedidos === 'function') iniciarModoVozPedidos(!(typeof consumirRetomarModoVozDireto === 'function' && consumirRetomarModoVozDireto())); });
   }
 });
 </script>

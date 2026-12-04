@@ -96,14 +96,20 @@ async function initVideos(){
   usuarioAtualVideos = session ? session.user : null;
 
   if(usuarioAtualVideos){
-    const { data: minhasEmpresas } = await supabaseClientVideos.from('profissionais').select('id, plano').eq('user_id', usuarioAtualVideos.id).in('plano', ['completo', 'premium']);
+    // Pacote Vendas também pode (antes ficava de fora, e o botão sumia)
+    const { data: minhasEmpresas } = await supabaseClientVideos.from('profissionais').select('id, plano').eq('user_id', usuarioAtualVideos.id).in('plano', ['completo', 'premium', 'vendas']);
     if(minhasEmpresas && minhasEmpresas.length > 0){
       const btn = document.getElementById('btn-postar-video-aqui');
-      btn.style.display = 'block';
       btn.dataset.profissionalId = minhasEmpresas[0].id;
       btn.dataset.plano = minhasEmpresas[0].plano;
+      btn.dataset.motivo = '';
     }
   }
+  // O botão aparece sempre; se a pessoa ainda não pode postar, ao tocar
+  // ele explica o porquê (antes simplesmente sumia, sem dizer nada)
+  const btnPostar = document.getElementById('btn-postar-video-aqui');
+  btnPostar.style.display = 'block';
+  if(!btnPostar.dataset.profissionalId) btnPostar.dataset.motivo = usuarioAtualVideos ? 'plano' : 'login';
 
   const { data, error } = await supabaseClientVideos
     .from('videos_empresa')
@@ -162,7 +168,7 @@ async function renderVideos(){
     const { aprovados, naoGostei } = contagens[i];
     const souDono = usuarioAtualVideos && v.profissionais.user_id === usuarioAtualVideos.id;
     return `
-    <div class="card-video">
+    <div class="card-video" data-id="${escapeHtmlVideos(String(v.id))}">
       <video src="${escapeHtmlVideos(v.video_url)}" controls playsinline onplay="registrarViewVideo('${v.id}')"></video>
       <div class="info-video">
         <div class="empresa-video">${escapeHtmlVideos(v.profissionais.name)} <span class="selo-video-oficial">✅ Vídeo oficial</span></div>
@@ -247,8 +253,29 @@ async function excluirVideo(videoId){
   await initVideos();
 }
 
+function _motivoNaoPodePostarVideo(){
+  const btn = document.getElementById('btn-postar-video-aqui');
+  if(btn.dataset.motivo === 'login') return 'Pra postar vídeo, entra na sua conta na página inicial.';
+  if(btn.dataset.motivo === 'plano') return 'Postar vídeo é pra empresas do Pacote Completo, Premium ou Vendas. Essa conta ainda não tem empresa com um desses pacotes.';
+  return '';
+}
+
 function irPostarVideo(){
   const btn = document.getElementById('btn-postar-video-aqui');
+  const motivo = _motivoNaoPodePostarVideo();
+  if(motivo){
+    let aviso = document.getElementById('aviso-postar-video');
+    if(!aviso){
+      aviso = document.createElement('div');
+      aviso.id = 'aviso-postar-video';
+      aviso.setAttribute('role', 'status');
+      aviso.style.cssText = 'background:#fff3cd; color:#7c4a03; border-radius:10px; padding:10px 12px; margin:-6px 0 14px; font-size:0.85rem;';
+      btn.insertAdjacentElement('afterend', aviso);
+    }
+    aviso.innerHTML = motivo + (btn.dataset.motivo === 'login' ? ' <a href="index.html" style="color:#7c4a03; font-weight:700;">Entrar →</a>' : ' <a href="pacotes.html" style="color:#7c4a03; font-weight:700;">Ver pacotes →</a>');
+    if(typeof _vozVideosAtiva !== 'undefined' && _vozVideosAtiva) falarVozVideos(motivo);
+    return;
+  }
   localStorage.setItem('abrirFormVideoAoCarregar', JSON.stringify({ profissionalId: btn.dataset.profissionalId, plano: btn.dataset.plano }));
   window.location.href = 'index.html';
 }
@@ -290,7 +317,13 @@ function iniciarModoVozVideos(){
     }
   }, 4000);
 
-  falarVozVideos('Modo voz ativado. Fala "mais vistos", "mais recentes", "premium primeiro" ou "ler vídeos".');
+  // Espera os vídeos aparecerem na tela e já lê quais são
+  let _esperaVideosVoz = 0;
+  const _saudarVideosVoz = () => {
+    if(!document.querySelector('#videos-lista .card-video') && _esperaVideosVoz++ < 8){ setTimeout(_saudarVideosVoz, 500); return; }
+    falarVozVideos('Vídeos das empresas. ' + lerVideosEmVoz() + ' Também dá pra falar "mais vistos", "mais recentes", ou "postar vídeo".');
+  };
+  _saudarVideosVoz();
 }
 
 function _criarReconhecimentoVideos(Api){
@@ -362,10 +395,182 @@ function falarVozVideos(texto){
   }, Math.max(6000, (texto || '').length * 90));
 }
 
+// Lê os vídeos numerados (empresa + título) e deixa escolher pelo número
+let _videoEmFocoVoz = null;
 function lerVideosEmVoz(){
-  const titulos = Array.from(document.querySelectorAll('#videos-lista .titulo-video')).slice(0, 5).map(el => el.textContent.trim());
-  if(titulos.length === 0) return 'Nenhum vídeo por aqui ainda.';
-  return `Vídeos em destaque: ${titulos.join(', ')}.`;
+  const cards = Array.from(document.querySelectorAll('#videos-lista .card-video'));
+  if(cards.length === 0) return 'Nenhum vídeo por aqui ainda.';
+  const itens = cards.slice(0, 6).map((c, i) => {
+    const emp = (c.querySelector('.empresa-video') || {}).textContent || '';
+    const tit = (c.querySelector('.titulo-video') || {}).textContent || '';
+    return (i + 1) + ': ' + tit.trim() + ', da ' + emp.replace('✅ Vídeo oficial', '').trim();
+  });
+  return cards.length + (cards.length === 1 ? ' vídeo. ' : ' vídeos. ') + itens.join('. ') + (cards.length > 6 ? '. E mais ' + (cards.length - 6) : '') + '. Fala o número do vídeo pra escolher, ou "categorias" pra filtrar.';
+}
+
+function _numeroVideoFalado(t){
+  const ord = { um: 1, primeiro: 1, dois: 2, segundo: 2, tres: 3, terceiro: 3, quatro: 4, quarto: 4, cinco: 5, quinto: 5, seis: 6, sexto: 6, ultimo: -1 };
+  const tn = t.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const d = tn.match(/\b(\d{1,2})\b/);
+  if(d) return parseInt(d[1], 10);
+  for(const w of tn.split(/\s+/)){ if(ord[w]) return ord[w]; }
+  return null;
+}
+
+let _estadoVideosVoz = null; // { etapa: 'categoria' | 'zap' | 'denuncia', ... }
+
+function _videoDoCardVoz(card){
+  const id = card && card.dataset.id;
+  return todosVideos.find(v => String(v.id) === String(id)) || null;
+}
+function _souDonoVideoVoz(v){
+  return !!(v && usuarioAtualVideos && v.profissionais && v.profissionais.user_id === usuarioAtualVideos.id);
+}
+function _opcoesVideoFalaVoz(v){
+  const ops = ['"assistir"', '"gostei" ou "não gostei"', '"mandar no WhatsApp"', '"mandar no Papo"'];
+  ops.push(_souDonoVideoVoz(v) ? '"excluir"' : '"denunciar"');
+  ops.push('"próximo"', '"voltar" pra lista');
+  return 'Fala ' + ops.join(', ') + '.';
+}
+function _focarVideoVoz(card){
+  _videoEmFocoVoz = card;
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const v = _videoDoCardVoz(card);
+  const tit = ((card.querySelector('.titulo-video') || {}).textContent || '').trim();
+  const emp = v ? v.profissionais.name : '';
+  falarVozVideos('Vídeo ' + tit + (emp ? ', da ' + emp : '') + (v ? ', ' + v.visualizacoes + ' visualizações' : '') + '. ' + _opcoesVideoFalaVoz(v));
+}
+function _listarCategoriasVideosVoz(){
+  const sel = document.getElementById('filtro-categoria-video');
+  const cats = Array.from(sel.options).filter(o => o.value).map(o => o.value);
+  if(!cats.length){ falarVozVideos('Os vídeos ainda não têm categorias pra escolher.'); return; }
+  _estadoVideosVoz = { etapa: 'categoria', cats };
+  falarVozVideos('Categorias: ' + cats.map((c, i) => (i + 1) + ': ' + c + ' (' + todosVideos.filter(v => v.profissionais.cat === c).length + ')').join('. ') + '. Fala o nome ou o número, ou "todas as categorias".');
+}
+async function _aplicarCategoriaVideosVoz(cat){
+  document.getElementById('filtro-categoria-video').value = cat;
+  _videoEmFocoVoz = null;
+  await renderVideos();
+  falarVozVideos((cat ? 'Categoria ' + cat + '. ' : 'Todas as categorias. ') + lerVideosEmVoz());
+}
+
+async function tratarVideoPorVoz(t){
+  const tn = t.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.,!?]/g, '').trim();
+  const cards = Array.from(document.querySelectorAll('#videos-lista .card-video'));
+
+  // --- etapas em andamento ---
+  if(_estadoVideosVoz && _estadoVideosVoz.etapa === 'categoria'){
+    const cats = _estadoVideosVoz.cats;
+    if(/\b(todas|todos|qualquer)\b/.test(tn)){ _estadoVideosVoz = null; await _aplicarCategoriaVideosVoz(''); return true; }
+    let n = _numeroVideoFalado(tn);
+    let cat = n && cats[n - 1] ? cats[n - 1] : cats.find(c => tn.includes(c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()));
+    if(cat){ _estadoVideosVoz = null; await _aplicarCategoriaVideosVoz(cat); return true; }
+    if(/^(cancelar|deixa)$/.test(tn)){ _estadoVideosVoz = null; falarVozVideos('Ok.'); return true; }
+    falarVozVideos('Não achei essa categoria. Fala o número de 1 a ' + cats.length + ', ou "todas as categorias".');
+    return true;
+  }
+  if(_estadoVideosVoz && _estadoVideosVoz.etapa === 'zap'){
+    const est = _estadoVideosVoz;
+    if(/^(cancelar|cancela|deixa|nao)$/.test(tn)){ _estadoVideosVoz = null; falarVozVideos('Ok, não mandei.'); return true; }
+    const numero = typeof numeroWhatsappFalado === 'function' ? numeroWhatsappFalado(tn) : null;
+    const escolherLa = /\b(escolher|lista|contatos|eu escolho)\b/.test(tn);
+    if(!numero && !escolherLa){ falarVozVideos('Não entendi o número. Fala com DDD, ou "escolher lá".'); return true; }
+    _estadoVideosVoz = null;
+    const url = typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(est.mensagem, numero) : 'https://wa.me/?text=' + encodeURIComponent(est.mensagem);
+    falarVozVideos(numero ? 'Abrindo o WhatsApp com o vídeo já escrito. Lá é só tocar em enviar.' : 'Abrindo a lista do WhatsApp. Escolhe o contato e toca em enviar.');
+    setTimeout(() => { window.location.href = url; }, 3500);
+    return true;
+  }
+  if(_estadoVideosVoz && _estadoVideosVoz.etapa === 'denuncia'){
+    const est = _estadoVideosVoz;
+    if(/^(cancelar|cancela|deixa|desistir)$/.test(tn)){ _estadoVideosVoz = null; falarVozVideos('Ok, não denunciei.'); return true; }
+    _estadoVideosVoz = null;
+    const motivo = /^(pular|sem motivo|nada)$/.test(tn) ? null : t.trim();
+    const { error } = await supabaseClientVideos.from('denuncias_videos').insert({ video_id: est.videoId, motivo });
+    falarVozVideos(error ? 'Não consegui enviar a denúncia agora.' : 'Denúncia enviada. Nossa equipe vai analisar. Obrigado!');
+    return true;
+  }
+
+  // --- categorias ---
+  if(/\b(categoria|categorias|filtrar|filtro|tipo de video|tipos de video)\b/.test(tn) && !/\btodas as categorias\b/.test(tn)){ _listarCategoriasVideosVoz(); return true; }
+  if(/\btodas as categorias\b/.test(tn)){ await _aplicarCategoriaVideosVoz(''); return true; }
+
+  // --- escolher pelo número: foca e diz o que dá pra fazer ---
+  const soNumero = /^(o |a |video |numero )?(\d{1,2}|primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo)$/.test(tn);
+  const pedeAssistir = /\b(assistir|tocar|toca|play|reproduzir)\b/.test(tn);
+  if(soNumero || (pedeAssistir && _numeroVideoFalado(tn))){
+    let n = _numeroVideoFalado(tn);
+    if(n === -1) n = cards.length;
+    if(!n || !cards[n - 1]){ falarVozVideos(cards.length ? 'Qual vídeo? Fala um número de 1 a ' + Math.min(cards.length, 6) + '.' : 'Nenhum vídeo por aqui ainda.'); return true; }
+    if(soNumero){ _focarVideoVoz(cards[n - 1]); return true; }
+    _videoEmFocoVoz = cards[n - 1];
+  }
+  if(pedeAssistir && !_videoEmFocoVoz && cards.length === 1) _videoEmFocoVoz = cards[0];
+  if(pedeAssistir && _videoEmFocoVoz){
+    const card = _videoEmFocoVoz;
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const video = card.querySelector('video');
+    const tit = ((card.querySelector('.titulo-video') || {}).textContent || '').trim();
+    _vozVideosSynth.cancel();
+    try{
+      await video.play();
+      video.onended = () => falarVozVideos('Acabou o vídeo ' + tit + '. ' + _opcoesVideoFalaVoz(_videoDoCardVoz(card)));
+    } catch(e){
+      falarVozVideos('Achei o vídeo ' + tit + ', mas o celular só deixa tocar com um toque. Toca no meio do vídeo que está na tela.');
+    }
+    return true;
+  }
+  if(pedeAssistir){ falarVozVideos('Qual vídeo? ' + lerVideosEmVoz()); return true; }
+
+  // --- ações com o vídeo escolhido ---
+  if(_videoEmFocoVoz){
+    const card = _videoEmFocoVoz;
+    const v = _videoDoCardVoz(card);
+    const el = card.querySelector('video');
+    const tit = v ? v.titulo : '';
+    if(/\b(pausar|pausa|parar video|para o video|parar o video)\b/.test(tn)){ if(el) el.pause(); falarVozVideos('Pausei.'); return true; }
+    if(/\b(continuar|continua|despausar)\b/.test(tn)){ try{ await el.play(); } catch(e){ falarVozVideos('Toca no vídeo pra continuar.'); } return true; }
+    if(/\b(nao gostei|ruim)\b/.test(tn) || /\b(gostei|aprovado|aprovo|curti|legal)\b/.test(tn)){
+      if(!usuarioAtualVideos){ falarVozVideos('Pra avaliar vídeo, entra na sua conta na página inicial.'); return true; }
+      const tipo = /nao gostei|ruim/.test(tn) ? 'nao_gostei' : 'aprovado';
+      await votarVideo(v.id, tipo);
+      falarVozVideos(tipo === 'aprovado' ? 'Marquei aprovado. Valeu!' : 'Marquei que você não gostou.');
+      return true;
+    }
+    if(/\b(whats|zap)\b/.test(tn)){
+      const link = window.location.origin + '/videos.html?v=' + v.id;
+      _estadoVideosVoz = { etapa: 'zap', mensagem: 'Olha esse vídeo no GuiaZap: ' + tit + ' — ' + link };
+      falarVozVideos('Mandar o vídeo no WhatsApp pra quem? Fala o número com DDD, ou "escolher lá".');
+      return true;
+    }
+    if(/\b(papo|chat)\b/.test(tn)){
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+      falarVozVideos('Abrindo o Papo pra escolher pra quem mandar...');
+      setTimeout(() => compartilharVideoNoChat(v.id, tit), 1500);
+      return true;
+    }
+    if(/\b(denunciar|denuncia)\b/.test(tn)){
+      if(_souDonoVideoVoz(v)){ falarVozVideos('Esse vídeo é seu. Se quiser, fala "excluir".'); return true; }
+      _estadoVideosVoz = { etapa: 'denuncia', videoId: v.id };
+      falarVozVideos('Por que você quer denunciar esse vídeo? Fala o motivo, ou "pular".');
+      return true;
+    }
+    if(/\b(excluir|apagar|deletar)\b/.test(tn) && _souDonoVideoVoz(v)){
+      _videoPendenteExclusaoVoz = { id: v.id, titulo: v.titulo };
+      falarVozVideos('Confirma excluir o vídeo "' + v.titulo + '"? Fala "sim" ou "não".');
+      return true;
+    }
+    if(/^(proximo|seguinte|outro)\b/.test(tn)){
+      const idx = cards.indexOf(card);
+      if(el) el.pause();
+      if(cards[idx + 1]){ _focarVideoVoz(cards[idx + 1]); } else { falarVozVideos('Esse era o último vídeo. Fala "ler vídeos" pra ouvir a lista.'); }
+      return true;
+    }
+    if(/^(voltar|volta|lista)$/.test(tn)){ if(el) el.pause(); _videoEmFocoVoz = null; falarVozVideos(lerVideosEmVoz()); return true; }
+    if(/^(opcoes|o que posso fazer|o que da pra fazer|repete)$/.test(tn)){ _focarVideoVoz(card); return true; }
+  }
+  return false;
 }
 
 async function processarComandoVozVideos(texto){
@@ -388,6 +593,10 @@ async function processarComandoVozVideos(texto){
     return;
   }
 
+  // Comandos dos vídeos (categoria, escolher, assistir, compartilhar...)
+  // antes da navegação — senão "voltar" com um vídeo escolhido saía da página
+  if(await tratarVideoPorVoz(t)) return;
+
   if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destino = verificarNavegacaoUniversalPorVoz(t, 'videos.html');
     if(destino){
@@ -405,9 +614,12 @@ async function processarComandoVozVideos(texto){
   }
 
   if(t.includes('postar video') || t.includes('postar vídeo') || t.includes('publicar video') || t.includes('publicar vídeo')){
-    const btn = document.getElementById('btn-postar-video-aqui');
-    if(btn && btn.style.display !== 'none'){ falarVozVideos('Abrindo pra postar vídeo.'); setTimeout(irPostarVideo, 1000); }
-    else falarVozVideos('Só empresas do Pacote Completo ou Premium, logadas, podem postar vídeo.');
+    const motivo = _motivoNaoPodePostarVideo();
+    if(motivo){ falarVozVideos(motivo); return; }
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozVideos('Indo postar o vídeo na página inicial...');
+    setTimeout(() => { window.location.href = 'index.html?voz=video'; }, 1200);
     return;
   }
 
@@ -415,7 +627,7 @@ async function processarComandoVozVideos(texto){
   if(t.includes('mais recente')){ falarVozVideos('Ordenando por mais recentes.'); mudarOrdemVideos('recentes'); return; }
   if(t.includes('premium')){ falarVozVideos('Ordenando com Premium primeiro.'); mudarOrdemVideos('premium'); return; }
 
-  if(t.includes('ler video') || t.includes('ler vídeo') || t.includes('o que tem')){
+  if(t.includes('ler video') || t.includes('ler vídeo') || t.includes('o que tem') || t.includes('quais')){
     falarVozVideos(lerVideosEmVoz());
     return;
   }
@@ -450,7 +662,7 @@ async function processarComandoVozVideos(texto){
       body: JSON.stringify({ mensagem: texto })
     });
     const dadosZeca = await respZeca.json();
-    if(respZeca.ok && dadosZeca.resposta){ falarVozVideos(dadosZeca.resposta); return; }
+    if(respZeca.ok && dadosZeca.resposta){ falarVozVideos(String(dadosZeca.resposta).replace(/[*_#`]/g, '').replace(/\s*•\s*/g, '. ')); return; }
   } catch(eZeca){ console.warn('Zeca nao respondeu no modo voz', eZeca); }
 
   falarVozVideos('Não entendi. Fala "mais vistos", "mais recentes", "postar vídeo", "excluir vídeo", ou o nome de uma página.');
@@ -461,7 +673,7 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
   setTimeout(() => iniciarModoVozVideos(), 1000);
 }
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/modo-escuro.js"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Papo">💬<span class="btn-chat-flutuante-label">Papo</span></a>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
@@ -486,6 +698,6 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
     </div>
   </div>
 
-<script src="js/zeca.js?v=20261129"></script>
+<script src="js/zeca.js?v=20261204"></script>
 </body>
 </html>

@@ -76,18 +76,38 @@ async function initFeed(){
     return;
   }
 
-  const { data: seguindo } = await supabaseClientFeed.from('seguidores').select('profissional_id').eq('user_id', session.user.id);
-  const idsSeguindo = (seguindo || []).map(s => s.profissional_id);
-
-  if(idsSeguindo.length === 0){
-    container.innerHTML = '<div class="vazio-feed">Você ainda não segue nenhuma empresa.<br>Siga empresas Premium pra ver as novidades delas aqui!</div>';
-    return;
-  }
-
-  const [{ data: stories }, { data: produtos }] = await Promise.all([
-    supabaseClientFeed.from('stories').select('*, profissionais(name)').in('profissional_id', idsSeguindo).order('created_at', { ascending: false }),
-    supabaseClientFeed.from('produtos').select('*, profissionais(name)').in('profissional_id', idsSeguindo).neq('visivel_guiazap', false).order('created_at', { ascending: false }).limit(30)
+  // Empresas que a pessoa segue + as PRÓPRIAS empresas dela. Antes só
+  // entravam as seguidas: quem publicava uma novidade não via ela aqui
+  // ("Você ainda não segue nenhuma empresa")
+  const [{ data: seguindo }, { data: minhasEmpresas }] = await Promise.all([
+    supabaseClientFeed.from('seguidores').select('profissional_id').eq('user_id', session.user.id),
+    supabaseClientFeed.from('profissionais').select('id').eq('user_id', session.user.id)
   ]);
+  const idsSeguindo = (seguindo || []).map(s => s.profissional_id);
+  const idsMinhas = (minhasEmpresas || []).map(e => e.id);
+  const ids = Array.from(new Set([...idsSeguindo, ...idsMinhas]));
+  const semNinguem = ids.length === 0;
+
+  // Não segue ninguém e não tem empresa: mostra as novidades mais recentes
+  // de todo o GuiaZap, pra página não ficar vazia
+  const consultaStories = semNinguem
+    ? supabaseClientFeed.from('stories').select('*, profissionais(name)').not('profissional_id', 'is', null).order('created_at', { ascending: false }).limit(30)
+    : supabaseClientFeed.from('stories').select('*, profissionais(name)').in('profissional_id', ids).order('created_at', { ascending: false });
+  const consultaProdutos = semNinguem
+    ? Promise.resolve({ data: [] })
+    : supabaseClientFeed.from('produtos').select('*, profissionais(name)').in('profissional_id', ids).neq('visivel_guiazap', false).order('created_at', { ascending: false }).limit(30);
+
+  const [{ data: storiesEmpresas }, { data: produtos }, { data: storiesPessoais }] = await Promise.all([
+    consultaStories,
+    consultaProdutos,
+    // As novidades pessoais da própria pessoa (sem empresa)
+    supabaseClientFeed.from('stories').select('*').eq('usuario_id', session.user.id).is('profissional_id', null).order('created_at', { ascending: false })
+  ]);
+  const stories = [...(storiesEmpresas || []), ...(storiesPessoais || []).map(s => Object.assign({}, s, { profissionais: { name: 'Você' } }))];
+
+  if(semNinguem && !document.getElementById('aviso-feed-geral')){
+    container.insertAdjacentHTML('beforebegin', '<div id="aviso-feed-geral" class="vazio-feed" style="padding:10px 0;">Você ainda não segue nenhuma empresa — aqui estão as novidades mais recentes do GuiaZap.</div>');
+  }
 
   const itensFeed = [];
 
@@ -114,7 +134,7 @@ async function initFeed(){
   itensFeed.sort((a, b) => new Date(b.data) - new Date(a.data));
 
   if(itensFeed.length === 0){
-    container.innerHTML = '<div class="vazio-feed">Nenhuma novidade ainda das empresas que você segue.</div>';
+    container.innerHTML = '<div class="vazio-feed">' + (semNinguem ? 'Ainda não tem novidade no ar. Siga empresas pra ver as novidades delas aqui!' : 'Nenhuma novidade no ar agora — nem suas, nem das empresas que você segue.') + '</div>';
     return;
   }
 
@@ -288,7 +308,7 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
   setTimeout(() => iniciarModoVozFeed(), 1000);
 }
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/modo-escuro.js"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Papo">💬<span class="btn-chat-flutuante-label">Papo</span></a>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
@@ -313,6 +333,6 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
     </div>
   </div>
 
-<script src="js/zeca.js?v=20261129"></script>
+<script src="js/zeca.js?v=20261204"></script>
 </body>
 </html>

@@ -158,6 +158,13 @@ if(window.visualViewport){
 
 function toggleZeca(){
   _zecaAberto = !_zecaAberto;
+  if(!_zecaAberto && _zecaModoVozContinuo){
+    // Fechou o painel tocando no X: termina a conversa por voz também
+    _zecaModoVozContinuo = false;
+    try{ if(_zecaReconhecimento) _zecaReconhecimento.abort(); } catch(e){}
+    const cb = _zecaAoSairModoVoz; _zecaAoSairModoVoz = null;
+    if(cb) setTimeout(cb, 300);
+  }
   const painel = document.getElementById('painel-zeca');
   painel.style.display = _zecaAberto ? 'flex' : 'none';
 
@@ -871,6 +878,11 @@ function toggleMicZeca(){
   _zecaReconhecimento.onresult = (event) => {
     const texto = event.results[0][0].transcript.trim();
 
+    if(_zecaModoVozContinuo){
+      const tNorm = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if(_ZECA_VOZ_SAIR.test(tNorm)){ sairZecaModoVoz(); return; }
+    }
+
     // Tem um card de confirmação esperando resposta E a pessoa só disse
     // "sim"/"não" (frase curta, sem mais nada junto) — confirma/cancela
     // direto, sem gastar uma chamada de IA pra isso.
@@ -892,6 +904,7 @@ function toggleMicZeca(){
 
   _zecaReconhecimento.onerror = (event) => {
     if(event.error === 'not-allowed'){
+      _zecaModoVozContinuo = false;
       alert('Preciso de permissão pro microfone pra te ouvir.');
     }
   };
@@ -899,6 +912,8 @@ function toggleMicZeca(){
   _zecaReconhecimento.onend = () => {
     _zecaOuvindo = false;
     if(botaoMic) botaoMic.classList.remove('zeca-mic-ativo');
+    // No modo conversa por voz, se ficou em silêncio, volta a ouvir
+    _zecaReouvirSeModoVoz();
   };
 
   try{ _zecaReconhecimento.start(); } catch(e){}
@@ -935,11 +950,66 @@ async function _zecaSubirVideoParaStorage(arquivo, pasta){
 }
 
 function _falarRespostaZeca(texto){
-  if(!('speechSynthesis' in window)) return;
+  if(!('speechSynthesis' in window)){ _zecaReouvirSeModoVoz(); return; }
   _zecaSynth.cancel();
-  const fala = new SpeechSynthesisUtterance(texto);
+  const limpo = typeof _limparTextoParaFalaZeca === 'function' ? _limparTextoParaFalaZeca(texto) : texto;
+  const fala = new SpeechSynthesisUtterance(limpo);
   fala.lang = 'pt-BR';
+  _zecaFalandoModoVoz = true;
+  const terminou = () => { _zecaFalandoModoVoz = false; _zecaReouvirSeModoVoz(); };
+  fala.onend = terminou;
+  fala.onerror = terminou;
   _zecaSynth.speak(fala);
+  // Alguns celulares não disparam o onend — garante que volta a ouvir
+  setTimeout(() => { if(_zecaFalandoModoVoz){ terminou(); } }, Math.max(6000, (limpo || '').length * 85));
+}
+
+// ---------- CONVERSA COM O ZECA SÓ POR VOZ ----------
+// Quando a pessoa está no modo voz de uma página e pede "falar com o Zeca",
+// o modo voz da página pausa e o Zeca assume: abre o painel, ouve, responde
+// falando e volta a ouvir sozinho (pesquisar, editar foto, gerar imagem,
+// tirar dúvida...). "Sair do Zeca" fecha e devolve a voz pra página.
+let _zecaModoVozContinuo = false;
+let _zecaAoSairModoVoz = null;
+let _zecaFalandoModoVoz = false;
+const _ZECA_VOZ_SAIR = /^(sair|sai|sair do zeca|fechar|fecha|fechar o zeca|tchau|tchau zeca|valeu zeca|voltar|volta|desligar|parar|pode fechar|obrigado zeca|so isso|e so isso)[.!\s]*$/i;
+
+function _zecaReouvirSeModoVoz(){
+  if(!_zecaModoVozContinuo || !_zecaAberto) return;
+  setTimeout(() => {
+    if(!_zecaModoVozContinuo || !_zecaAberto || _zecaOuvindo || _zecaFalandoModoVoz) return;
+    const input = document.getElementById('zeca-input');
+    if(input && input.disabled) return; // ainda esperando a resposta
+    toggleMicZeca();
+  }, 450);
+}
+
+function abrirZecaPorVoz(opcoes){
+  opcoes = opcoes || {};
+  if(!_zecaAberto && document.getElementById('painel-zeca')) toggleZeca();
+  _zecaModoVozContinuo = true;
+  _zecaAoSairModoVoz = typeof opcoes.aoSair === 'function' ? opcoes.aoSair : null;
+  const pergunta = (opcoes.pergunta || '').trim();
+  if(pergunta){
+    const input = document.getElementById('zeca-input');
+    if(input){
+      input.value = pergunta;
+      _zecaUltimaPerguntaFoiPorVoz = true;
+      enviarMensagemZeca();
+      return;
+    }
+  }
+  _falarRespostaZeca('Oi, aqui é o Zeca! Pode pedir: pesquisar uma empresa ou produto, tirar uma dúvida, criar uma imagem, editar uma foto, fazer um áudio ou vídeo. Pra foto, toca no clipe ou na câmera. Quando terminar, fala "sair do Zeca".');
+}
+
+function sairZecaModoVoz(){
+  _zecaModoVozContinuo = false;
+  try{ if(_zecaReconhecimento) _zecaReconhecimento.abort(); } catch(e){}
+  try{ _zecaSynth.cancel(); } catch(e){}
+  const cb = _zecaAoSairModoVoz;
+  _zecaAoSairModoVoz = null;
+  if(_zecaAberto && document.getElementById('painel-zeca') && !document.body.classList.contains('zeca-pagina')) toggleZeca();
+  if(cb) cb();
 }
 
 // Pega o token de sessão, se a pessoa estiver logada — reaproveita o
@@ -1975,6 +2045,9 @@ async function enviarMensagemZeca(){
     _adicionarMensagemZeca('zeca', 'Deu ruim de conexão aqui. Tenta de novo?');
   } finally {
     input.disabled = false;
-    input.focus();
+    if(!_zecaModoVozContinuo) input.focus();
+    if(_zecaModoVozContinuo && !_zecaFalandoModoVoz) _zecaReouvirSeModoVoz();
   }
 }
+window.abrirZecaPorVoz = abrirZecaPorVoz;
+window.sairZecaModoVoz = sairZecaModoVoz;

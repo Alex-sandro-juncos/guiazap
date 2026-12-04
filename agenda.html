@@ -262,7 +262,7 @@
 </div>
 
 <script src="js/modo-escuro.js"></script>
-<script src="js/notificacoes.js"></script>
+<script src="js/notificacoes.js?v=20261204"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -683,7 +683,7 @@ async function salvarStoryPapo(e){
   const profissionalId = document.getElementById('agenda-story-profissional-id').value || null;
   const empresaEscolhida = profissionalId ? meusCadastrosAgenda.find(c => c.id === profissionalId) : null;
   const plano = empresaEscolhida ? empresaEscolhida.plano : 'basico';
-  const horasDuracao = plano === 'premium' ? (24 * 7) : 24;
+  const horasDuracao = (plano === 'premium' || plano === 'vendas') ? (24 * 7) : 24;
   const expiresAt = new Date(Date.now() + horasDuracao * 60 * 60 * 1000).toISOString();
 
   const payload = {
@@ -1029,7 +1029,7 @@ window.addEventListener('pagehide', function(){
   if(_vozAgendaAtiva) localStorage.setItem('retomarModoVozAoCarregar', '1');
 });
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
 </body>

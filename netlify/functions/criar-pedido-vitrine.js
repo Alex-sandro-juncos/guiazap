@@ -133,7 +133,9 @@ exports.handler = async function (event) {
           remetente_user_id: usuario.id,
           tipo: 'texto',
           texto: `📍 Endereço pra entrega: ${String(enderecoEntrega).slice(0, 500)}`,
-          lida: false
+          lida: false,
+          enviado_por_bot: true // aviso automático: o robô da loja não deve responder "não entendi"
+
         })
       });
     }
@@ -158,8 +160,11 @@ exports.handler = async function (event) {
         conversa_id: conversaId,
         remetente_user_id: usuario.id,
         tipo: 'texto',
-        texto: `🛒 Pedido feito pela Vitrine — ${recalculo.itens.map(i => `${i.quantidade}x ${i.nome}`).join(', ')}\n💰 Total: R$ ${totalTexto} (pagamento: ${forma.texto}${temEntrega ? ', na entrega' : ', na retirada'})\n🔑 Código de confirmação: ${codigoConfirmacao}`,
-        lida: false
+        texto: `🛒 Pedido feito pela Vitrine — ${recalculo.itens.map(i => `${i.quantidade}x ${i.nome}`).join(', ')}\n💰 Total: R$ ${totalTexto} (pagamento: ${forma.texto}${temEntrega ? ', na entrega' : ', na retirada'})\n🔑 O código de confirmação fica só com quem comprou (em Minhas compras). Ele é informado na hora da entrega.`,
+        // O código NÃO vai na conversa (a loja também lê o Papo, e o
+        // código serve justamente pra provar que o cliente recebeu)
+        lida: false,
+        enviado_por_bot: true
       })
     });
     await fetch(`${SUPABASE_URL}/rest/v1/conversas?id=eq.${conversaId}`, {
