@@ -3214,10 +3214,10 @@ async function abrirFormStory(profissionalId, plano){
 
   storyLimiteFotos = ehPremiumOuVendas(plano) ? 10 : (plano === 'completo' ? 5 : 1);
   document.getElementById('story-limite-texto').textContent = ehPremiumOuVendas(plano)
-    ? 'até 10 fotos — Pacote Premium'
+    ? 'até 10 fotos ou vídeos de 5s — ' + (plano === 'vendas' ? 'Pacote Vendas' : 'Pacote Premium')
     : plano === 'completo'
-      ? 'até 5 fotos — Pacote Completo'
-      : '1 foto — Pacote Básico';
+      ? 'até 5 fotos ou vídeos de 5s — Pacote Completo'
+      : '1 foto ou vídeo de 5s — Pacote Básico';
 
   const campoProduto = document.getElementById('story-produto-campo');
   if(plano === 'vendas'){
@@ -3279,6 +3279,19 @@ async function adicionarFotoStoryPessoal(event){
   const { data } = supabaseClient.storage.from('fotos').getPublicUrl(nomeArquivo);
   storyPessoalFotosSelecionadas.push(data.publicUrl);
   msg.textContent = '';
+  renderStoryPessoalFotosPreview();
+}
+
+async function adicionarVideoStoryPessoal(event){
+  const file = event.target.files[0];
+  event.target.value = '';
+  const msg = document.getElementById('story-pessoal-foto-msg');
+  if(!file) return;
+  if(storyPessoalFotosSelecionadas.length >= 1){ msg.textContent = 'Você já escolheu sua foto ou vídeo — remova pra trocar.'; return; }
+  if(typeof prepararVideoStory !== 'function'){ msg.textContent = 'Recarrega a página e tenta de novo.'; return; }
+  const url = await prepararVideoStory(file, { supabase: supabaseClient, userId: currentUser.id, msgEl: msg });
+  if(!url) return;
+  storyPessoalFotosSelecionadas.push(url);
   renderStoryPessoalFotosPreview();
 }
 
@@ -3394,6 +3407,24 @@ async function adicionarFotoStory(event){
   const { data } = supabaseClient.storage.from('fotos').getPublicUrl(nomeArquivo);
   storyFotosSelecionadas.push(data.publicUrl);
   msg.textContent = '';
+  renderStoryFotosPreview();
+}
+
+// Vídeo curto na novidade da empresa: se passar de 5s, abre a tela pra
+// escolher o trecho antes de enviar (ver js/story-video.js)
+async function adicionarVideoStory(event){
+  const file = event.target.files[0];
+  event.target.value = '';
+  const msg = document.getElementById('story-foto-msg');
+  if(!file) return;
+  if(storyFotosSelecionadas.length >= storyLimiteFotos){
+    msg.textContent = `Seu plano permite no máximo ${storyLimiteFotos} foto${storyLimiteFotos > 1 ? 's' : ''} ou vídeo${storyLimiteFotos > 1 ? 's' : ''} por novidade.`;
+    return;
+  }
+  if(typeof prepararVideoStory !== 'function'){ msg.textContent = 'Recarrega a página e tenta de novo.'; return; }
+  const url = await prepararVideoStory(file, { supabase: supabaseClient, userId: currentUser.id, msgEl: msg });
+  if(!url) return;
+  storyFotosSelecionadas.push(url);
   renderStoryFotosPreview();
 }
 
@@ -3839,7 +3870,9 @@ function renderStorySlideAtual(){
   if(!slide){ fecharStoryViewer(); return; }
 
   document.getElementById('story-empresa-nome').textContent = slide.nome;
-  document.getElementById('story-foto').src = slide.foto;
+  const ehVideoSlide = typeof mostrarMidiaStory === 'function'
+    ? mostrarMidiaStory(document.getElementById('story-foto'), slide.foto)
+    : (document.getElementById('story-foto').src = slide.foto, false);
 
   const textoCompleto = [
     slide.produto_nome ? `🏷️ ${slide.produto_nome}${slide.produto_preco ? ' — R$ ' + slide.produto_preco : ''}` : '',
@@ -3872,7 +3905,7 @@ function renderStorySlideAtual(){
   `;
 
   clearTimeout(storyTimer);
-  storyTimer = setTimeout(() => avancarStorySlide(), 5000);
+  storyTimer = setTimeout(() => avancarStorySlide(), ehVideoSlide ? 6500 : 5000);
 }
 
 // A novidade é de quem está logado? (da própria pessoa ou de uma empresa dela)
@@ -3978,6 +4011,7 @@ async function copiarLinkStory(event){
 }
 
 function fecharStoryViewer(){
+  if(typeof pararVideosStory === 'function') pararVideosStory();
   clearTimeout(storyTimer);
   document.getElementById('story-viewer').style.display = 'none';
 }

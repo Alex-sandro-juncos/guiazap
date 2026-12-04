@@ -27,7 +27,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="css/style.css?v=20260925">
+<link rel="stylesheet" href="css/style.css?v=20261204v">
 </head>
 <body>
 <!-- Tarja de acessibilidade — o PRIMEIRO elemento da página, de propósito.
@@ -491,6 +491,10 @@
           🖼️ Escolher da galeria
           <input type="file" accept="image/*" onchange="adicionarFotoStory(event)" style="display:none;">
         </label>
+        <label class="btn-foto-opcao">
+          🎥 Vídeo (até 5s)
+          <input type="file" accept="video/*" onchange="adicionarVideoStory(event)" style="display:none;">
+        </label>
       </div>
       <span class="foto-msg" id="story-foto-msg"></span>
       <div id="story-fotos-preview" class="story-fotos-preview"></div>
@@ -524,7 +528,7 @@
 
   <form id="story-pessoal-form" onsubmit="return salvarStoryPessoal(event)" style="display:none;">
     <div class="field">
-      <label>Foto (1 foto — grátis, some em 24h)</label>
+      <label>Foto ou vídeo de até 5s (1 só — grátis, some em 24h)</label>
       <div class="foto-botoes">
         <label class="btn-foto-opcao">
           📷 Tirar foto
@@ -533,6 +537,10 @@
         <label class="btn-foto-opcao">
           🖼️ Escolher da galeria
           <input type="file" accept="image/*" onchange="adicionarFotoStoryPessoal(event)" style="display:none;">
+        </label>
+        <label class="btn-foto-opcao">
+          🎥 Vídeo (até 5s)
+          <input type="file" accept="video/*" onchange="adicionarVideoStoryPessoal(event)" style="display:none;">
         </label>
       </div>
       <span class="foto-msg" id="story-pessoal-foto-msg"></span>
@@ -713,7 +721,8 @@
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/app.js?v=20261204p"></script>
+<script src="js/story-video.js?v=20261204"></script>
+<script src="js/app.js?v=20261204v"></script>
 <script src="js/busca-por-imagem.js?v=20261204"></script>
 <script>
 if(typeof instalarBuscaPorImagem === 'function'){

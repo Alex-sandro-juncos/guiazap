@@ -15,7 +15,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="css/style.css?v=20260925">
+<link rel="stylesheet" href="css/style.css?v=20261204v">
 <style>
   html, body {
     height: 100%;
@@ -947,7 +947,9 @@ function renderStoryPapoChatSlideAtual(){
   if(!slide){ fecharStoryPapoChatViewer(); return; }
 
   document.getElementById('papo-chat-story-nome-topo').textContent = slide.nome;
-  document.getElementById('papo-chat-story-foto').src = slide.foto;
+  const ehVideoSlide = typeof mostrarMidiaStory === 'function'
+    ? mostrarMidiaStory(document.getElementById('papo-chat-story-foto'), slide.foto)
+    : (document.getElementById('papo-chat-story-foto').src = slide.foto, false);
   document.getElementById('papo-chat-story-texto-viewer').textContent = slide.texto || '';
 
   const barra = document.getElementById('papo-chat-story-progresso-barra');
@@ -958,7 +960,7 @@ function renderStoryPapoChatSlideAtual(){
   acoes.innerHTML = slide.id !== currentUserChat.id ? `<a href="${linkChat}">💬 Falar no Papo</a>` : '';
 
   clearTimeout(storyPapoChatTimer);
-  storyPapoChatTimer = setTimeout(() => avancarStoryPapoChatSlide(), 5000);
+  storyPapoChatTimer = setTimeout(() => avancarStoryPapoChatSlide(), ehVideoSlide ? 6500 : 5000);
 }
 
 function avancarStoryPapoChatSlide(){
@@ -993,6 +995,7 @@ function voltarStoryPapoChatSlide(){
 
 function fecharStoryPapoChatViewer(){
   clearTimeout(storyPapoChatTimer);
+  if(typeof pararVideosStory === 'function') pararVideosStory();
   const viewer = document.getElementById('papo-chat-story-viewer');
   if(viewer) viewer.classList.remove('aberto');
 }
@@ -4114,5 +4117,6 @@ document.addEventListener('DOMContentLoaded', function(){
 
 <script src="js/modo-escuro.js"></script>
 <script src="js/debug-console.js"></script>
+<script src="js/story-video.js?v=20261204"></script>
 </body>
 </html>

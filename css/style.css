@@ -1716,3 +1716,29 @@ body.dark-mode .btn-modo-escuro-solto { background: #333; color: #f0d020; border
   white-space: nowrap;
 }
 .gz-cross-nav a:hover { border-color: #999; color: #222; }
+/* Zeca em tela cheia no celular: o painel pequeno no meio deixava a
+   conversa espremida e a página aparecendo por trás */
+@media (max-width: 700px){
+  #painel-zeca {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 2147483000;
+  }
+  #painel-zeca .zeca-cabecalho { padding-top: max(14px, env(safe-area-inset-top)); }
+  #painel-zeca .zeca-rodape { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .zeca-msg { font-size: 1rem; max-width: 90%; }
+}
+
+/* Vídeo curto nas novidades: miniaturas e visualizador iguais à foto */
+.story-bolinha video { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; border: 3px solid; border-image: linear-gradient(45deg, #e91e63, #ff9800, #ffc107) 1; }
+.story-foto-mini video { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
+video.story-foto { width: 100%; height: 100%; object-fit: contain; background: #000; }

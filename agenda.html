@@ -12,7 +12,7 @@
 
 <meta name="description" content="Seus contatos salvos e bloqueados no GuiaZap.">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
-<link rel="stylesheet" href="css/style.css?v=20260925">
+<link rel="stylesheet" href="css/style.css?v=20261204v">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <style>
   .agenda-header { background: #6b46c1; padding: 24px 15px 18px; text-align: center; color: white; }
@@ -206,6 +206,10 @@
         <label class="btn-foto-opcao">
           🖼️ Escolher da galeria
           <input type="file" accept="image/*" onchange="adicionarFotoStoryPapo(event)" style="display:none;">
+        </label>
+        <label class="btn-foto-opcao">
+          🎥 Vídeo (até 5s)
+          <input type="file" accept="video/*" onchange="adicionarVideoStoryPapo(event)" style="display:none;">
         </label>
       </div>
       <span class="foto-msg" id="agenda-story-foto-msg"></span>
@@ -638,7 +642,7 @@ async function adicionarFotoStoryPapo(event){
   const selectEmpresa = document.getElementById('agenda-story-profissional-id');
   const empresaEscolhida = selectEmpresa && selectEmpresa.value ? meusCadastrosAgenda.find(c => c.id === selectEmpresa.value) : null;
   const plano = empresaEscolhida ? empresaEscolhida.plano : null;
-  const limite = plano === 'premium' ? 10 : (plano === 'completo' ? 5 : 1);
+  const limite = (plano === 'premium' || plano === 'vendas') ? 10 : (plano === 'completo' ? 5 : 1);
 
   if(storyPapoFotosSelecionadas.length >= limite){
     msg.textContent = `Seu plano permite no máximo ${limite} foto${limite > 1 ? 's' : ''}.`;
@@ -656,6 +660,23 @@ async function adicionarFotoStoryPapo(event){
   const { data } = supabaseClientAgenda.storage.from('fotos').getPublicUrl(nomeArquivo);
   storyPapoFotosSelecionadas.push(data.publicUrl);
   msg.textContent = '';
+  renderStoryPapoFotosPreview();
+}
+
+async function adicionarVideoStoryPapo(event){
+  const file = event.target.files[0];
+  event.target.value = '';
+  const msg = document.getElementById('agenda-story-foto-msg');
+  if(!file) return;
+  const selectEmpresa = document.getElementById('agenda-story-profissional-id');
+  const empresaEscolhida = selectEmpresa && selectEmpresa.value ? meusCadastrosAgenda.find(c => c.id === selectEmpresa.value) : null;
+  const plano = empresaEscolhida ? empresaEscolhida.plano : null;
+  const limite = (plano === 'premium' || plano === 'vendas') ? 10 : (plano === 'completo' ? 5 : 1);
+  if(storyPapoFotosSelecionadas.length >= limite){ msg.textContent = `Seu plano permite no máximo ${limite} foto${limite > 1 ? 's ou vídeos' : ' ou vídeo'}.`; return; }
+  if(typeof prepararVideoStory !== 'function'){ msg.textContent = 'Recarrega a página e tenta de novo.'; return; }
+  const url = await prepararVideoStory(file, { supabase: supabaseClientAgenda, userId: currentUserAgenda.id, msgEl: msg });
+  if(!url) return;
+  storyPapoFotosSelecionadas.push(url);
   renderStoryPapoFotosPreview();
 }
 
@@ -772,7 +793,9 @@ function renderStoryPapoSlideAtual(){
   if(!slide){ fecharStoryPapoViewer(); return; }
 
   document.getElementById('agenda-story-nome-topo').textContent = slide.nome;
-  document.getElementById('agenda-story-foto').src = slide.foto;
+  const ehVideoSlide = typeof mostrarMidiaStory === 'function'
+    ? mostrarMidiaStory(document.getElementById('agenda-story-foto'), slide.foto)
+    : (document.getElementById('agenda-story-foto').src = slide.foto, false);
   document.getElementById('agenda-story-texto-viewer').textContent = slide.texto || '';
 
   const barra = document.getElementById('agenda-story-progresso-barra');
@@ -783,7 +806,7 @@ function renderStoryPapoSlideAtual(){
   acoes.innerHTML = slide.id !== currentUserAgenda.id ? `<a href="${linkChat}">💬 Falar no Papo</a>` : '';
 
   clearTimeout(storyPapoTimer);
-  storyPapoTimer = setTimeout(() => avancarStoryPapoSlide(), 5000);
+  storyPapoTimer = setTimeout(() => avancarStoryPapoSlide(), ehVideoSlide ? 6500 : 5000);
 }
 
 function avancarStoryPapoSlide(){
@@ -818,6 +841,7 @@ function voltarStoryPapoSlide(){
 
 function fecharStoryPapoViewer(){
   clearTimeout(storyPapoTimer);
+  if(typeof pararVideosStory === 'function') pararVideosStory();
   document.getElementById('agenda-story-viewer').classList.remove('aberto');
 }
 
@@ -1032,5 +1056,6 @@ window.addEventListener('pagehide', function(){
 <script src="js/comandos-navegacao-voz.js?v=20261204"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
+<script src="js/story-video.js?v=20261204"></script>
 </body>
 </html>
