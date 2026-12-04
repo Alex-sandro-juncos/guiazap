@@ -784,6 +784,14 @@ function abrirStorySeVindoDoProduto(){
       onProdutoStoryChange();
     }
   }, 600);
+  // Veio da Vitrine por voz: avisa o que fazer agora
+  const nomeFalado = localStorage.getItem('falarAoAbrirStoryVoz');
+  if(nomeFalado){
+    localStorage.removeItem('falarAoAbrirStoryVoz');
+    setTimeout(() => {
+      if(typeof falarVozIndex === 'function') falarVozIndex('Abri o Story com ' + nomeFalado + '. A foto e o produto já estão aí. Se quiser, escreve um texto e toca em Publicar novidade.');
+    }, 2800);
+  }
 }
 
 let avaliacoesDetalhadas = {};
@@ -5889,6 +5897,8 @@ async function tratarAcaoEmpresaEmFocoIndex(transcricao){
     return true;
   }
   if(/^(enviar|envia|mandar|manda)( no| pelo)? (chat|papo)$/.test(t)){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
     falarVozIndex('Abrindo o Papo pra mandar o contato de ' + e.name + '...');
     setTimeout(() => compartilharNoChat(window.location.origin + '/index.html?p=' + e.id, e.name), 1500);
     return true;

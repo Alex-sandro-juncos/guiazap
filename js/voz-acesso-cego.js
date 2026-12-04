@@ -22,7 +22,7 @@ function prepararAcessoVozCego(iniciarFn){
     // conversa terminar de abrir, e falar "zero conversas" mesmo com uma
     // conversa específica sendo aberta bem naquele instante.
     const params = new URLSearchParams(window.location.search);
-    const abrindoAlgoEspecifico = params.get('empresa') || params.get('pessoa');
+    const abrindoAlgoEspecifico = params.get('empresa') || params.get('pessoa') || params.get('compartilhar');
     setTimeout(iniciarFn, abrindoAlgoEspecifico ? 2200 : 800);
   }
 }

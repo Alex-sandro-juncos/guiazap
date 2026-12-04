@@ -1346,7 +1346,9 @@ async function enviarConteudoCompartilhado(conversaId){
   conversaAtual = null;
   fecharOverlayCompartilhar();
   window.history.replaceState({}, '', window.location.pathname);
-  alert('Enviado!');
+  // Com o modo voz ligado, avisa falando (o alert travava a escuta)
+  if(window._vozPapoAtiva && typeof falarVozPapo === 'function') falarVozPapo('Enviado! Quer fazer mais alguma coisa?');
+  else alert('Enviado!');
   carregarListaConversas();
 }
 
@@ -4031,9 +4033,9 @@ window.addEventListener('appinstalled', () => {
 
 <script src="js/papo-acessibilidade.js"></script>
 <script src="js/voz-biometria.js"></script>
-<script src="js/voz-acesso-cego.js"></script>
+<script src="js/voz-acesso-cego.js?v=20261130"></script>
 <script src="js/comandos-navegacao-voz.js?v=20261130e"></script>
-<script src="js/papo-voz.js?v=20261129"></script>
+<script src="js/papo-voz.js?v=20261130"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function(){
   if(typeof prepararAcessoVozCego === 'function'){

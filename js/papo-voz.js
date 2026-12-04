@@ -243,6 +243,8 @@ function iniciarModoVozPapo(retomandoAutomaticamente){
   // decidir o que falar — sem isso, corria o risco de dizer "zero
   // conversas" bem no instante em que uma conversa estava sendo aberta.
   const _falarSaudacaoPapo = () => {
+    // Veio pra mandar um produto/contato ("enviar no chat"): pergunta pra quem
+    if(_overlayCompartilharAbertoPapo()){ _falarOpcoesCompartilharPapo(); return; }
     _estadoVozPapo.etapa = conversaAtual ? 'conversa' : 'lista';
     if(conversaAtual){
       falarVozPapo('Papo. Conversa aberta com ' + (outroLadoNomeAtual || 'contato') + '. Diga atendimento por voz pra fazer um pedido falando naturalmente, ou falar, ouvir, ligar, voltar.');
@@ -438,10 +440,73 @@ function acharConversaPorNome(fala){
   return null;
 }
 
+// ---- "Enviar pra quem?" por voz -------------------------------------
+// Quando chega no Papo pra mandar um produto ou contato, a janela de
+// escolher a conversa abre. Antes não dava pra escolher falando e o modo
+// voz ficava parado; agora ele fala os nomes e entende a escolha.
+function _overlayCompartilharAbertoPapo(){
+  const o = document.getElementById('overlay-compartilhar');
+  return !!(o && o.classList.contains('aberto'));
+}
+
+function _itensCompartilharPapo(){
+  return Array.from(document.querySelectorAll('#compartilhar-lista-conversas .item-conversa')).map(el => {
+    const n = el.querySelector('.nome-conversa');
+    return { el, nome: (n ? n.textContent : el.textContent).trim() };
+  }).filter(x => x.nome);
+}
+
+function _falarOpcoesCompartilharPapo(tentativa){
+  tentativa = tentativa || 0;
+  const itens = _itensCompartilharPapo();
+  const titulo = (document.getElementById('compartilhar-preview') || {}).textContent || 'isso';
+  if(!itens.length && tentativa < 10){ setTimeout(() => _falarOpcoesCompartilharPapo(tentativa + 1), 500); return; }
+  if(!itens.length){ falarVozPapo('Você ainda não tem conversas pra mandar ' + titulo + '. Toca em adicionar novo contato por código.'); return; }
+  const nomes = [...new Set(itens.map(i => i.nome))];
+  falarVozPapo('Pra quem você quer mandar ' + titulo + '? ' + (nomes.length <= 10 ? nomes.join(', ') : nomes.slice(0, 10).join(', ') + ', e mais ' + (nomes.length - 10)) + '. Fala o nome, ou "cancelar".');
+}
+
+// Devolve true se tratou a fala (só quando a janela está aberta)
+function tratarFalaCompartilharPapo(transcricao){
+  if(!_overlayCompartilharAbertoPapo()) return false;
+  const t = normalizarVozPapo(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if(/^(cancelar|cancela|sair|nao|esquece|deixa pra la|voltar)\b/.test(t)){
+    if(typeof fecharOverlayCompartilhar === 'function') fecharOverlayCompartilhar();
+    falarVozPapo('Ok, não mandei.');
+    return true;
+  }
+  if(/^(quem|lista|listar|repete|repetir|opcoes|quais)/.test(t)){ _falarOpcoesCompartilharPapo(); return true; }
+  const fala = t.replace(/\b(pra|para|pro|o|a|mandar|manda|enviar|envia|pro|com|no|na)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!fala) return true;
+  const itens = _itensCompartilharPapo();
+  const norm = x => normalizarVozPapo(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  let achados = itens.filter(i => norm(i.nome) === fala);
+  if(!achados.length) achados = itens.filter(i => norm(i.nome).includes(fala) || fala.includes(norm(i.nome)));
+  if(!achados.length){
+    const palavras = fala.split(' ').filter(w => w.length > 2);
+    achados = itens.filter(i => palavras.length && palavras.every(w => norm(i.nome).includes(w)));
+  }
+  // nomes repetidos (ex: duas conversas com a mesma pessoa) contam como um
+  const nomesUnicos = [...new Set(achados.map(a => norm(a.nome)))];
+  if(nomesUnicos.length === 1){
+    falarVozPapo('Mandando pra ' + achados[0].nome + '...');
+    achados[0].el.click();
+    return true;
+  }
+  if(nomesUnicos.length > 1){
+    falarVozPapo('Tem mais de um: ' + [...new Set(achados.map(a => a.nome))].join(', ') + '. Fala o nome completo.');
+    return true;
+  }
+  falarVozPapo('Não achei ' + fala + ' nas suas conversas. Fala o nome de novo, ou "cancelar".');
+  return true;
+}
+
 async function processarComandoVozPapo(transcricao){
   if(_vozPapoSynth) try{ _vozPapoSynth.cancel(); } catch(e){}
   _vozPapoFalando = false;
   const t = normalizarVozPapo(transcricao);
+
+  if(tratarFalaCompartilharPapo(transcricao)) return;
 
   // Prioridade MÁXIMA: se estamos esperando o PIN pra desativar o modo
   // intérprete, essa fala é o PIN — nada mais é processado. Proteção

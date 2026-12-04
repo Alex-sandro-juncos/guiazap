@@ -3399,7 +3399,7 @@ function _destinoCompartilharDaFalaV(t){
   if(/facebook|face\b/.test(t)) return 'facebook';
   if(/telegram/.test(t)) return 'telegram';
   if(/twitter|\bx\b/.test(t) && /twitter/.test(t)) return 'twitter';
-  if(/story|stories|storie|novidade/.test(t)) return 'story';
+  if(/\b(story|stories|storie|storys|estori|estoris|estory|estorie|estoria|estorias|historia|historias|istori|stor)\b|novidade/.test(t)) return 'story';
   if(/\bchat\b|papo/.test(t)) return 'chat';
   if(/copiar|copia|link/.test(t)) return 'link';
   return null;
@@ -3441,12 +3441,22 @@ async function _executarCompartilharV(p, destino){
     return;
   }
   if(destino === 'chat'){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
     falarVozVitrine('Abrindo o Papo pra mandar ' + p.nome + '...');
     setTimeout(() => compartilharProdutoNoChat(p.id, p.nome), 1500);
     return;
   }
   if(destino === 'story'){
-    falarVozVitrine('Abrindo o story com ' + p.nome + '...');
+    // Story é da empresa: só dá pra postar produto que é seu (antes, com
+    // produto de outra empresa, ia pra página inicial e não acontecia nada)
+    if(!(currentUserV && p.profissionais && p.profissionais.user_id === currentUserV.id)){
+      falarVozVitrine('O Story é pra divulgar os produtos da sua própria empresa. Esse é de ' + ((p.profissionais && p.profissionais.name) || 'outra empresa') + '. Pra divulgar ele, fala "compartilhar no WhatsApp".');
+      return;
+    }
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    localStorage.setItem('falarAoAbrirStoryVoz', p.nome);
+    falarVozVitrine('Abrindo o Story com ' + p.nome + '...');
     setTimeout(() => colocarProdutoNoStory(p.id, p.profissional_id), 1500);
     return;
   }
@@ -3495,7 +3505,7 @@ async function tratarCompartilharPorVozV(transcricao){
   }
 
   const pedeCompartilhar = /^(eu )?(quero |queria )?(compartilhar|compartilha|compartilhe|divulgar)\b/.test(t)
-    || /^(mandar|manda|enviar|envia|colocar|coloca|postar|posta)\b.*\b(no|na|pelo|pela|pro) (whats ?app|zap|facebook|telegram|chat|papo|story|stories)\b/.test(t);
+    || /^(mandar|manda|enviar|envia|colocar|coloca|postar|posta)\b.*\b(no|na|pelo|pela|pro) (whats ?app|zap|facebook|telegram|chat|papo|story|stories|storie|estori|estory|estoria|historia)\b/.test(t);
   if(!pedeCompartilhar) return false;
 
   const destino = _destinoCompartilharDaFalaV(t);
@@ -3656,7 +3666,7 @@ function _opcoesProdutoFalaV(p){
     else op.push('comprar');
   }
   if(p.profissionais && p.profissionais.whatsapp) op.push('chamar no WhatsApp');
-  op.push('compartilhar', 'enviar no chat', 'colocar no story', 'favoritar', 'avaliar');
+  op.push('compartilhar', 'enviar no chat', 'favoritar', 'avaliar');
   if(_ehDonoDoProdutoV(p)) op.push('editar', 'excluir', 'ver denúncias');
   else op.push('denunciar');
   return 'Dá pra: ' + op.slice(0, -1).join(', ') + ', ou ' + op[op.length - 1] + '.';
@@ -3729,7 +3739,7 @@ async function tratarAcaoProdutoEmFocoV(transcricao){
     return true;
   }
   if(/^(enviar|envia|mandar|manda)( no| pelo)? (chat|papo)$/.test(t)){ await _executarCompartilharV(p, 'chat'); return true; }
-  if(/^(colocar|coloca|postar|posta)( no| nos)? (story|stories|storie)$/.test(t)){ await _executarCompartilharV(p, 'story'); return true; }
+  if(/^(colocar|coloca|postar|posta|compartilhar|compartilha|mandar|manda|por|botar|bota)( no| nos| na| nas| pro| pra)? (meu |minha )?(story|stories|storie|storys|estori|estoris|estory|estorie|estoria|estorias|historia|historias|istori|stor)$/.test(t)){ await _executarCompartilharV(p, 'story'); return true; }
   if(/^(favoritar|favorita|salvar nos favoritos|adicionar aos favoritos|desfavoritar|tirar dos favoritos)$/.test(t)){
     const ja = favoritosProdutos.has(p.id);
     toggleFavoritoProduto(p.id);
