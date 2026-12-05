@@ -5156,7 +5156,11 @@ function _criarReconhecimentoIndex(SpeechRecognitionApi){
     const _resultadoIndex = event.results[event.results.length - 1];
     // Falando a senha: usa o que foi ouvido do jeito que veio (sem "corrigir"
     // pra nome de empresa) e não mostra na tela
-    const falandoSenha = (typeof _estadoSenhaVozIndex !== 'undefined' && _estadoSenhaVozIndex && _estadoSenhaVozIndex.etapa !== 'soletrar')
+    // Falando o PIN pra destravar o modo somente voz também: usa o que veio
+    // do jeito que veio (antes era "corrigido" pra nome de empresa e os
+    // números se perdiam) e esconde na tela
+    const falandoSenha = (typeof _aguardandoPinParaDestravarIndex !== 'undefined' && _aguardandoPinParaDestravarIndex)
+      || (typeof _estadoSenhaVozIndex !== 'undefined' && _estadoSenhaVozIndex && _estadoSenhaVozIndex.etapa !== 'soletrar')
       || (typeof _estadoLoginVozIndex !== 'undefined' && _estadoLoginVozIndex && (_estadoLoginVozIndex.etapa === 'senha' || _estadoLoginVozIndex.etapa === 'pin'));
     const falandoEmail = typeof _estadoLoginVozIndex !== 'undefined' && _estadoLoginVozIndex && /email/.test(_estadoLoginVozIndex.etapa);
     const transcricao = (falandoSenha || falandoEmail) ? _resultadoIndex[0].transcript.trim() : (typeof melhorTranscricaoVoz === 'function')
@@ -5972,7 +5976,7 @@ async function processarComandoDesativarSomenteVozIndex(transcricao){
   }
 
   if(!_aguardandoPinParaDestravarIndex){
-    falarVozIndex('Pra desativar o bloqueio, fala seu PIN de voz.');
+    falarVozIndex('Pra desativar o bloqueio, fala seu PIN de voz, um número de cada vez.');
     _aguardandoPinParaDestravarIndex = true;
     return;
   }
@@ -5980,11 +5984,19 @@ async function processarComandoDesativarSomenteVozIndex(transcricao){
   const pinFalado = (typeof juntarDigitosFaladosComum === 'function')
     ? juntarDigitosFaladosComum(transcricao, 'pin_index', 4)
     : extrairDigitosDaFalaIndex(transcricao);
-  if(pinFalado === null) return; // falou só um pedaço — espera o resto
-  if(!pinFalado || pinFalado.length < 4){
-    falarVozIndex('Não entendi o PIN. Fala os números de novo, ou fala "cancelar".');
+  if(pinFalado === null){
+    // falou só um pedaço — avisa quantos já ouviu (antes ficava calado e
+    // parecia que não estava ouvindo)
+    const n = (typeof _digitosParciaisComum !== 'undefined' && _digitosParciaisComum.digitos) ? _digitosParciaisComum.digitos.length : 0;
+    document.getElementById('voz-index-transcricao').textContent = '🔒 PIN: ' + '•'.repeat(n);
+    falarVozIndex('Ouvi ' + n + (n === 1 ? ' número' : ' números') + '. Fala o resto.');
     return;
   }
+  if(!pinFalado || pinFalado.length < 4){
+    falarVozIndex('Não ouvi os números do PIN. Fala devagar, um número de cada vez, tipo "um, dois, três, quatro". Ou fala "cancelar".');
+    return;
+  }
+  document.getElementById('voz-index-transcricao').textContent = '🔒 Conferindo o PIN...';
 
   try{
     const { data: { session } } = await supabaseClient.auth.getSession();

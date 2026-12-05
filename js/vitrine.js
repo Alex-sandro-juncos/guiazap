@@ -3453,10 +3453,14 @@ function _criarReconhecimentoVitrine(SpeechRecognitionApi){
     const _nomesVitrine = (produtos || []).map(p => p.nome)
       .concat((produtos || []).map(p => p.profissionais && p.profissionais.name).filter(Boolean))
       .concat(carrinhoV.map(i => i.nome));
-    const transcricao = (typeof melhorTranscricaoVoz === 'function')
+    // Falando um PIN: usa o que veio do jeito que veio (sem "corrigir" pra
+    // nome de produto, o que fazia os números se perderem) e esconde na tela
+    const _falandoPinV = (typeof _aguardandoPinParaDestravarVitrine !== 'undefined' && _aguardandoPinParaDestravarVitrine)
+      || (typeof _estadoFinalizacaoVoz !== 'undefined' && _estadoFinalizacaoVoz && /^(pin|cvv)$/.test(_estadoFinalizacaoVoz.etapa || ''));
+    const transcricao = (!_falandoPinV && typeof melhorTranscricaoVoz === 'function')
       ? melhorTranscricaoVoz(_resultadoVitrine, _nomesVitrine)
       : _resultadoVitrine[0].transcript.trim();
-    document.getElementById('voz-vitrine-transcricao').textContent = '🗣️ "' + transcricao + '"';
+    document.getElementById('voz-vitrine-transcricao').textContent = _falandoPinV ? '🔒 (número escondido)' : '🗣️ "' + transcricao + '"';
 
     if(_aguardandoAtivacaoVitrine){
       const textoNorm = normalizarTextoV(transcricao);
@@ -5886,9 +5890,14 @@ async function processarComandoDesativarSomenteVoz(transcricao){
   }
 
   const pinFalado = juntarDigitosFaladosV(transcricao, 'pin_destravar', 4);
-  if(pinFalado === null) return; // veio só um pedaço — espera o resto
+  if(pinFalado === null){
+    // veio só um pedaço — avisa quantos já ouviu, pra não parecer surdo
+    const n = (typeof _digitosParciaisV !== 'undefined' && _digitosParciaisV.digitos) ? _digitosParciaisV.digitos.length : 0;
+    falarVozVitrine(n ? 'Ouvi ' + n + (n === 1 ? ' número' : ' números') + '. Fala o resto.' : 'Fala o resto do PIN.');
+    return;
+  }
   if(!pinFalado || pinFalado.length < 4){
-    falarVozVitrine('Não entendi o PIN. Fala os números de novo, ou fala "cancelar".');
+    falarVozVitrine('Não ouvi os números do PIN. Fala devagar, um número de cada vez, tipo "um, dois, três, quatro". Ou fala "cancelar".');
     return;
   }
 
