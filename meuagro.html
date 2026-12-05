@@ -48,7 +48,7 @@
   }
   .agro-secao-btn.ativa { background: #4a7a2a; color: white; border-color: #4a7a2a; }
 
-  .agro-abas { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
+  .agro-abas { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
   .agro-aba {
     flex-shrink: 0;
     padding: 8px 14px;
@@ -160,6 +160,7 @@
     <button type="button" class="agro-secao-btn" data-secao="producao" onclick="agroTrocarSecao('producao')">🌾 Produção</button>
     <button type="button" class="agro-secao-btn" data-secao="bens" onclick="agroTrocarSecao('bens')">🚜 Bens</button>
     <button type="button" class="agro-secao-btn" data-secao="talhoes" onclick="agroTrocarSecao('talhoes')">🗺️ Talhões</button>
+    <button type="button" class="agro-secao-btn" data-secao="equipe" onclick="agroTrocarSecao('equipe')">👥 Equipe</button>
     <button type="button" class="agro-secao-btn" data-secao="documentos" onclick="agroTrocarSecao('documentos')">📁 Documentos</button>
   </div>
 
@@ -182,6 +183,17 @@
     <div class="agro-form-add" id="agro-card-categorias" style="display:none;">
       <h3 style="font-size:0.85rem;">📊 Gastos por categoria</h3>
       <div id="agro-categorias-lista"></div>
+    </div>
+
+    <div class="agro-form-add" id="agro-card-contas" style="display:none;">
+      <h3 style="font-size:0.9rem;">📅 Contas a pagar e a receber</h3>
+      <div id="agro-contas-resumo" style="font-size:0.82rem; margin-bottom:6px;"></div>
+      <div id="agro-contas-lista"></div>
+    </div>
+
+    <div class="agro-form-add" id="agro-card-maquinas" style="display:none;">
+      <h3 style="font-size:0.85rem;">🚜 Custo por máquina e veículo</h3>
+      <div id="agro-maquinas-lista"></div>
     </div>
 
     <div class="agro-form-add">
@@ -224,6 +236,25 @@
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-categoria" placeholder="Categoria (opcional)">
       </div>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-novo-maquina" list="agro-maquinas-sugestoes" placeholder="🚜 Máquina, veículo ou funcionário (opcional)">
+      </div>
+      <datalist id="agro-maquinas-sugestoes"></datalist>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-novo-horas" placeholder="Horas (máquina ou pessoa)" inputmode="decimal">
+        <input type="text" id="agro-novo-litros" placeholder="Litros de diesel (opcional)" inputmode="decimal">
+      </div>
+      <div class="agro-form-linha">
+        <select id="agro-novo-talhao" aria-label="Talhão"><option value="">🗺️ Talhão (opcional — de qual área foi)</option></select>
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; margin:6px 0;">
+        <input type="checkbox" id="agro-novo-pendente" style="width:20px; height:20px;" onchange="document.getElementById('agro-novo-venc-linha').style.display = this.checked ? '' : 'none'">
+        Ainda não foi pago — é conta a pagar / a receber
+      </label>
+      <div id="agro-novo-venc-linha" style="display:none; margin:4px 0 8px;">
+        <label for="agro-novo-vencimento" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">⏰ Vencimento</label>
+        <input type="date" id="agro-novo-vencimento" aria-label="Vencimento" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+      </div>
       <div style="margin:8px 0;">
         <label for="agro-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
         <input type="date" id="agro-novo-data" aria-label="Data da negociação" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
@@ -237,12 +268,26 @@
   <div id="agro-secao-producao" style="display:none;">
     <div class="agro-form-add">
       <h3>Registrar produção</h3>
+      <div class="agro-vazio" style="padding:0 0 8px; text-align:left; font-size:0.8rem;">Escreve a cultura e quanto colheu. A safra é criada sozinha (ex: "Milho 2026") se ainda não tiver. Escolhendo o talhão, aparece a produtividade por área.</div>
       <div class="agro-form-linha">
         <input type="text" id="agro-prod-cultura" placeholder="Cultura (ex: milho)">
       </div>
       <div class="agro-form-linha">
+        <select id="agro-prod-talhao" aria-label="Talhão da colheita"><option value="">🗺️ Talhão (opcional)</option></select>
+      </div>
+      <div class="agro-form-linha">
         <input type="text" id="agro-prod-quantidade" placeholder="Quantidade" inputmode="decimal">
-        <input type="text" id="agro-prod-unidade" placeholder="Unidade (ex: sc)" value="sc">
+        <select id="agro-prod-unidade" aria-label="Unidade">
+          <option value="sc">sacas (60 kg)</option>
+          <option value="kg">quilos (kg)</option>
+          <option value="t">toneladas (t)</option>
+          <option value="@">arrobas (@)</option>
+          <option value="L">litros (L)</option>
+          <option value="cab">cabeças</option>
+          <option value="cx">caixas</option>
+          <option value="dz">dúzias</option>
+          <option value="un">unidades</option>
+        </select>
       </div>
       <button type="button" class="agro-btn-add" id="agro-btn-prod-add" onclick="agroAdicionarProducao()">Registrar</button>
     </div>
@@ -273,16 +318,61 @@
 
   <div id="agro-secao-talhoes" style="display:none;">
     <div class="agro-form-add">
+      <a href="agro-mapa.html" class="agro-btn-add" style="display:block; text-align:center; text-decoration:none; margin-bottom:12px; background:#2f5a17;">🗺️ Mapa da fazenda — desenhar ou caminhar com o GPS</a>
+      <div style="margin-bottom:12px;">
+        <label for="agro-medida-area" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📏 Medida de área que você usa</label>
+        <select id="agro-medida-area" onchange="agroTrocarMedida(this.value)" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem;"></select>
+      </div>
       <h3>Cadastrar talhão</h3>
       <div class="agro-form-linha">
         <input type="text" id="agro-talhao-nome" placeholder="Nome (ex: Talhão 3, Fundo da mata)">
       </div>
       <div class="agro-form-linha">
-        <input type="text" id="agro-talhao-area" placeholder="Área em hectares (opcional)" inputmode="decimal">
+        <input type="text" id="agro-talhao-area" placeholder="Área (opcional)" inputmode="decimal">
       </div>
       <button type="button" class="agro-btn-add" id="agro-btn-talhao-add" onclick="agroAdicionarTalhao()">Cadastrar</button>
     </div>
     <div id="agro-lista-talhoes"></div>
+    <div class="agro-form-add" id="agro-card-resultado-talhoes" style="display:none; margin-top:12px;">
+      <h3 style="font-size:0.9rem;">📊 Resultado por talhão</h3>
+      <div class="agro-vazio" style="padding:0 0 8px; text-align:left; font-size:0.78rem;">Do período e da safra escolhidos lá em cima. Conta os lançamentos em que você escolheu o talhão.</div>
+      <div id="agro-resultado-talhoes"></div>
+    </div>
+  </div>
+
+  <div id="agro-secao-equipe" style="display:none;">
+    <div class="agro-form-add">
+      <h3>Novo funcionário</h3>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-colab-nome" placeholder="Nome">
+        <input type="text" id="agro-colab-funcao" placeholder="Função (ex: tratorista, ordenhador)">
+      </div>
+      <div class="agro-form-linha">
+        <select id="agro-colab-tipo-pagamento" aria-label="Como recebe">
+          <option value="mensal">Salário mensal</option>
+          <option value="diaria">Diária</option>
+          <option value="hora">Por hora</option>
+          <option value="empreitada">Empreitada</option>
+        </select>
+        <input type="text" id="agro-colab-valor" placeholder="Valor (R$)" inputmode="decimal">
+      </div>
+      <div class="agro-form-linha">
+        <select id="agro-colab-contrato" aria-label="Tipo de contrato">
+          <option value="">Contrato (opcional)</option>
+          <option value="clt">Registrado (CLT)</option>
+          <option value="safrista">Safrista</option>
+          <option value="diarista">Diarista</option>
+          <option value="parceiro">Parceiro / meeiro</option>
+          <option value="familiar">Familiar</option>
+        </select>
+        <input type="text" id="agro-colab-horas" placeholder="Horas por semana (opcional)" inputmode="decimal">
+      </div>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-colab-telefone" placeholder="Telefone (opcional)" inputmode="tel">
+      </div>
+      <button type="button" class="agro-btn-add" id="agro-colab-btn" onclick="agroAdicionarColaborador()">Cadastrar</button>
+    </div>
+    <div id="agro-lista-equipe"></div>
   </div>
 
   <div id="agro-secao-documentos" style="display:none;">
@@ -312,6 +402,7 @@
   <div class="agro-zeca-dica">💬 Também dá pra lançar e consultar falando com o <a href="zeca.html">Zeca</a> — "gastei 500 em adubo".</div>
 </div>
 
+<script src="js/categorias-auto.js?v=20261204a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientAgro = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -374,6 +465,9 @@ async function initAgro(){
   await agroCarregarSafras();
   await agroCarregarLancamentos();
   agroAplicarModoSimples();
+  agroIniciarMedida();
+  agroCarregarTalhoes();
+  agroCarregarEquipe(true);
 }
 
 async function agroCarregarSafras(){
@@ -391,7 +485,8 @@ function agroTrocarPropriedade(){
     agroCarregarProducao();
     agroCarregarBens();
     agroTalhoes = [];
-    if(document.getElementById('agro-secao-talhoes').style.display !== 'none') agroCarregarTalhoes();
+    agroCarregarTalhoes();
+    agroCarregarEquipe(true);
   });
 }
 
@@ -408,6 +503,9 @@ function agroTrocarSecao(secao){
   document.getElementById('agro-secao-bens').style.display = secao === 'bens' ? '' : 'none';
   document.getElementById('agro-secao-talhoes').style.display = secao === 'talhoes' ? '' : 'none';
   document.getElementById('agro-secao-documentos').style.display = secao === 'documentos' ? '' : 'none';
+  document.getElementById('agro-secao-equipe').style.display = secao === 'equipe' ? '' : 'none';
+  if(secao === 'equipe') agroCarregarEquipe();
+  if(secao === 'talhoes') agroRenderResultadoTalhoes();
   if(secao === 'producao' && !agroProducoes.length) agroCarregarProducao();
   if(secao === 'bens' && !agroBens.length) agroCarregarBens();
   if(secao === 'talhoes' && !agroTalhoes.length) agroCarregarTalhoes();
@@ -419,7 +517,7 @@ function agroTrocarSecao(secao){
 // que costumam ser cadastro pontual, não uso diário) deixando só
 // Finanças e Produção visíveis. Só esconde/mostra botões já existentes,
 // não muda dado nem comportamento por baixo.
-const AGRO_SECOES_AVANCADAS = ['bens', 'talhoes', 'documentos'];
+const AGRO_SECOES_AVANCADAS = ['bens', 'talhoes', 'equipe', 'documentos'];
 function agroModoSimplesAtivo(){
   try{ return localStorage.getItem('gz-modo-simples') === '1'; }catch(e){ return false; }
 }
@@ -467,11 +565,79 @@ async function agroCarregarLancamentos(){
   if(intervalo){ query = query.gte('data', intervalo.inicio).lte('data', intervalo.fim); }
   if(agroSafraAtual){ query = query.eq('safra_id', agroSafraAtual); }
   const { data } = await query;
-  agroLancamentos = data || [];
+  // Conta a pagar/receber ainda em aberto não entra no saldo — fica no quadro de contas
+  agroLancamentos = (data || []).filter(l => l.status_pagamento !== 'pendente');
+  agroCarregarContas();
   agroRenderTotais();
   agroRenderCategorias();
+  agroRenderMaquinas();
   agroRenderLista();
+  if(document.getElementById('agro-secao-talhoes').style.display !== 'none') agroRenderResultadoTalhoes();
   agroCarregarAlertaGastos();
+}
+
+// ---------- Máquinas e veículos: horas, diesel e custo ----------
+function agroNumeroCampo(id){
+  const el = document.getElementById(id);
+  const t = el ? String(el.value).replace(/[^\d,.]/g, '').replace(',', '.') : '';
+  const n = parseFloat(t);
+  return isNaN(n) ? null : n;
+}
+const AGRO_PALAVRAS_MAQUINA = ['trator', 'colheitadeira', 'colhedora', 'plantadeira', 'semeadeira', 'pulverizador', 'caminhonete', 'camionete', 'caminhao', 'carro', 'moto', 'retro', 'retroescavadeira', 'ensiladeira', 'carreta', 'hilux', 's10', 'ranger', 'strada', 'saveiro', 'amarok'];
+// Pega dos campos — ou, se ficaram vazios, da própria descrição:
+// "diesel do trator 60 litros 8 horas" → máquina Trator, 60 L, 8 h
+function agroExtrasMaquina(descricao){
+  const d = String(descricao || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  let maquina = (document.getElementById('agro-novo-maquina') || {}).value;
+  maquina = maquina ? maquina.trim() : '';
+  if(!maquina){
+    const bem = (agroBens || []).find(b => b.descricao && d.includes(String(b.descricao).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
+    if(bem) maquina = bem.descricao;
+    else {
+      const p = AGRO_PALAVRAS_MAQUINA.find(w => new RegExp('\\b' + w + '\\b').test(d));
+      if(p) maquina = p.charAt(0).toUpperCase() + p.slice(1);
+    }
+  }
+  let horas = agroNumeroCampo('agro-novo-horas');
+  if(horas == null){ const m = d.match(/(\d+(?:[.,]\d+)?)\s*(?:h\b|hs\b|hrs?\b|horas?)/); if(m) horas = parseFloat(m[1].replace(',', '.')); }
+  let litros = agroNumeroCampo('agro-novo-litros');
+  if(litros == null){ const m = d.match(/(\d+(?:[.,]\d+)?)\s*(?:l\b|lts?\b|litros?)/); if(m) litros = parseFloat(m[1].replace(',', '.')); }
+  const extras = {};
+  if(maquina) extras.maquina = maquina;
+  if(horas) extras.horas = horas;
+  if(litros) extras.litros = litros;
+  return extras;
+}
+
+function agroRenderMaquinas(){
+  const card = document.getElementById('agro-card-maquinas');
+  if(!card) return;
+  const lista = document.getElementById('agro-maquinas-sugestoes');
+  if(lista){
+    const nomes = new Set([...(agroBens || []).map(b => b.descricao).filter(Boolean), ...(typeof agroColaboradores !== 'undefined' ? agroColaboradores.map(c => c.nome) : []), ...agroLancamentos.map(l => l.maquina).filter(Boolean)]);
+    lista.innerHTML = Array.from(nomes).map(n => '<option value="' + agroEscapar(n) + '">').join('');
+  }
+  const por = {};
+  agroLancamentos.filter(l => l.tipo === 'despesa' && l.maquina && !(typeof agroColaboradores !== 'undefined' && agroColaboradores.some(c => c.nome === l.maquina))).forEach(l => {
+    const k = l.maquina;
+    por[k] = por[k] || { gasto: 0, horas: 0, litros: 0, diesel: 0 };
+    por[k].gasto += Number(l.valor) || 0;
+    por[k].horas += Number(l.horas) || 0;
+    por[k].litros += Number(l.litros) || 0;
+    if(Number(l.litros)) por[k].diesel += Number(l.valor) || 0;
+  });
+  const itens = Object.entries(por).sort((a, b) => b[1].gasto - a[1].gasto);
+  if(!itens.length){ card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  document.getElementById('agro-maquinas-lista').innerHTML = itens.map(([nome, m]) => {
+    const partes = [agroFmt(m.gasto) + ' gastos'];
+    if(m.horas) partes.push(m.horas.toLocaleString('pt-BR') + ' h');
+    if(m.litros) partes.push(m.litros.toLocaleString('pt-BR') + ' L de diesel');
+    if(m.horas) partes.push(agroFmt(m.gasto / m.horas) + ' por hora');
+    if(m.horas && m.litros) partes.push((m.litros / m.horas).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' L por hora');
+    if(m.litros && m.diesel) partes.push('diesel a ' + agroFmt(m.diesel / m.litros) + ' o litro');
+    return `<div style="padding:7px 0; border-bottom:1px solid #f0ece3; font-size:0.82rem;"><b>${agroEscapar(nome)}</b><div style="color:#666;">${partes.join(' · ')}</div></div>`;
+  }).join('');
 }
 
 // Mesmo alerta "gastou mais que o normal" do Meu Lar — mês corrente x
@@ -522,8 +688,9 @@ async function agroCarregarAlertaGastos(){
 function agroRenderCategorias(){
   const card = document.getElementById('agro-card-categorias');
   const somaPorCategoria = {};
-  agroLancamentos.filter(l => l.tipo === 'despesa' && l.categoria).forEach(l => {
-    somaPorCategoria[l.categoria] = (somaPorCategoria[l.categoria] || 0) + Number(l.valor);
+  agroLancamentos.filter(l => l.tipo === 'despesa').forEach(l => {
+    const cat = l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null) || 'Outras despesas';
+    somaPorCategoria[cat] = (somaPorCategoria[cat] || 0) + Number(l.valor);
   });
   const ranking = Object.entries(somaPorCategoria).sort((a, b) => b[1] - a[1]);
   if(!ranking.length){ card.style.display = 'none'; return; }
@@ -566,7 +733,7 @@ function agroRenderLista(){
       <div class="agro-lista-icone">${l.tipo === 'receita' ? '⬆️' : '⬇️'}</div>
       <div class="agro-lista-info">
         <div class="agro-lista-desc">${agroEscapar(l.descricao)}</div>
-        <div class="agro-lista-meta">${dataFmt}${l.categoria ? ' · ' + agroEscapar(l.categoria) : ''}${qtd}</div>
+        <div class="agro-lista-meta">${dataFmt}${(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) ? ' · ' + agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) : ''}${qtd}${l.maquina ? ' · 🚜 ' + agroEscapar(l.maquina) : ''}${l.horas ? ' · ' + Number(l.horas).toLocaleString('pt-BR') + ' h' : ''}${l.litros ? ' · ' + Number(l.litros).toLocaleString('pt-BR') + ' L' : ''}</div>
       </div>
       <div class="agro-lista-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${agroFmt(l.valor)}</div>
       <button type="button" class="agro-lista-apagar" onclick="agroApagarLancamento('${l.id}')" title="Apagar">🗑️</button>
@@ -652,6 +819,29 @@ async function agroAnalisarFotosNota(){
       return;
     }
 
+
+    // PDF/foto com VÁRIOS lançamentos (planilha, extrato, caderno): mostra a
+    // lista pra conferir e importar de uma vez, igual a importação de planilha
+    if(Array.isArray(dados.lista) && dados.lista.length){
+      agroLancamentosDaPlanilha = dados.lista.map(l => ({
+        data: /^\d{4}-\d{2}-\d{2}$/.test(l.data || '') ? l.data : dataDeHojeLocal(),
+        tipo: l.tipo === 'receita' ? 'receita' : 'despesa',
+        categoria: String(l.categoria || '').trim(),
+        descricao: String(l.descricao || '').trim(),
+        valor: agroParseValorPlanilha(String(l.valor || '')),
+        selecionado: true
+      })).filter(l => l.descricao && l.valor && l.valor > 0);
+      agroNotaFotosFila = [];
+      agroRenderFilaFotosNota();
+      if(agroLancamentosDaPlanilha.length){
+        status.innerHTML = `<div style="padding:10px; background:#e8f5e9; border-radius:10px; font-size:0.8rem; color:#2a7a2a; margin-bottom:4px;">✅ Esse arquivo tem ${agroLancamentosDaPlanilha.length} lançamentos. Coloquei todos em "Importar lançamentos de planilha" — confere e toca em Importar.</div>`;
+        agroRenderPlanilhaLancamentos();
+        const _r = document.getElementById('agro-planilha-resultado');
+        if(_r) _r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+
     if(dados.tipo) document.getElementById('agro-novo-tipo').value = dados.tipo;
     if(dados.categoria) document.getElementById('agro-novo-categoria').value = dados.categoria;
     if(dados.data && /^\d{4}-\d{2}-\d{2}$/.test(dados.data) && document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = dados.data;
@@ -681,7 +871,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function agroAdicionarLancamento(){
   const tipo = document.getElementById('agro-novo-tipo').value;
-  const valorTexto = document.getElementById('agro-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const valorTexto = document.getElementById('agro-novo-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('agro-novo-descricao').value.trim();
   const categoria = document.getElementById('agro-novo-categoria').value.trim();
@@ -694,14 +884,22 @@ async function agroAdicionarLancamento(){
   btn.disabled = true;
   btn.textContent = 'Adicionando...';
 
-  const { error } = await supabaseClientAgro.from('agro_lancamentos').insert({
+  const extrasMaquina = agroExtrasMaquina(descricao);
+  Object.assign(extrasMaquina, agroExtrasLancamento());
+  const registro = {
     propriedade_id: agroPropriedadeAtual,
     safra_id: agroSafraAtual || null,
     tipo, descricao, valor,
-    categoria: categoria || null,
+    categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'agro', tipo) : null),
     // Data da negociação (pode ser de outro dia); vazio = hoje
     ...(dataNegociacao ? { data: dataNegociacao } : {})
-  });
+  };
+  let { error } = await supabaseClientAgro.from('agro_lancamentos').insert(Object.keys(extrasMaquina).length ? { ...registro, ...extrasMaquina } : registro);
+  // Banco ainda sem as colunas de máquina (falta o sql/agro-melhorias.sql): salva sem elas
+  if(error && Object.keys(extrasMaquina).length && /maquina|horas|litros|talhao|status|vencimento|column|schema/i.test(error.message)){
+    ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(registro));
+    if(!error) alert('Lançado! Só máquina, horas, litros, talhão e vencimento não foram guardados — falta rodar o sql/agro-melhorias.sql no Supabase.');
+  }
 
   btn.disabled = false;
   btn.textContent = 'Adicionar';
@@ -714,6 +912,9 @@ async function agroAdicionarLancamento(){
   document.getElementById('agro-novo-valor').value = '';
   document.getElementById('agro-novo-descricao').value = '';
   document.getElementById('agro-novo-categoria').value = '';
+  ['agro-novo-maquina', 'agro-novo-horas', 'agro-novo-litros', 'agro-novo-talhao', 'agro-novo-vencimento'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  const chkPend = document.getElementById('agro-novo-pendente');
+  if(chkPend){ chkPend.checked = false; document.getElementById('agro-novo-venc-linha').style.display = 'none'; }
   if(document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = dataDeHojeLocal();
   document.getElementById('agro-nota-ia-status').innerHTML = '';
   agroCarregarLancamentos();
@@ -751,7 +952,7 @@ function agroParseDataPlanilha(valor){
 }
 
 function agroParseValorPlanilha(texto){
-  const limpo = String(texto || '').replace('R$', '').replace(/[^\d,.-]/g, '').replace(',', '.');
+  const limpo = String(texto || '').replace('R$', '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const n = parseFloat(limpo);
   return !isNaN(n) ? n : null;
 }
@@ -811,7 +1012,7 @@ function agroRenderPlanilhaLancamentos(){
     <div style="max-height:280px; overflow-y:auto; margin-bottom:10px;">
       ${agroLancamentosDaPlanilha.map((l, i) => `<label style="display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #f0f0f0; cursor:pointer; font-size:0.82rem;">
         <input type="checkbox" ${l.selecionado ? 'checked' : ''} onchange="agroLancamentosDaPlanilha[${i}].selecionado = this.checked; agroRenderPlanilhaLancamentos();" style="width:auto; flex-shrink:0;">
-        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${agroEscapar(l.descricao)} <span style="color:#999;">— ${agroEscapar(l.categoria || 'sem categoria')} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${agroEscapar(l.descricao)} <span style="color:#999;">— ${agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null) || 'sem categoria')} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
         <b style="color:${l.tipo === 'receita' ? '#2a7a2a' : '#a4402f'};">${l.tipo === 'receita' ? '+' : '-'}R$ ${l.valor.toFixed(2).replace('.', ',')}</b>
       </label>`).join('')}
     </div>
@@ -829,7 +1030,7 @@ async function agroImportarLancamentosDaPlanilha(){
   const { error } = await supabaseClientAgro.from('agro_lancamentos').insert(selecionados.map(l => ({
     propriedade_id: agroPropriedadeAtual,
     safra_id: agroSafraAtual || null,
-    tipo: l.tipo, categoria: l.categoria || null, descricao: l.descricao, valor: l.valor, data: l.data
+    tipo: l.tipo, categoria: l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null), descricao: l.descricao, valor: l.valor, data: l.data
   })));
 
   if(error){ msg.textContent = 'Erro ao importar: ' + error.message; return; }
@@ -847,7 +1048,7 @@ async function agroCarregarProducao(){
     const idsSafras = agroSafras.map(s => s.id);
     if(!idsSafras.length){
       agroProducoes = [];
-      container.innerHTML = '<div class="agro-vazio">Nenhuma safra cadastrada ainda — cria uma pelo chat com o Zeca ("comecei a safra de milho").</div>';
+      container.innerHTML = '<div class="agro-vazio">Nenhuma produção registrada ainda — escreve a cultura e quanto colheu ali em cima.</div>';
       return;
     }
     container.innerHTML = '<div class="agro-vazio">Carregando...</div>';
@@ -872,9 +1073,9 @@ function agroRenderProducao(){
     <div class="agro-lista-icone">🌾</div>
     <div class="agro-lista-info">
       <div class="agro-lista-desc">${agroEscapar(p.cultura || '')}</div>
-      <div class="agro-lista-meta">${safraNome(p.safra_id)}</div>
+      <div class="agro-lista-meta">${safraNome(p.safra_id)}${agroInfoProducaoTalhao(p)}</div>
     </div>
-    <div class="agro-lista-valor">${p.quantidade}${agroEscapar(p.unidade || '')}</div>
+    <div class="agro-lista-valor">${Number(p.quantidade).toLocaleString('pt-BR')} ${agroEscapar(p.unidade || '')}</div>
     <button type="button" class="agro-lista-apagar" onclick="agroApagarProducao('${p.id}')" title="Apagar">🗑️</button>
   </div>`).join('');
 }
@@ -886,14 +1087,11 @@ async function agroApagarProducao(id){
 }
 
 async function agroAdicionarProducao(){
-  if(!agroSafraAtual){
-    alert('Escolhe uma safra específica ali em cima primeiro (produção sempre pertence a uma safra).');
-    return;
-  }
   const cultura = document.getElementById('agro-prod-cultura').value.trim();
-  const quantidadeTexto = document.getElementById('agro-prod-quantidade').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const quantidadeTexto = document.getElementById('agro-prod-quantidade').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const quantidade = parseFloat(quantidadeTexto);
   const unidade = document.getElementById('agro-prod-unidade').value.trim() || 'sc';
+  const talhaoProd = (document.getElementById('agro-prod-talhao') || {}).value || null;
 
   if(!cultura){ alert('Digita a cultura.'); return; }
   if(!quantidade || quantidade <= 0){ alert('Digita uma quantidade válida.'); return; }
@@ -902,9 +1100,16 @@ async function agroAdicionarProducao(){
   btn.disabled = true;
   btn.textContent = 'Registrando...';
 
-  const { error } = await supabaseClientAgro.from('agro_producao').insert({
-    safra_id: agroSafraAtual, cultura, quantidade, unidade
+  // Sem safra escolhida lá em cima: usa a safra dessa cultura, ou cria uma ("Milho 2026")
+  const safraId = agroSafraAtual || await agroSafraDaCultura(cultura);
+  if(!safraId){ btn.disabled = false; btn.textContent = 'Registrar'; alert('Não consegui criar a safra dessa cultura. Tenta de novo.'); return; }
+  let { error } = await supabaseClientAgro.from('agro_producao').insert({
+    safra_id: safraId, cultura, quantidade, unidade, ...(talhaoProd ? { talhao_id: talhaoProd } : {})
   });
+  if(error && talhaoProd && /talhao|column|schema/i.test(error.message)){
+    ({ error } = await supabaseClientAgro.from('agro_producao').insert({ safra_id: safraId, cultura, quantidade, unidade }));
+    if(!error) alert('Registrado! Só o talhão não foi guardado — falta rodar o sql/agro-melhorias.sql no Supabase.');
+  }
 
   btn.disabled = false;
   btn.textContent = 'Registrar';
@@ -952,7 +1157,7 @@ async function agroApagarBem(id){
 async function agroAdicionarBem(){
   const tipo = document.getElementById('agro-bem-tipo').value;
   const descricao = document.getElementById('agro-bem-descricao').value.trim();
-  const valorTexto = document.getElementById('agro-bem-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const valorTexto = document.getElementById('agro-bem-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
 
   if(!descricao){ alert('Digita uma descrição do bem.'); return; }
@@ -1075,6 +1280,8 @@ async function agroCarregarTalhoes(){
   const { data } = await supabaseClientAgro.from('agro_talhoes').select('*').eq('propriedade_id', agroPropriedadeAtual).eq('ativo', true).order('nome');
   agroTalhoes = data || [];
   agroRenderTalhoes();
+  agroPreencherSelectsTalhao();
+  agroRenderResultadoTalhoes();
 }
 
 function agroRenderTalhoes(){
@@ -1087,7 +1294,7 @@ function agroRenderTalhoes(){
     <div class="agro-lista-icone">🗺️</div>
     <div class="agro-lista-info">
       <div class="agro-lista-desc">${agroEscapar(t.nome)}</div>
-      <div class="agro-lista-meta">${t.area_hectares ? t.area_hectares + ' ha' : 'área não informada'}</div>
+      <div class="agro-lista-meta">${t.area_hectares ? agroAreaFmt(t.area_hectares) : 'área não informada'}</div>
     </div>
     ${(t.latitude && t.longitude)
       ? `<a class="agro-lista-apagar" href="https://www.google.com/maps?q=${t.latitude},${t.longitude}" target="_blank" title="Ver localização no mapa" style="color:#2a6a9a; text-decoration:none;">📍</a>`
@@ -1125,9 +1332,10 @@ async function agroEditarTalhao(id){
   const novoNome = prompt('Nome do talhão:', talhao.nome);
   if(novoNome === null) return; // cancelou
   if(!novoNome.trim()){ alert('O nome não pode ficar vazio.'); return; }
-  const novaAreaTexto = prompt('Área em hectares (deixe vazio se não souber):', talhao.area_hectares || '');
+  const med = agroMedida();
+  const novaAreaTexto = prompt('Área em ' + med.plural + ' (deixe vazio se não souber):', talhao.area_hectares ? String(Number((talhao.area_hectares / med.fator).toFixed(2))).replace('.', ',') : '');
   if(novaAreaTexto === null) return;
-  const novaArea = parseFloat(String(novaAreaTexto).replace(',', '.'));
+  const novaArea = parseFloat(String(novaAreaTexto).replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.')) * med.fator;
 
   const { error } = await supabaseClientAgro.from('agro_talhoes').update({
     nome: novoNome.trim(),
@@ -1146,8 +1354,8 @@ async function agroApagarTalhao(id){
 
 async function agroAdicionarTalhao(){
   const nome = document.getElementById('agro-talhao-nome').value.trim();
-  const areaTexto = document.getElementById('agro-talhao-area').value.replace(/[^\d,.-]/g, '').replace(',', '.');
-  const area = parseFloat(areaTexto);
+  const areaTexto = document.getElementById('agro-talhao-area').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const area = parseFloat(areaTexto) * agroMedida().fator; // guardado sempre em hectares
 
   if(!nome){ alert('Digita um nome pro talhão.'); return; }
 
@@ -1214,10 +1422,261 @@ async function agroPrepararIR(){
   }
 }
 
+// ============ MEDIDA DE ÁREA (hectare, alqueire...) ============
+// Tudo é guardado em hectares; só muda como aparece pra pessoa.
+const AGRO_MEDIDAS = {
+  ha:        { nome: 'Hectare (10.000 m²)', sigla: 'ha', plural: 'hectares', fator: 1 },
+  alq_sp:    { nome: 'Alqueire paulista (2,42 ha) — PR, SP, SC', sigla: 'alq', plural: 'alqueires', fator: 2.42 },
+  alq_mg:    { nome: 'Alqueire mineiro / goiano (4,84 ha)', sigla: 'alq', plural: 'alqueires', fator: 4.84 },
+  alq_norte: { nome: 'Alqueire do norte (2,72 ha)', sigla: 'alq', plural: 'alqueires', fator: 2.72 },
+  alq_ba:    { nome: 'Alqueire baiano (9,68 ha)', sigla: 'alq', plural: 'alqueires', fator: 9.68 },
+  acre:      { nome: 'Acre (0,405 ha)', sigla: 'acre', plural: 'acres', fator: 0.4047 },
+  m2:        { nome: 'Metro quadrado', sigla: 'm²', plural: 'metros quadrados', fator: 0.0001 }
+};
+function agroMedidaChave(){ try{ return localStorage.getItem('agro_medida_area') || 'ha'; } catch(e){ return 'ha'; } }
+function agroMedida(){ return AGRO_MEDIDAS[agroMedidaChave()] || AGRO_MEDIDAS.ha; }
+function agroAreaFmt(ha){
+  const m = agroMedida();
+  const v = Number(ha) / m.fator;
+  return v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 2 : 1 }) + ' ' + m.sigla + (agroMedidaChave() !== 'ha' ? ' (' + Number(ha).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' ha)' : '');
+}
+function agroIniciarMedida(){
+  const sel = document.getElementById('agro-medida-area');
+  if(!sel) return;
+  sel.innerHTML = Object.entries(AGRO_MEDIDAS).map(([k, m]) => `<option value="${k}">${m.nome}</option>`).join('');
+  sel.value = agroMedidaChave();
+  const campo = document.getElementById('agro-talhao-area');
+  if(campo) campo.placeholder = 'Área em ' + agroMedida().plural + ' (opcional)';
+}
+function agroTrocarMedida(k){
+  try{ localStorage.setItem('agro_medida_area', k); } catch(e){}
+  agroIniciarMedida();
+  agroRenderTalhoes();
+  agroRenderResultadoTalhoes();
+  agroRenderProducao && agroProducoes && agroProducoes.length && agroRenderProducao();
+  if(typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento('Pronto, as áreas agora aparecem em ' + agroMedida().plural + '.');
+}
+
+// ============ TALHÃO NOS LANÇAMENTOS E NA PRODUÇÃO ============
+function agroPreencherSelectsTalhao(){
+  ['agro-novo-talhao', 'agro-prod-talhao'].forEach(id => {
+    const sel = document.getElementById(id);
+    if(!sel) return;
+    const antes = sel.value;
+    const primeiro = sel.options[0] ? sel.options[0].outerHTML : '<option value="">Talhão (opcional)</option>';
+    sel.innerHTML = primeiro + agroTalhoes.map(t => `<option value="${t.id}">${agroEscapar(t.nome)}${t.area_hectares ? ' — ' + agroAreaFmt(t.area_hectares) : ''}</option>`).join('');
+    if(agroTalhoes.some(t => t.id === antes)) sel.value = antes;
+  });
+}
+function agroExtrasLancamento(){
+  const extras = {};
+  const talhao = (document.getElementById('agro-novo-talhao') || {}).value;
+  if(talhao) extras.talhao_id = talhao;
+  const pend = document.getElementById('agro-novo-pendente');
+  if(pend && pend.checked){
+    extras.status_pagamento = 'pendente';
+    extras.data_vencimento = (document.getElementById('agro-novo-vencimento') || {}).value || null;
+  }
+  return extras;
+}
+async function agroSafraDaCultura(cultura){
+  const c = String(cultura).trim().toLowerCase();
+  const existente = agroSafras.find(s => (s.cultura || '').toLowerCase() === c) || agroSafras.find(s => (s.nome || '').toLowerCase().includes(c));
+  if(existente) return existente.id;
+  const nome = cultura.charAt(0).toUpperCase() + cultura.slice(1) + ' ' + new Date().getFullYear();
+  const { data, error } = await supabaseClientAgro.from('agro_safras').insert({ propriedade_id: agroPropriedadeAtual, nome, cultura }).select('id').single();
+  if(error || !data) return null;
+  await agroCarregarSafras();
+  return data.id;
+}
+const AGRO_KG_POR_UNIDADE = { sc: 60, kg: 1, t: 1000, '@': 15 };
+function agroInfoProducaoTalhao(p){
+  if(!p.talhao_id) return '';
+  const t = agroTalhoes.find(x => x.id === p.talhao_id);
+  if(!t) return '';
+  let txt = ' · 🗺️ ' + agroEscapar(t.nome);
+  if(t.area_hectares){
+    const m = agroMedida();
+    const porArea = Number(p.quantidade) / (Number(t.area_hectares) / m.fator);
+    txt += ' · <b>' + porArea.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' ' + agroEscapar(p.unidade || '') + '/' + m.sigla + '</b>';
+  }
+  return txt;
+}
+
+// ============ RESULTADO POR TALHÃO ============
+async function agroRenderResultadoTalhoes(){
+  const card = document.getElementById('agro-card-resultado-talhoes');
+  const cont = document.getElementById('agro-resultado-talhoes');
+  if(!card || !cont) return;
+  if(!agroTalhoes.length){ card.style.display = 'none'; return; }
+  // produção por talhão (todas as safras da propriedade, ou a escolhida)
+  let producoes = [];
+  const ids = agroSafraAtual ? [agroSafraAtual] : agroSafras.map(s => s.id);
+  if(ids.length){
+    const { data, error } = await supabaseClientAgro.from('agro_producao').select('safra_id, quantidade, unidade, talhao_id').in('safra_id', ids);
+    if(!error) producoes = data || [];
+  }
+  const ehPessoa = l => /mao de obra|funcionari|diarista|salario|peao/i.test(String(l.categoria || '').normalize('NFD').replace(/[̀-ͯ]/g, '')) || agroColaboradores.some(c => c.nome === l.maquina);
+  const linhas = agroTalhoes.map(t => {
+    const lanc = agroLancamentos.filter(l => l.talhao_id === t.id);
+    const rec = lanc.filter(l => l.tipo === 'receita').reduce((s, l) => s + Number(l.valor), 0);
+    const des = lanc.filter(l => l.tipo === 'despesa').reduce((s, l) => s + Number(l.valor), 0);
+    const litros = lanc.reduce((s, l) => s + (Number(l.litros) || 0), 0);
+    const hPessoa = lanc.filter(ehPessoa).reduce((s, l) => s + (Number(l.horas) || 0), 0);
+    const hMaquina = lanc.filter(l => !ehPessoa(l)).reduce((s, l) => s + (Number(l.horas) || 0), 0);
+    const prodPorUn = {};
+    producoes.filter(p => p.talhao_id === t.id).forEach(p => { prodPorUn[p.unidade || ''] = (prodPorUn[p.unidade || ''] || 0) + Number(p.quantidade); });
+    return { t, rec, des, litros, hPessoa, hMaquina, prodPorUn, tem: lanc.length || Object.keys(prodPorUn).length };
+  });
+  const semTalhao = agroLancamentos.filter(l => !l.talhao_id && l.tipo === 'despesa').reduce((s, l) => s + Number(l.valor), 0);
+  card.style.display = 'block';
+  const m = agroMedida();
+  cont.innerHTML = linhas.map(x => {
+    const area = Number(x.t.area_hectares) || 0;
+    const areaMed = area / m.fator;
+    const partes = [];
+    if(x.rec) partes.push('⬆️ Receitas ' + agroFmt(x.rec));
+    if(x.des) partes.push('⬇️ Despesas ' + agroFmt(x.des) + (areaMed ? ' (' + agroFmt(x.des / areaMed) + '/' + m.sigla + ')' : ''));
+    if(x.rec || x.des) partes.push('<b>Saldo ' + agroFmt(x.rec - x.des) + '</b>');
+    Object.entries(x.prodPorUn).forEach(([un, q]) => partes.push('🌾 ' + q.toLocaleString('pt-BR') + ' ' + agroEscapar(un) + (areaMed ? ' (' + (q / areaMed).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' ' + agroEscapar(un) + '/' + m.sigla + ')' : '')));
+    if(x.hMaquina) partes.push('🚜 ' + x.hMaquina.toLocaleString('pt-BR') + ' h de máquina');
+    if(x.litros) partes.push('⛽ ' + x.litros.toLocaleString('pt-BR') + ' L de diesel');
+    if(x.hPessoa) partes.push('👷 ' + x.hPessoa.toLocaleString('pt-BR') + ' h de serviço de gente');
+    return `<div style="padding:8px 0; border-bottom:1px solid #f0ece3; font-size:0.82rem;">
+      <b>${agroEscapar(x.t.nome)}</b> <span style="color:#888;">${area ? agroAreaFmt(area) : ''}</span>
+      <div style="color:#555; margin-top:2px;">${partes.length ? partes.join(' · ') : '<span style="color:#999;">Nada lançado nesse talhão ainda.</span>'}</div>
+    </div>`;
+  }).join('') + (semTalhao ? `<div style="font-size:0.78rem; color:#888; margin-top:6px;">${agroFmt(semTalhao)} em despesas sem talhão escolhido (gerais da propriedade).</div>` : '');
+}
+
+// ============ CONTAS A PAGAR E A RECEBER ============
+let agroContasPendentes = [];
+async function agroCarregarContas(){
+  const card = document.getElementById('agro-card-contas');
+  if(!card) return;
+  const { data, error } = await supabaseClientAgro.from('agro_lancamentos').select('*').eq('propriedade_id', agroPropriedadeAtual).eq('status_pagamento', 'pendente').order('data_vencimento', { ascending: true, nullsFirst: false });
+  if(error){ card.style.display = 'none'; return; }
+  agroContasPendentes = data || [];
+  if(!agroContasPendentes.length){ card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const hoje = dataDeHojeLocal();
+  const aPagar = agroContasPendentes.filter(l => l.tipo === 'despesa').reduce((s, l) => s + Number(l.valor), 0);
+  const aReceber = agroContasPendentes.filter(l => l.tipo === 'receita').reduce((s, l) => s + Number(l.valor), 0);
+  const vencidas = agroContasPendentes.filter(l => l.data_vencimento && l.data_vencimento < hoje).length;
+  document.getElementById('agro-contas-resumo').innerHTML = `<span style="color:#a4402f; font-weight:700;">A pagar: ${agroFmt(aPagar)}</span> · <span style="color:#2f7d32; font-weight:700;">A receber: ${agroFmt(aReceber)}</span>${vencidas ? ` · <span style="color:#a4402f;">⚠️ ${vencidas} vencida${vencidas > 1 ? 's' : ''}</span>` : ''}`;
+  document.getElementById('agro-contas-lista').innerHTML = agroContasPendentes.map(l => {
+    const venc = l.data_vencimento ? new Date(l.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : 'sem vencimento';
+    const vencida = l.data_vencimento && l.data_vencimento < hoje;
+    return `<div class="agro-lista-item">
+      <div class="agro-lista-icone">${l.tipo === 'receita' ? '📥' : '📤'}</div>
+      <div class="agro-lista-info">
+        <div class="agro-lista-desc">${agroEscapar(l.descricao)}</div>
+        <div class="agro-lista-meta" style="${vencida ? 'color:#a4402f; font-weight:700;' : ''}">${vencida ? '⚠️ Venceu ' : 'Vence '}${venc}${l.categoria ? ' · ' + agroEscapar(l.categoria) : ''}</div>
+      </div>
+      <div class="agro-lista-valor ${l.tipo}">${agroFmt(l.valor)}</div>
+      <button type="button" class="agro-lista-apagar" onclick="agroQuitarConta('${l.id}')" title="${l.tipo === 'receita' ? 'Recebi' : 'Paguei'}" style="color:#2f7d32; font-size:0.8rem; font-weight:700;">✅ ${l.tipo === 'receita' ? 'Recebi' : 'Paguei'}</button>
+    </div>`;
+  }).join('');
+}
+async function agroQuitarConta(id){
+  const conta = agroContasPendentes.find(l => l.id === id);
+  const { error } = await supabaseClientAgro.from('agro_lancamentos').update({ status_pagamento: 'pago', data: dataDeHojeLocal() }).eq('id', id);
+  if(error){ alert('Erro: ' + error.message); return; }
+  if(conta && typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento((conta.tipo === 'receita' ? 'Recebido: ' : 'Pago: ') + conta.descricao + ', ' + agroFmt(conta.valor) + '. Já entrou no saldo.');
+  agroCarregarLancamentos();
+}
+
+// ============ EQUIPE (funcionários da propriedade) ============
+let agroColaboradores = [];
+const AGRO_PAGAMENTO_LABEL = { mensal: '/mês', diaria: '/dia', hora: '/hora', empreitada: ' empreitada' };
+const AGRO_CONTRATO_LABEL = { clt: 'Registrado (CLT)', safrista: 'Safrista', diarista: 'Diarista', parceiro: 'Parceiro/meeiro', familiar: 'Familiar' };
+async function agroCarregarEquipe(silencioso){
+  const cont = document.getElementById('agro-lista-equipe');
+  const { data, error } = await supabaseClientAgro.from('agro_colaboradores').select('*').eq('propriedade_id', agroPropriedadeAtual).eq('ativo', true).order('nome');
+  if(error){
+    agroColaboradores = [];
+    if(cont && !silencioso) cont.innerHTML = '<div class="agro-vazio">Pra usar a Equipe, falta rodar o <b>sql/agro-melhorias.sql</b> no Supabase.</div>';
+    return;
+  }
+  agroColaboradores = data || [];
+  agroRenderMaquinas();
+  if(cont) agroRenderEquipe();
+}
+function agroRenderEquipe(){
+  const cont = document.getElementById('agro-lista-equipe');
+  if(!agroColaboradores.length){ cont.innerHTML = '<div class="agro-vazio">Nenhum funcionário cadastrado ainda.</div>'; return; }
+  cont.innerHTML = agroColaboradores.map(c => {
+    const lanc = agroLancamentos.filter(l => l.maquina === c.nome);
+    const pago = lanc.filter(l => l.tipo === 'despesa').reduce((s, l) => s + Number(l.valor), 0);
+    const horas = lanc.reduce((s, l) => s + (Number(l.horas) || 0), 0);
+    const porTalhao = {};
+    lanc.filter(l => l.talhao_id && l.horas).forEach(l => { porTalhao[l.talhao_id] = (porTalhao[l.talhao_id] || 0) + Number(l.horas); });
+    const talhoesTxt = Object.entries(porTalhao).map(([id, h]) => ((agroTalhoes.find(t => t.id === id) || {}).nome || 'talhão') + ' ' + h.toLocaleString('pt-BR') + ' h').join(', ');
+    const meta = [c.funcao, AGRO_CONTRATO_LABEL[c.tipo_contrato], c.carga_horaria_semanal ? Number(c.carga_horaria_semanal) + 'h/semana' : '', c.telefone].filter(Boolean).map(agroEscapar).join(' · ');
+    return `<div class="agro-lista-item" style="flex-wrap:wrap;">
+      <div class="agro-lista-icone">👷</div>
+      <div class="agro-lista-info">
+        <div class="agro-lista-desc">${agroEscapar(c.nome)}</div>
+        <div class="agro-lista-meta">${meta}</div>
+        ${(pago || horas) ? `<div class="agro-lista-meta" style="color:#2f5a17;">No período: ${pago ? agroFmt(pago) + ' pagos' : ''}${pago && horas ? ' · ' : ''}${horas ? horas.toLocaleString('pt-BR') + ' h trabalhadas' : ''}${talhoesTxt ? ' (' + agroEscapar(talhoesTxt) + ')' : ''}</div>` : ''}
+      </div>
+      <div class="agro-lista-valor">${c.valor_pagamento ? agroFmt(c.valor_pagamento) + (AGRO_PAGAMENTO_LABEL[c.tipo_pagamento] || '') : ''}</div>
+      <button type="button" class="agro-lista-apagar" onclick="agroLancarPagamentoColaborador('${c.id}')" title="Lançar pagamento ou horas" style="color:#2f7d32;">💸</button>
+      <button type="button" class="agro-lista-apagar" onclick="agroDesligarColaborador('${c.id}')" title="Desligar">🗑️</button>
+    </div>`;
+  }).join('');
+}
+async function agroAdicionarColaborador(){
+  const nome = document.getElementById('agro-colab-nome').value.trim();
+  if(!nome){ alert('Digita o nome.'); return; }
+  const valorTxt = document.getElementById('agro-colab-valor').value.replace(/[^\d,.]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const horasTxt = document.getElementById('agro-colab-horas').value.replace(',', '.');
+  const btn = document.getElementById('agro-colab-btn');
+  btn.disabled = true; btn.textContent = 'Cadastrando...';
+  const { error } = await supabaseClientAgro.from('agro_colaboradores').insert({
+    propriedade_id: agroPropriedadeAtual,
+    nome,
+    funcao: document.getElementById('agro-colab-funcao').value.trim() || null,
+    tipo_pagamento: document.getElementById('agro-colab-tipo-pagamento').value,
+    valor_pagamento: parseFloat(valorTxt) || null,
+    tipo_contrato: document.getElementById('agro-colab-contrato').value || null,
+    carga_horaria_semanal: parseFloat(horasTxt) || null,
+    telefone: document.getElementById('agro-colab-telefone').value.trim() || null
+  });
+  btn.disabled = false; btn.textContent = 'Cadastrar';
+  if(error){ alert(/relation|does not exist|schema/i.test(error.message) ? 'Falta rodar o sql/agro-melhorias.sql no Supabase.' : 'Erro: ' + error.message); return; }
+  ['agro-colab-nome', 'agro-colab-funcao', 'agro-colab-valor', 'agro-colab-horas', 'agro-colab-telefone', 'agro-colab-contrato'].forEach(id => { document.getElementById(id).value = ''; });
+  if(typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento(nome + ' cadastrado na equipe.');
+  agroCarregarEquipe();
+}
+async function agroDesligarColaborador(id){
+  if(!confirm('Marcar esse funcionário como desligado? O histórico de pagamentos continua.')) return;
+  await supabaseClientAgro.from('agro_colaboradores').update({ ativo: false, data_demissao: dataDeHojeLocal() }).eq('id', id);
+  agroCarregarEquipe();
+}
+// Leva pro Novo lançamento já com o nome, categoria e valor combinado — só confere,
+// escolhe o talhão e as horas, e adiciona
+function agroLancarPagamentoColaborador(id){
+  const c = agroColaboradores.find(x => x.id === id);
+  if(!c) return;
+  agroTrocarSecao('financas');
+  document.getElementById('agro-novo-tipo').value = 'despesa';
+  document.getElementById('agro-novo-descricao').value = 'Pagamento ' + c.nome;
+  document.getElementById('agro-novo-categoria').value = 'Mão de obra';
+  document.getElementById('agro-novo-maquina').value = c.nome;
+  if(c.valor_pagamento) document.getElementById('agro-novo-valor').value = String(c.valor_pagamento).replace('.', ',');
+  const campo = document.getElementById('agro-novo-horas');
+  campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if(typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento('Preenchi o pagamento de ' + c.nome + (c.valor_pagamento ? ', ' + agroFmt(c.valor_pagamento) : '') + '. Se quiser, fala as horas e o talhão. Depois fala "adicionar".');
+}
+
 initAgro();
+if(window.ligarCategoriaAutomatica) ligarCategoriaAutomatica({ descricao: 'agro-novo-descricao', categoria: 'agro-novo-categoria', tipo: 'agro-novo-tipo', contexto: 'agro' });
+// Já carrega as máquinas/veículos cadastrados em Bens, pra sugerir no lançamento
+setTimeout(() => { if(agroPropriedadeAtual && !agroBens.length && typeof agroCarregarBens === 'function') agroCarregarBens().then(() => agroRenderMaquinas()).catch(() => {}); }, 2500);
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130d"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'meuagro.html', nome: 'Meu Agro' });
 </script>

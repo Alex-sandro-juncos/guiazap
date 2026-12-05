@@ -180,7 +180,7 @@ function tratarFalaIndicacaoIndex(t){
   if(/\b(whats ?app|zap)\b/.test(t)){
     _indicacaoVozAbertaIndex = false;
     falarVozIndex('Abrindo o WhatsApp com seu link. Lá é só escolher pra quem mandar.');
-    setTimeout(() => { window.location.href = (typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(texto + link) : 'https://wa.me/?text=' + encodeURIComponent(texto + link)); }, 2200);
+    setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(texto + link) : 'https://wa.me/?text=' + encodeURIComponent(texto + link)); }, 2200);
     return true;
   }
   if(/\b(papo|chat)\b/.test(t)){
@@ -220,8 +220,8 @@ function tratarFalaIndicacaoIndex(t){
   } catch(e){}
 })();
 
-// "Trocar senha" por voz: abre a caixinha e explica. A senha em si a
-// pessoa digita — falar a senha em voz alta deixaria ela exposta.
+// "Trocar senha" por voz: abre a caixinha e deixa trocar falando (com aviso
+// de que quem estiver perto ouve) ou digitando.
 function _pedeTrocarSenhaIndex(t){
   return /\b(trocar|mudar|alterar|redefinir)( a| minha)? senha\b|\bnova senha\b/.test(String(t || '')) && !/pin/.test(String(t || ''));
 }
@@ -236,7 +236,205 @@ function abrirTrocarSenhaPorVozIndex(){
   if(box) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   const campo = document.getElementById('nova-senha');
   if(campo) setTimeout(() => { try{ campo.focus(); } catch(e){} }, 400);
-  falarVozIndex('Abri a troca de senha. Por segurança, não fala a senha em voz alta: digita a nova senha nos dois campos, com pelo menos 6 letras ou números, e toca em Salvar nova senha.');
+  // Quem é cego não tem como digitar fácil: dá pra trocar falando
+  _estadoSenhaVozIndex = { etapa: 'primeira' };
+  falarVozIndex('Abri a troca de senha, e dá pra fazer falando. Atenção: quem estiver perto vai ouvir. Fala a nova senha, com pelo menos 6 letras ou números. Uma palavra e um número é fácil de lembrar, tipo "cavalo 2024". Eu junto tudo, sem espaço, sem acento e em letra minúscula. Se preferir digitar, fala "vou digitar". Pra desistir, fala "cancelar". Pode falar a nova senha.');
+}
+
+// ---------- ENTRAR NA CONTA FALANDO ----------
+// "entrar" / "fazer login": com PIN (se o aparelho tem) ou e-mail e senha
+// falados. O e-mail falado vira texto: "alex arroba gmail ponto com".
+let _estadoLoginVozIndex = null;
+function _pedeEntrarContaIndex(t){
+  return /^(quero |pode |me )?(entrar|logar|login|fazer (o )?login|fazer o login|me logar|acessar (a |minha )?conta|entrar na (minha )?conta|entrar na conta|entrar com (o |meu )?(pin|senha|email|e mail|e-mail))( por favor)?$/.test(t);
+}
+function _emailFalado(t){
+  let e = ' ' + String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ';
+  e = e.replace(/\s(arroba|aroba)\s/g, '@').replace(/\s(ponto|pontos)\s/g, '.').replace(/\s(underline|underscore|sublinhado|under)\s/g, '_')
+       .replace(/\s(traco|hifen|menos|tracinho)\s/g, '-');
+  e = e.replace(/\s+/g, '').replace(/[^a-z0-9@._+-]/g, '').replace(/\.+$/, '');
+  return e;
+}
+function _emailParaFala(e){
+  return String(e).replace(/@/g, ' arroba ').replace(/\./g, ' ponto ').replace(/_/g, ' sublinhado ').replace(/-/g, ' traço ');
+}
+function _pinFalado(t){
+  const nums = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, meia: 6, sete: 7, oito: 8, nove: 9 };
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).map(w => /^\d+$/.test(w) ? w : (w in nums ? String(nums[w]) : '')).join('');
+}
+function _perguntarEmailLoginIndex(){
+  const ultimo = (() => { try{ return localStorage.getItem('ultimo_email_login'); } catch(e){ return null; } })();
+  if(ultimo){
+    _estadoLoginVozIndex = { etapa: 'confirmar_email', email: ultimo, tentativas: 0 };
+    falarVozIndex('Entrar como ' + _emailParaFala(ultimo) + '? Fala "sim", ou fala outro e-mail.');
+  } else {
+    _estadoLoginVozIndex = { etapa: 'email', tentativas: 0 };
+    falarVozIndex('Fala o seu e-mail. Por exemplo: alex arroba gmail ponto com.');
+  }
+}
+function iniciarLoginPorVozIndex(t){
+  if(currentUser){
+    falarVozIndex('Você já está na conta ' + _emailParaFala(currentUser.email || '') + '. Se quiser outra, fala "trocar de conta".');
+    return;
+  }
+  const temPin = !!localStorage.getItem('device_token_pin') && !!localStorage.getItem('pin_login_configurado_neste_aparelho');
+  if(temPin && !/senha|e ?mail/.test(t)){
+    _estadoLoginVozIndex = { etapa: 'pin', tentativas: 0 };
+    falarVozIndex('Fala o seu PIN de login, os números. Ou fala "senha" pra entrar com e-mail e senha.');
+    return;
+  }
+  _perguntarEmailLoginIndex();
+}
+async function tratarLoginPorVozIndex(transcricao){
+  const t = normalizarTexto(transcricao).replace(/[.,!?]/g, '').trim();
+  const est = _estadoLoginVozIndex;
+  if(!est){
+    if(!currentUser && _pedeEntrarContaIndex(t)){ iniciarLoginPorVozIndex(t); return true; }
+    return false;
+  }
+  if(/^(cancelar|cancela|desistir|deixa pra la|parar)$/.test(t)){
+    _estadoLoginVozIndex = null;
+    falarVozIndex('Ok, não entrei.');
+    return true;
+  }
+  if(est.etapa === 'pin'){
+    if(/^(senha|e ?mail|email e senha|com senha)$/.test(t)){ _perguntarEmailLoginIndex(); return true; }
+    const pin = _pinFalado(transcricao);
+    if(pin.length < 4 || pin.length > 6){ falarVozIndex('Não entendi os números. Fala o PIN de novo, um número de cada vez.'); return true; }
+    falarVozIndex('Entrando...');
+    const r = await _loginComPinCore(pin);
+    if(r.ok){ _estadoLoginVozIndex = null; falarVozIndex('Pronto, você entrou na sua conta.'); return true; }
+    est.tentativas++;
+    if(est.tentativas >= 3){ _perguntarEmailLoginIndex(); falarVozIndex('O PIN não conferiu. Vamos com e-mail e senha. ' + (localStorage.getItem('ultimo_email_login') ? 'Entrar como ' + _emailParaFala(localStorage.getItem('ultimo_email_login')) + '? Fala "sim", ou outro e-mail.' : 'Fala o seu e-mail.')); return true; }
+    falarVozIndex(r.erro + ' Fala o PIN de novo, ou "senha" pra entrar com e-mail e senha.');
+    return true;
+  }
+  if(est.etapa === 'confirmar_email' && /^(sim|isso|pode|ok|certo|esse mesmo|e esse|isso mesmo)\b/.test(t)){
+    _estadoLoginVozIndex = { etapa: 'senha', email: est.email, tentativas: 0 };
+    falarVozIndex('Agora fala a sua senha. Quem estiver perto vai ouvir.');
+    return true;
+  }
+  if(est.etapa === 'confirmar_email' && /^(nao|errado|outro)$/.test(t)){
+    _estadoLoginVozIndex = { etapa: 'email', tentativas: 0 };
+    falarVozIndex('Então fala o seu e-mail. Por exemplo: alex arroba gmail ponto com.');
+    return true;
+  }
+  if(est.etapa === 'email' || est.etapa === 'confirmar_email'){
+    const email = _emailFalado(transcricao);
+    if(!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)){
+      falarVozIndex('Não entendi o e-mail. Fala de novo, falando "arroba" e "ponto". Por exemplo: maria arroba gmail ponto com.');
+      return true;
+    }
+    _estadoLoginVozIndex = { etapa: 'confirmar_email', email, tentativas: 0 };
+    falarVozIndex('Entendi: ' + _emailParaFala(email) + '. Tá certo? Fala "sim", ou fala o e-mail de novo.');
+    return true;
+  }
+  if(est.etapa === 'senha'){
+    if(/^(esqueci|esqueci a senha|esqueci minha senha|nao lembro)$/.test(t)){
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(est.email, { redirectTo: window.location.origin + '/reset-password.html' });
+      _estadoLoginVozIndex = null;
+      falarVozIndex(error ? 'Não consegui mandar o e-mail agora: ' + error.message : 'Mandei um link pro seu e-mail ' + _emailParaFala(est.email) + ' pra criar uma senha nova. Abre o e-mail e toca no link.');
+      return true;
+    }
+    const bruto = String(transcricao || '').trim();
+    const tentativasSenha = Array.from(new Set([_senhaFaladaNormalizada(bruto), bruto.replace(/\s+/g, ''), bruto, bruto.toLowerCase().replace(/\s+/g, '')])).filter(x => x.length >= 6);
+    falarVozIndex('Entrando...');
+    let entrou = false, ultimoErro = null;
+    for(const senha of tentativasSenha){
+      const { error } = await supabaseClient.auth.signInWithPassword({ email: est.email, password: senha });
+      if(!error){ entrou = true; break; }
+      ultimoErro = error;
+      if(/rate|too many/i.test(error.message)) break;
+    }
+    if(entrou){
+      try{ localStorage.setItem('ultimo_email_login', est.email); } catch(e){}
+      _estadoLoginVozIndex = null;
+      falarVozIndex('Pronto, você entrou na sua conta.' + (localStorage.getItem('device_token_pin') ? '' : ' Dica: no menu dá pra criar um PIN de números, pra entrar mais rápido nesse aparelho.'));
+      return true;
+    }
+    est.tentativas++;
+    if(ultimoErro && /confirm/i.test(ultimoErro.message)){
+      _estadoLoginVozIndex = null;
+      falarVozIndex('Esse e-mail ainda não foi confirmado. Abre o seu e-mail e toca no link de confirmação que o GuiaZap mandou.');
+      return true;
+    }
+    if(est.tentativas >= 3){
+      _estadoLoginVozIndex = null;
+      falarVozIndex('Não consegui entrar com essa senha. Se esqueceu, fala "entrar" de novo e depois "esqueci a senha", que eu mando um link pro seu e-mail.');
+      return true;
+    }
+    falarVozIndex('E-mail ou senha não conferem. Fala a senha de novo, devagar. Ou fala "esqueci a senha".');
+    return true;
+  }
+  return false;
+}
+
+// ---------- TROCAR SENHA FALANDO ----------
+let _estadoSenhaVozIndex = null;
+function _senhaFaladaNormalizada(t){
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+}
+async function tratarSenhaPorVozIndex(transcricao){
+  const est = _estadoSenhaVozIndex;
+  if(!est) return false;
+  const t = normalizarTexto(transcricao).replace(/[.,!?]/g, '').trim();
+  if(/^(cancelar|cancela|desistir|deixa pra la|parar|sair)$/.test(t)){
+    _estadoSenhaVozIndex = null;
+    falarVozIndex('Ok, cancelei. A senha continua a mesma.');
+    return true;
+  }
+  if(est.etapa !== 'soletrar' && /^(vou digitar|digitar|quero digitar|prefiro digitar)$/.test(t)){
+    _estadoSenhaVozIndex = null;
+    const campo = document.getElementById('nova-senha');
+    if(campo) try{ campo.focus(); } catch(e){}
+    falarVozIndex('Ok. O campo "Nova senha" está selecionado. Digita a senha nos dois campos e toca em "Salvar nova senha".');
+    return true;
+  }
+  if(est.etapa === 'primeira'){
+    const senha = _senhaFaladaNormalizada(transcricao);
+    if(senha.length < 6){
+      falarVozIndex('Ficou curta, com ' + senha.length + ' letras. Precisa de pelo menos 6. Fala de novo, por exemplo uma palavra e um número.');
+      return true;
+    }
+    _estadoSenhaVozIndex = { etapa: 'segunda', senha };
+    falarVozIndex('Entendi. Agora fala a mesma senha de novo, pra conferir.');
+    return true;
+  }
+  if(est.etapa === 'segunda'){
+    const senha = _senhaFaladaNormalizada(transcricao);
+    if(senha !== est.senha){
+      _estadoSenhaVozIndex = { etapa: 'primeira' };
+      falarVozIndex('As duas vezes não ficaram iguais, então não troquei. Vamos de novo: fala a nova senha.');
+      return true;
+    }
+    document.getElementById('nova-senha').value = senha;
+    document.getElementById('confirmar-nova-senha').value = senha;
+    const { error } = await supabaseClient.auth.updateUser({ password: senha });
+    document.getElementById('nova-senha').value = '';
+    document.getElementById('confirmar-nova-senha').value = '';
+    if(error){
+      _estadoSenhaVozIndex = null;
+      const fraca = /weak|pwned|leaked|common/i.test(error.message);
+      falarVozIndex(fraca ? 'Essa senha é muito comum e o sistema não aceitou. Fala "trocar senha" de novo e escolhe outra, misturando palavra e número.' : 'Deu um erro e a senha não foi trocada: ' + error.message);
+      return true;
+    }
+    const msg = document.getElementById('trocar-senha-msg');
+    if(msg) msg.textContent = 'senha alterada com sucesso!';
+    _estadoSenhaVozIndex = { etapa: 'soletrar', senha };
+    falarVozIndex('Pronto, senha trocada! Ela ficou com ' + senha.length + ' letras e números, tudo junto. Quer que eu soletre pra você conferir? Fala "sim" ou "não".');
+    return true;
+  }
+  if(est.etapa === 'soletrar'){
+    _estadoSenhaVozIndex = null;
+    if(/^(sim|pode|quero|soletra|ok|isso)\b/.test(t)){
+      falarVozIndex('A senha é: ' + est.senha.split('').join(', ') + '. Pra entrar, digita assim, tudo junto.');
+    } else {
+      falarVozIndex('Tá bom. Guarda bem a sua senha.');
+    }
+    setTimeout(() => { const box = document.getElementById('trocar-senha-box'); if(box && box.style.display !== 'none') toggleTrocarSenha(); }, 1500);
+    return true;
+  }
+  return false;
 }
 
 (function(){
@@ -268,7 +466,7 @@ function _pedeSairContaIndex(t){
 
 function iniciarSairContaPorVozIndex(t){
   if(!currentUser){
-    falarVozIndex('Você não está em nenhuma conta agora. Se quiser entrar, abre o "Entrar" na tela, ou fala "entrar com PIN" se já configurou um.');
+    falarVozIndex('Você não está em nenhuma conta agora. Se quiser entrar, fala "entrar".');
     return;
   }
   const trocar = /\b(trocar|mudar|outra conta)\b/.test(t || '');
@@ -291,7 +489,8 @@ async function tratarSairContaPorVozIndex(transcricao){
       if(box && box.style.display === 'none') toggleAuthForm();
       const area = document.getElementById('auth-logged-out');
       if(area) area.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      falarVozIndex('Pronto, saí da conta. Agora entra na outra: escreve o e-mail e a senha na tela' + (localStorage.getItem('pin_login_configurado_neste_aparelho') ? ', ou toca em "Entrar com PIN"' : '') + '. A senha não é falada em voz alta, por segurança.');
+      _estadoLoginVozIndex = { etapa: 'email', tentativas: 0 };
+      falarVozIndex('Pronto, saí da conta. Agora vamos entrar na outra: fala o e-mail dela. Por exemplo: maria arroba gmail ponto com.');
     } else {
       falarVozIndex('Pronto, você saiu da conta.');
     }
@@ -808,6 +1007,7 @@ async function signIn(){
   const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
   if(error){ msg.textContent = error.message; return; }
   msg.textContent = '';
+  try{ localStorage.setItem('ultimo_email_login', email); } catch(e){}
 
   // Se esse aparelho ainda não tem um PIN de login rápido configurado,
   // oferece a opção — útil especialmente pra quem usa leitor de tela, já
@@ -917,6 +1117,26 @@ async function trocarPinEsquecido(){
   } catch(e){
     console.error(e);
     alert('Erro ao trocar o PIN. Tenta de novo.');
+  }
+}
+
+// Entra com o PIN sem janelinha nenhuma (usado pela voz). Devolve { ok, erro }.
+async function _loginComPinCore(pin){
+  const deviceToken = localStorage.getItem('device_token_pin');
+  if(!deviceToken) return { ok: false, erro: 'Esse aparelho ainda não tem PIN configurado.' };
+  try{
+    const resp = await fetch('/.netlify/functions/login-com-pin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin, deviceToken })
+    });
+    const data = await resp.json();
+    if(!resp.ok) return { ok: false, erro: data.error || 'PIN não conferiu.' };
+    let { error } = await supabaseClient.auth.verifyOtp({ token_hash: data.hashedToken, type: 'magiclink' });
+    if(error) ({ error } = await supabaseClient.auth.verifyOtp({ token_hash: data.hashedToken, type: 'email' }));
+    if(error) return { ok: false, erro: 'O PIN está certo, mas não consegui completar a entrada agora.' };
+    return { ok: true };
+  } catch(e){
+    return { ok: false, erro: 'Sem conexão pra entrar agora.' };
   }
 }
 
@@ -4934,10 +5154,15 @@ function _criarReconhecimentoIndex(SpeechRecognitionApi){
     _vozIndexUltimoSinalDeVida = Date.now();
     if(!_vozIndexAtiva) return;
     const _resultadoIndex = event.results[event.results.length - 1];
-    const transcricao = (typeof melhorTranscricaoVoz === 'function')
+    // Falando a senha: usa o que foi ouvido do jeito que veio (sem "corrigir"
+    // pra nome de empresa) e não mostra na tela
+    const falandoSenha = (typeof _estadoSenhaVozIndex !== 'undefined' && _estadoSenhaVozIndex && _estadoSenhaVozIndex.etapa !== 'soletrar')
+      || (typeof _estadoLoginVozIndex !== 'undefined' && _estadoLoginVozIndex && (_estadoLoginVozIndex.etapa === 'senha' || _estadoLoginVozIndex.etapa === 'pin'));
+    const falandoEmail = typeof _estadoLoginVozIndex !== 'undefined' && _estadoLoginVozIndex && /email/.test(_estadoLoginVozIndex.etapa);
+    const transcricao = (falandoSenha || falandoEmail) ? _resultadoIndex[0].transcript.trim() : (typeof melhorTranscricaoVoz === 'function')
       ? melhorTranscricaoVoz(_resultadoIndex, (entries || []).map(e => e.name).concat((produtosParaBuscaPrincipal || []).map(p => p && p.nome).filter(Boolean)))
       : _resultadoIndex[0].transcript.trim();
-    document.getElementById('voz-index-transcricao').textContent = '🗣️ "' + transcricao + '"';
+    document.getElementById('voz-index-transcricao').textContent = falandoSenha ? '🔒 (senha escondida)' : '🗣️ "' + transcricao + '"';
 
     if(_aguardandoAtivacaoIndex){
       const textoNorm = normalizarTexto(transcricao);
@@ -5095,6 +5320,28 @@ function iniciarCadastroPorVoz(){
   falarVozIndex('Vamos cadastrar sua empresa por voz. Qual o nome dela?');
 }
 
+// Números ditados em pedaços: o celular corta a fala a cada pausa ("6 0 9
+// 0 6" ... "4 5 1..."), e antes cada pedaço era conferido sozinho ("Entendi
+// 5 números, mas CPF tem 11") — e enquanto o app falava isso, o microfone
+// parava e perdia o resto. Agora os pedaços vão se JUNTANDO em silêncio;
+// só fala alguma coisa quando completa, ou depois de uma pausa longa.
+function _acumularDigitosIndex(estado, chave, transcricao){
+  const tn = normalizarTexto(transcricao);
+  if(/\b(apagar|apaga|errei|errado|comecar de novo|limpar|limpa)\b/.test(tn)){ estado[chave] = ''; return { apagou: true, digitos: '' }; }
+  const novos = extrairDigitosDaFalaIndex(transcricao);
+  estado[chave] = (estado[chave] || '') + novos;
+  return { digitos: estado[chave], novos };
+}
+
+function _esperarMaisDigitosIndex(estado, etapa, chave, aoParar){
+  clearTimeout(estado.timerDigitos);
+  estado.timerDigitos = setTimeout(() => {
+    if(_estadoCadastroVoz !== estado || estado.etapa !== etapa) return;
+    const x = estado[chave] || '';
+    if(x) aoParar(x);
+  }, 4500);
+}
+
 async function processarEtapaCadastroVoz(transcricao){
   const estado = _estadoCadastroVoz;
 
@@ -5108,6 +5355,29 @@ async function processarEtapaCadastroVoz(transcricao){
     return;
   }
 
+  // Pedido de ir pra outra página no meio do cadastro ("meu lar", "ir pra
+  // vitrine"): antes virava resposta da etapa ("Entendi 0 números, mas CPF
+  // tem 11..."). Nas etapas de números (sem nenhum dígito na fala) ou com
+  // um verbo claro de ir, sai do cadastro e vai — o que foi preenchido fica.
+  if(!String(transcricao).startsWith('__') && typeof verificarNavegacaoUniversalPorVoz === 'function'){
+    const _tn = normalizarTexto(transcricao).replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+    const _etapaNumeros = ['documento', 'cep', 'whatsapp', 'confirmar'].includes(estado.etapa);
+    const _semDigitos = !extrairDigitosDaFalaIndex(transcricao);
+    const _verboIr = /^(ir|vai|vamos|abrir|abre|abra|me leva|leva|quero ir|entrar|voltar|volta)\b/.test(_tn);
+    if((_etapaNumeros && _semDigitos) || _verboIr){
+      const _dest = verificarNavegacaoUniversalPorVoz(_tn, 'index.html');
+      if(_dest && _dest.url){
+        clearTimeout(estado.timerDigitos);
+        _estadoCadastroVoz = null;
+        localStorage.setItem('retomarModoVozAoCarregar', '1');
+        if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+        falarVozIndex('Parei o cadastro, o que você já falou ficou na tela. ' + (_dest.fala || 'Indo...'));
+        setTimeout(() => { window.location.href = _dest.url; }, 1800);
+        return;
+      }
+    }
+  }
+
   if(estado.etapa === 'nome'){
     document.getElementById('f-name').value = transcricao.trim();
     estado.etapa = 'documento';
@@ -5115,12 +5385,39 @@ async function processarEtapaCadastroVoz(transcricao){
     return;
   }
 
+  if(estado.etapa === 'documento' && String(transcricao).startsWith('__conferir_documento__')){
+    const d = String(transcricao).replace('__conferir_documento__', '');
+    document.getElementById('f-documento').value = d;
+    if(validarCPF(d)){ estado.etapa = 'categoria'; falarVozIndex('Documento certo. Qual a categoria principal? Tipo dentista, padaria, oficina...'); return; }
+    document.getElementById('f-documento').value = '';
+    falarVozIndex('Entendi ' + d.split('').join(' ') + ', mas esse CPF não parece válido. Fala de novo, com calma.');
+    return;
+  }
+
   if(estado.etapa === 'documento'){
-    const digitos = extrairDigitosDaFalaIndex(transcricao);
-    if(digitos.length !== 11 && digitos.length !== 14){
-      falarVozIndex(`Entendi ${digitos.length} números, mas CPF tem 11 e CNPJ tem 14. Fala de novo, número por número.`);
+    const r = _acumularDigitosIndex(estado, 'docParcial', transcricao);
+    if(r.apagou){ falarVozIndex('Apaguei. Fala o CPF ou CNPJ de novo, pode ser em partes.'); return; }
+    if(!r.novos && !r.digitos){ falarVozIndex('Fala os números do CPF ou do CNPJ. Pode falar em partes, eu vou juntando.'); return; }
+    const digitosAte = r.digitos;
+    document.getElementById('f-documento').value = digitosAte;
+    if(digitosAte.length > 14){
+      estado.docParcial = '';
+      document.getElementById('f-documento').value = '';
+      falarVozIndex('Ficou com números demais. Vamos de novo: fala o CPF ou CNPJ.');
       return;
     }
+    const completo = digitosAte.length === 14 || (digitosAte.length === 11 && validarCPF(digitosAte));
+    if(!completo){
+      // Ainda faltando: espera o resto em silêncio
+      _esperarMaisDigitosIndex(estado, 'documento', 'docParcial', x => {
+        if(x.length === 11){ estado.docParcial = ''; return processarEtapaCadastroVoz('__conferir_documento__' + x); }
+        falarVozIndex('Até agora entendi ' + x.length + ' números: ' + x.split('').join(' ') + '. Continua falando o resto, ou fala "apagar" pra começar de novo.');
+      });
+      return;
+    }
+    clearTimeout(estado.timerDigitos);
+    estado.docParcial = '';
+    const digitos = digitosAte;
     document.getElementById('f-documento').value = digitos;
     const valido = digitos.length === 11 ? validarCPF(digitos) : validarCNPJ(digitos);
     if(!valido){
@@ -5148,11 +5445,17 @@ async function processarEtapaCadastroVoz(transcricao){
       return;
     }
 
-    const digitosCep = extrairDigitosDaFalaIndex(transcricao);
-    if(digitosCep.length !== 8){
-      falarVozIndex('Não entendi o CEP direito, precisa ter 8 números. Fala de novo, ou fala "não sei".');
+    const rc = _acumularDigitosIndex(estado, 'cepParcial', transcricao);
+    if(rc.apagou){ falarVozIndex('Apaguei. Fala o CEP de novo.'); return; }
+    if(rc.digitos.length > 8){ estado.cepParcial = ''; falarVozIndex('Ficou com números demais. Fala o CEP de novo, são 8 números.'); return; }
+    if(rc.digitos.length < 8){
+      if(!rc.digitos){ falarVozIndex('Fala os números do CEP, ou "não sei".'); return; }
+      _esperarMaisDigitosIndex(estado, 'cep', 'cepParcial', x => falarVozIndex('Até agora: ' + x.split('').join(' ') + '. O CEP tem 8 números. Continua, ou fala "apagar".'));
       return;
     }
+    clearTimeout(estado.timerDigitos);
+    const digitosCep = rc.digitos;
+    estado.cepParcial = '';
 
     document.getElementById('f-cep').value = digitosCep;
     falarVozIndex('Buscando o endereço...');
@@ -5196,12 +5499,26 @@ async function processarEtapaCadastroVoz(transcricao){
     return;
   }
 
-  if(estado.etapa === 'whatsapp'){
-    const digitosWpp = extrairDigitosDaFalaIndex(transcricao);
-    if(digitosWpp.length < 10){
-      falarVozIndex('Não entendi o WhatsApp direito, precisa ter DDD e o número completo. Fala de novo.');
+  if(estado.etapa === 'whatsapp' && !String(transcricao).startsWith('__wpp_pronto__')){
+    const rw = _acumularDigitosIndex(estado, 'wppParcial', transcricao);
+    if(rw.apagou){ falarVozIndex('Apaguei. Fala o WhatsApp de novo, com DDD.'); return; }
+    let w = rw.digitos.replace(/^55(?=\d{10,11}$)/, '');
+    if(w.length > 11){ estado.wppParcial = ''; falarVozIndex('Ficou com números demais. Fala o WhatsApp de novo: DDD e o número.'); return; }
+    if(w.length < 11){
+      if(!w){ falarVozIndex('Fala o WhatsApp com DDD. Pode falar em partes.'); return; }
+      _esperarMaisDigitosIndex(estado, 'whatsapp', 'wppParcial', x => {
+        x = x.replace(/^55(?=\d{10,11}$)/, '');
+        if(x.length === 10){ estado.wppParcial = ''; return processarEtapaCadastroVoz('__wpp_pronto__' + x); }
+        falarVozIndex('Até agora: ' + x.split('').join(' ') + '. Com DDD são 11 números. Continua, ou fala "apagar".');
+      });
       return;
     }
+    clearTimeout(estado.timerDigitos);
+    estado.wppParcial = '';
+    transcricao = '__wpp_pronto__' + w;
+  }
+  if(estado.etapa === 'whatsapp'){
+    const digitosWpp = String(transcricao).replace('__wpp_pronto__', '');
     document.getElementById('f-whatsapp').value = digitosWpp;
     estado.etapa = 'confirmar';
 
@@ -5843,7 +6160,8 @@ async function tratarDesambiguacaoNomeIndex(transcricao, textoNormalizado){
       if(lista.length === 1){
         _ultimoContatoVozIndex = lista[0];
         if(!empresaTemProdutoNoIndex(lista[0].id)){
-          abrirPapoIndexVoz(lista[0], lista[0].name + '. Não tem produto à venda. Abrindo o Papo.');
+          // Antes abria o Papo direto; agora diz as opções e espera escolher
+          falarVozIndex(lista[0].name + '. ' + _opcoesEmpresaFalaIndex(lista[0]));
         } else {
           _estadoPessoaIndexVoz = { empresa: lista[0], etapa: 'compra_ou_conversar' };
           falarVozIndex(lista[0].name + '. Quer comprar ou conversar no Papo?');
@@ -6018,7 +6336,7 @@ async function processarComandoVozIndex(transcricao){
   transcricao = _semEco;
 
   const _textoBiometriaI = normalizarTexto(transcricao);
-  const _ehPararI = _textoBiometriaI.includes('parar') || _textoBiometriaI.includes('desativar modo voz') || _textoBiometriaI.includes('desligar') || _textoBiometriaI === 'sair' || _textoBiometriaI.includes('cala boca') || _textoBiometriaI.includes('fica quieto') || _textoBiometriaI.includes('fique quieto');
+  const _ehPararI = /\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(_textoBiometriaI) || _textoBiometriaI.includes('parar') || _textoBiometriaI.includes('desativar modo voz') || _textoBiometriaI.includes('desligar') || _textoBiometriaI === 'sair' || _textoBiometriaI.includes('cala boca') || _textoBiometriaI.includes('fica quieto') || _textoBiometriaI.includes('fique quieto');
   if(!_ehPararI && typeof comandoDeVozAutorizado === 'function' && !comandoDeVozAutorizado()){
     return;
   }
@@ -6041,6 +6359,8 @@ async function processarComandoVozIndex(transcricao){
 
   const textoNormalizado = normalizarTexto(transcricao);
 
+  if(await tratarSenhaPorVozIndex(transcricao)) return;
+  if(!_estadoCadastroVoz && await tratarLoginPorVozIndex(transcricao)) return;
   // Denúncia por voz em andamento (motivo → explicação → confirmar)
   if(await tratarSairContaPorVozIndex(transcricao)) return;
   if(await tratarStoryFormPorVozIndex(transcricao)) return;
@@ -6277,7 +6597,7 @@ async function processarComandoVozIndex(transcricao){
   }
   // "desligar"/"sair"/"desativar modo voz" desliga de vez — "parar" sozinho
   // só confirma e mantém o modo voz ativo, pronto pro próximo comando
-  if(textoNormalizado.includes('desativar modo voz') || textoNormalizado.includes('desligar') || textoNormalizado === 'sair' || textoNormalizado.includes('cala boca') || textoNormalizado.includes('fica quieto') || textoNormalizado.includes('fique quieto')){
+  if(/\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(textoNormalizado) || textoNormalizado.includes('desativar modo voz') || textoNormalizado.includes('desligar') || textoNormalizado === 'sair' || textoNormalizado.includes('cala boca') || textoNormalizado.includes('fica quieto') || textoNormalizado.includes('fique quieto')){
     falarVozIndex('Modo voz desativado.');
     setTimeout(pararModoVozIndex, 1500);
     return;
@@ -6300,11 +6620,35 @@ async function processarComandoVozIndex(transcricao){
       return nn.includes(n) || n.includes(nn);
     });
     if(contem.length === 1) return contem[0];
-    const porPalavra = ativos.filter(e => {
-      const nn = normalizarTexto(e.name);
-      return n.split(/\s+/).filter(w => w.length > 2).some(w => nn.includes(w));
-    });
-    return porPalavra[0] || contem[0] || null;
+    // Antes pegava a PRIMEIRA empresa com qualquer palavra igual — "mercearia
+    // peixes bar" caía na "Mercearia juncos". Agora dá nota pelo nome todo
+    // (inclusive nome grudado, tipo "Merceariapexesbar") e pega a mais parecida.
+    const notas = ativos.map(e => ({ e, nota: _notaNomeFaladoIndex(n, normalizarTexto(e.name)) })).sort((a, b) => b.nota - a.nota);
+    // Falou só "mercearia" e tem duas: não escolhe sozinho (a busca lista as duas)
+    if(contem.length > 1 && notas[0].nota < 0.9) return null;
+    if(notas.length && notas[0].nota >= 0.6) return notas[0].e;
+    return contem[0] || null;
+  }
+
+  function _notaNomeFaladoIndex(fala, nome){
+    const som = w => w.replace(/ph/g, 'f').replace(/ch/g, 'x').replace(/lh/g, 'li').replace(/nh/g, 'ni').replace(/h/g, '')
+      .replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c').replace(/qu/g, 'c').replace(/[sz]/g, 's').replace(/(.)\1+/g, '$1').replace(/e/g, 'i').replace(/o/g, 'u');
+    const dist = (a, b) => {
+      const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+      for(let j = 1; j <= b.length; j++) d[0][j] = j;
+      for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++)
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      return d[a.length][b.length];
+    };
+    const sim = (a, b) => 1 - dist(a, b) / Math.max(a.length, b.length, 1);
+    const fw = fala.split(/\s+/).filter(w => w.length > 1).map(som);
+    const nw = nome.replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 1).map(som);
+    if(!fw.length || !nw.length) return 0;
+    const porPalavra = fw.map(f => Math.max(...nw.map(x => sim(f, x)))).reduce((a, b) => a + b, 0) / fw.length;
+    // palavra do nome que a pessoa NÃO falou pesa contra (Mercearia "juncos")
+    const cobertura = nw.map(x => Math.max(...fw.map(f => sim(f, x)))).reduce((a, b) => a + b, 0) / nw.length;
+    const junto = sim(fw.join(''), nw.join(''));
+    return Math.max((porPalavra + cobertura) / 2, junto);
   }
 
   function irAoProfissionalVoz(e, falaExtra){
@@ -6319,7 +6663,9 @@ async function processarComandoVozIndex(transcricao){
     const cat = e.cat ? (', ' + e.cat) : '';
     const cidade = e.cidade ? (', em ' + e.cidade) : '';
     if(!empresaTemProdutoNoIndex(e.id)){
-      abrirPapoIndexVoz(e, (falaExtra ? falaExtra + ' ' : '') + e.name + cat + cidade + '. Não tem produto à venda. Abrindo o Papo.');
+      // Antes abria o Papo direto, sem perguntar. Agora fala as opções
+      // (contato, mais opções…) e espera a pessoa escolher
+      falarVozIndex((falaExtra ? falaExtra + ' ' : '') + e.name + cat + cidade + '. ' + _opcoesEmpresaFalaIndex(e));
       return;
     }
     _estadoPessoaIndexVoz = { empresa: e, etapa: 'compra_ou_conversar' };
@@ -6363,7 +6709,7 @@ async function processarComandoVozIndex(transcricao){
   // Nome de empresa/pessoa falado direto: "quero a maria", "empresa alex"
   if(termoPedido){
     const empresaDireta = acharProfissionalPorNomeVoz(termoPedido);
-    if(empresaDireta && (normalizarTexto(empresaDireta.name).includes(termoPedido) || termoPedido.includes(normalizarTexto(empresaDireta.name).split(' ')[0]))){
+    if(empresaDireta && (normalizarTexto(empresaDireta.name).includes(termoPedido) || termoPedido.includes(normalizarTexto(empresaDireta.name).split(' ')[0]) || _notaNomeFaladoIndex(termoPedido, normalizarTexto(empresaDireta.name)) >= 0.8)){
       if(ehPedidoCardapio && empresaDireta.plano === 'vendas'){
         irAoMenuEmpresaVoz(empresaDireta, '');
         return;
@@ -6635,7 +6981,7 @@ async function tratarAcaoEmpresaEmFocoIndex(transcricao){
     const texto = 'Confira ' + e.name + ' no GuiaZap!';
     if(/whats ?app|zap/.test(t)){
       falarVozIndex('Abrindo o WhatsApp pra mandar ' + e.name + '. Lá é só escolher pra quem.');
-      setTimeout(() => { window.location.href = (typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(texto + ' ' + link) : 'https://wa.me/?text=' + encodeURIComponent(texto) + '%20' + encodeURIComponent(link)); }, 2000);
+      setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(texto + ' ' + link) : 'https://wa.me/?text=' + encodeURIComponent(texto) + '%20' + encodeURIComponent(link)); }, 2000);
       return true;
     }
     const extra = document.getElementById('opcoes-extra-' + e.id);

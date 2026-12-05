@@ -184,6 +184,19 @@
     pointer-events: none;
   }
   .campo-com-prefixo input { padding-left: 34px !important; }
+.card-produto-oferta {
+    border: 2.5px solid #ff6a00;
+    box-shadow: 0 4px 14px rgba(255,106,0,0.3);
+  }
+  .faixa-oferta-foto {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+    background: linear-gradient(90deg, #e53935, #ff6a00);
+    color: #fff; font-weight: 800; font-size: 0.8rem; letter-spacing: 0.5px;
+    text-align: center; padding: 5px 4px; text-transform: uppercase;
+    box-shadow: 0 -2px 6px rgba(0,0,0,0.2);
+  }
+  .card-produto-oferta .preco { color: #e53935; }
+  .card-produto-oferta .preco::before { content: '🔥 '; }
 .card-produto-destaque {
     border: 2.5px solid var(--verde-whats);
     position: relative;
@@ -286,6 +299,7 @@
   <button type="button" id="btn-favoritos-produtos" class="btn-filtro-favoritos" onclick="toggleFiltroFavoritosProdutos()">❤️ Ver só favoritos</button>
 </div>
 
+<div id="v-cidade-barra" style="display:none; margin:8px 0; font-size:0.9rem;" aria-live="polite"></div>
 <div class="vitrine-toolbar" style="display:block;">
   <span class="count" id="v-count"></span>
   <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">
@@ -344,7 +358,7 @@
       <div style="color:white; font-weight:700; font-size:0.85rem;" id="voz-vitrine-status" aria-live="polite" role="status">🎙️ Modo voz ativado — pode falar</div>
       <div style="color:#aaa; font-size:0.75rem; margin-top:2px;" id="voz-vitrine-transcricao"></div>
     </div>
-    <button type="button" onclick="toggleModoVozVitrine()" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;">✕</button>
+    <button type="button" onclick="fecharModoVozVitrineX()" aria-label="Fechar o comando de voz" style="background:#a4402f; border:none; color:white; width:44px; height:44px; border-radius:50%; font-size:1.1rem; cursor:pointer; flex-shrink:0;">✕</button>
   </div>
   <button type="button" onclick="configurarPinVozPorVoz()" aria-label="Configurar PIN de voz pra confirmar pagamentos" style="width:100%; margin-top:10px; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:none; color:#ccc; font-size:0.75rem; cursor:pointer;">🔐 Configurar PIN de voz</button>
   <button type="button" onclick="iniciarCadastroCartaoPorVoz()" aria-label="Cadastrar cartão pra pagar por voz" style="width:100%; margin-top:6px; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:none; color:#ccc; font-size:0.75rem; cursor:pointer;">💳 Cadastrar cartão pra pagar por voz</button>
@@ -852,8 +866,9 @@ Content-Type: application/json
 <script src="js/modo-escuro.js"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/vitrine.js?v=20261204g"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/minha-cidade.js?v=20261205a"></script>
+<script src="js/vitrine.js?v=20261205f"></script>
 <script src="js/busca-por-imagem.js?v=20261204"></script>
 <script>
 if(typeof instalarBuscaPorImagem === 'function'){
@@ -869,6 +884,34 @@ if(typeof instalarBuscaPorImagem === 'function'){
     falar: function(t){ if(typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva && typeof falarVozVitrine === 'function') falarVozVitrine(t); }
   });
 }
+// "Pedir de novo" (Minhas compras): coloca os mesmos produtos no carrinho
+(function(){
+  var dados = null;
+  try{ dados = JSON.parse(localStorage.getItem('repetir_pedido_vitrine') || 'null'); } catch(e){}
+  if(!dados || !dados.itens || Date.now() - (dados.em || 0) > 10 * 60 * 1000) return;
+  localStorage.removeItem('repetir_pedido_vitrine');
+  var tentativas = 0;
+  var t = setInterval(function(){
+    tentativas++;
+    var carregou = typeof produtos !== 'undefined' && produtos.length > 0 && typeof adicionarAoCarrinho === 'function';
+    if(!carregou && tentativas < 60) return;
+    clearInterval(t);
+    if(!carregou) return;
+    var ok = 0, faltou = 0;
+    dados.itens.forEach(function(i){
+      if(!produtos.find(function(x){ return x.id === i.id; })){ faltou++; return; }
+      for(var k = 0; k < (i.qtd || 1); k++) adicionarAoCarrinho(i.id);
+      ok++;
+    });
+    if(typeof renderProdutos === 'function') renderProdutos();
+    var aviso = ok ? 'Coloquei ' + ok + (ok === 1 ? ' produto' : ' produtos') + ' do seu pedido anterior no carrinho.' + (faltou ? ' ' + faltou + (faltou === 1 ? ' não está mais' : ' não estão mais') + ' à venda.' : '') + ' Confere o carrinho e finaliza quando quiser.' : 'Os produtos desse pedido não estão mais à venda.';
+    setTimeout(function(){
+      if(typeof falarVozVitrine === 'function' && typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva) falarVozVitrine(aviso + ' Fala "carrinho" pra ouvir, ou "finalizar".');
+      else alert(aviso);
+    }, 2500);
+  }, 250);
+})();
+
 // Veio de outra página com "?busca=..." (ex: busca por foto na página
 // inicial que não achou empresa): espera os produtos carregarem e busca
 (function(){

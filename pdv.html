@@ -194,7 +194,7 @@ function pdvFmt(v){
   return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
 }
 function pdvParseValor(texto){
-  const limpo = (texto || '').replace(/[^\d,.-]/g, '').replace(',', '.');
+  const limpo = (texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const n = parseFloat(limpo);
   return !isNaN(n) ? n : null;
 }
@@ -853,10 +853,17 @@ async function pdvFecharCaixa(){
 
 initPdv();
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130d"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
 <script>
-iniciarModoVozGerenciamento({ pagina: 'pdv.html', nome: 'PDV (caixa)' });
+iniciarModoVozGerenciamento({
+  pagina: 'pdv.html',
+  nome: 'PDV (caixa)',
+  // Na tela de entrada, explica de onde vêm os dois códigos
+  boasVindas: ((localStorage.getItem('pdv_profissional_id') && localStorage.getItem('pdv_codigo_acesso')) || /[?&]codigo=/.test(location.search))
+    ? undefined
+    : 'Comando de voz ligado no PDV, o caixa do balcão. Pra abrir o caixa nesse aparelho precisa de dois códigos: o código da empresa e o código de acesso do caixa. Quem é dono acha os dois em Gerenciar empresa, no quadro Caixas e PDV: cria um caixa e toca em "Abrir o PDV neste aparelho", que já preenche tudo sozinho. Se você já tem os códigos, fala "preencher".'
+});
 </script>
 </body>
 </html>

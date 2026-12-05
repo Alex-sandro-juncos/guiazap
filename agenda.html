@@ -453,7 +453,7 @@ function renderContatos(){
     const linkChat = ehEmpresa ? `chat.html?empresa=${c.profissional_id}` : `chat.html?pessoa=${c.contato_user_id}`;
     const fotoFallback = 'https://api.dicebear.com/7.x/initials/svg?seed=' + encodeURIComponent(c.nome_salvo);
     return `
-      <div class="card-contato" onclick="window.location.href='${linkChat}'" style="cursor:pointer;">
+      <div class="card-contato" onclick="abrirOpcoesContato('${c.id}')" style="cursor:pointer;">
         <img src="${fotoFallback}" alt="${escapeHtmlAgenda(c.nome_salvo)}">
         <div class="info-contato">
           <div class="nome-contato">${escapeHtmlAgenda(c.nome_salvo)}</div>
@@ -508,14 +508,79 @@ async function editarNomeContato(id, nomeAtual){
   renderListaAtual();
 }
 
-async function removerContato(id){
-  if(!confirm('Remover esse contato da sua agenda?')) return;
+async function removerContato(id, jaConfirmado){
+  if(!jaConfirmado && !confirm('Remover esse contato da sua agenda?')) return;
 
   const { error } = await supabaseClientAgenda.from('agenda_contatos').delete().eq('id', id);
   if(error){ console.error(error); alert('Erro ao remover. Tente de novo.'); return; }
 
   await carregarContatos();
   renderListaAtual();
+}
+
+// ---------- OPÇÕES DE UM CONTATO ----------
+// Tocar num contato (ou escolher ele por voz) mostra o que dá pra fazer:
+// conversar, mudar o nome, bloquear ou tirar da agenda.
+function _linkChatContato(c){
+  return c.profissional_id ? `chat.html?empresa=${c.profissional_id}` : `chat.html?pessoa=${c.contato_user_id}`;
+}
+
+async function _userIdDoContato(c){
+  if(c.contato_user_id) return c.contato_user_id;
+  if(c.profissional_id){
+    const { data } = await supabaseClientAgenda.from('profissionais').select('user_id').eq('id', c.profissional_id).maybeSingle();
+    return data && data.user_id;
+  }
+  return null;
+}
+
+async function bloquearContatoAgenda(id, jaConfirmado){
+  const c = contatosCarregados.find(x => x.id === id);
+  if(!c) return { ok: false, msg: 'Não achei esse contato.' };
+  if(!jaConfirmado && !confirm(`Bloquear ${c.nome_salvo}? A pessoa não vai mais conseguir te enviar mensagens nem te ligar pelo Papo.`)) return { ok: false, msg: 'cancelado' };
+  const uid = await _userIdDoContato(c);
+  if(!uid) return { ok: false, msg: 'Não deu pra bloquear esse contato.' };
+  if(uid === currentUserAgenda.id) return { ok: false, msg: 'Esse contato é você mesmo.' };
+  const { error } = await supabaseClientAgenda.from('contatos_bloqueados').insert({ bloqueador_user_id: currentUserAgenda.id, bloqueado_user_id: uid });
+  if(error && !/duplicate|unique/i.test(error.message || '')){ console.error(error); return { ok: false, msg: 'Erro ao bloquear. Tenta de novo.' }; }
+  await carregarBloqueados();
+  return { ok: true };
+}
+
+async function renomearContatoAgenda(id, novoNome){
+  const { error } = await supabaseClientAgenda.from('agenda_contatos').update({ nome_salvo: novoNome }).eq('id', id);
+  if(error){ console.error(error); return false; }
+  await carregarContatos();
+  renderListaAtual();
+  return true;
+}
+
+function fecharOpcoesContato(){
+  const el = document.getElementById('agenda-opcoes-contato');
+  if(el) el.remove();
+}
+
+function abrirOpcoesContato(id){
+  const c = contatosCarregados.find(x => x.id === id);
+  if(!c) return;
+  fecharOpcoesContato();
+  const nomeJs = escapeHtmlAgenda(c.nome_salvo).replace(/'/g, "\\'");
+  const fundo = document.createElement('div');
+  fundo.id = 'agenda-opcoes-contato';
+  fundo.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,0.45); display:flex; align-items:flex-end; justify-content:center;';
+  fundo.onclick = e => { if(e.target === fundo) fecharOpcoesContato(); };
+  const b = 'display:block; width:100%; padding:14px; margin-top:8px; border-radius:12px; border:none; font-weight:700; font-size:1rem; cursor:pointer; text-align:center; text-decoration:none;';
+  fundo.innerHTML = `
+    <div role="dialog" aria-label="Opções do contato" style="background:var(--branco, #fff); color:inherit; width:100%; max-width:520px; border-radius:18px 18px 0 0; padding:18px 16px 22px;">
+      <div style="font-weight:800; font-size:1.1rem; text-align:center;">${escapeHtmlAgenda(c.nome_salvo)}</div>
+      <div style="text-align:center; opacity:.7; font-size:0.85rem; margin-bottom:6px;">${c.profissional_id ? '🏢 Empresa' : '👤 Pessoa'}</div>
+      <a href="${_linkChatContato(c)}" style="${b} background:#25d366; color:#fff;">💬 Conversar</a>
+      <button type="button" style="${b} background:#6b46c1; color:#fff;" onclick="fecharOpcoesContato(); editarNomeContato('${c.id}', '${nomeJs}')">✎ Mudar o nome</button>
+      <button type="button" style="${b} background:#555; color:#fff;" onclick="fecharOpcoesContato(); bloquearContatoAgenda('${c.id}').then(r => { if(r && r.ok) alert('Contato bloqueado.'); else if(r && r.msg && r.msg !== 'cancelado') alert(r.msg); })">🚫 Bloquear</button>
+      <button type="button" style="${b} background:#a4402f; color:#fff;" onclick="fecharOpcoesContato(); removerContato('${c.id}')">🗑️ Tirar da agenda</button>
+      <button type="button" style="${b} background:transparent; border:1px solid #999; color:inherit;" onclick="fecharOpcoesContato()">Cancelar</button>
+    </div>`;
+  document.body.appendChild(fundo);
 }
 
 async function desbloquearContato(id){
@@ -894,6 +959,10 @@ function _criarReconhecimentoAgenda(Api){
 
   _vozAgendaReconhecimento.onresult = (event) => {
     _vozAgendaUltimoSinal = Date.now();
+    // Enquanto o app fala, o que o microfone pega é a própria voz dele
+    // (antes ele ouvia "...ou 'bloqueados' pra ver essa lista" e abria os
+    // bloqueados sozinho)
+    if(_vozAgendaFalando) return;
     const texto = event.results[event.results.length - 1][0].transcript.trim();
     document.getElementById('voz-agenda-transcricao').textContent = '🗣️ "' + texto + '"';
     processarComandoVozAgenda(texto);
@@ -901,7 +970,7 @@ function _criarReconhecimentoAgenda(Api){
 
   _vozAgendaReconhecimento.onend = () => {
     _vozAgendaUltimoSinal = Date.now();
-    if(_vozAgendaAtiva){ try{ _vozAgendaReconhecimento.start(); } catch(e){} }
+    if(_vozAgendaAtiva && !_vozAgendaFalando){ try{ _vozAgendaReconhecimento.start(); } catch(e){} }
   };
 
   _vozAgendaReconhecimento.onerror = (event) => {
@@ -939,6 +1008,7 @@ function falarVozAgenda(texto){
   document.getElementById('voz-agenda-status').textContent = texto;
   _vozAgendaFalando = true;
   _vozAgendaSynth.cancel();
+  try{ if(_vozAgendaReconhecimento) _vozAgendaReconhecimento.stop(); } catch(e){}
   const fala = new SpeechSynthesisUtterance(texto);
   fala.lang = 'pt-BR';
   fala.onend = () => {
@@ -952,8 +1022,90 @@ function falarVozAgenda(texto){
   }, Math.max(6000, (texto || '').length * 90));
 }
 
+let _contatoVozAgenda = null;
+const _OPCOES_CONTATO_VOZ = 'O que quer fazer? Fala "conversar", "mudar o nome", "bloquear", "tirar da agenda", ou "outro contato".';
+
+async function _tratarContatoVozAgenda(t, transcricao){
+  const est = _contatoVozAgenda;
+  if(!est) return false;
+  const tl = t.replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if(est.etapa === 'escolher'){
+    const mapa = { um: 1, uma: 1, primeiro: 1, dois: 2, segundo: 2, tres: 3, terceiro: 3, quatro: 4, quarto: 4, cinco: 5, quinto: 5, seis: 6, sexto: 6 };
+    const m = tl.match(/\d+/); const n = m ? parseInt(m[0], 10) : (tl.split(' ').map(w => mapa[w]).find(Boolean) || null);
+    if(n && est.lista[n - 1]){ _contatoVozAgenda = { c: est.lista[n - 1], etapa: 'opcoes' }; falarVozAgenda(est.lista[n - 1].nome_salvo + '. ' + _OPCOES_CONTATO_VOZ); return true; }
+    _contatoVozAgenda = null; return false;
+  }
+  const c = est.c;
+  if(est.etapa === 'renomear'){
+    if(/^(cancelar|cancela|deixa|nao)$/.test(tl)){ est.etapa = 'opcoes'; falarVozAgenda('Ok, o nome continua. ' + _OPCOES_CONTATO_VOZ); return true; }
+    est.novo = transcricao.trim().replace(/[.!?]$/, '');
+    est.etapa = 'confirmar_nome';
+    falarVozAgenda('Vou salvar como ' + est.novo + '. Tá certo? Fala "sim" ou fala o nome de novo.');
+    return true;
+  }
+  if(est.etapa === 'confirmar_nome'){
+    if(/^(sim|isso|certo|pode|ok|confirma)/.test(tl)){
+      const ok = await renomearContatoAgenda(c.id, est.novo);
+      _contatoVozAgenda = ok ? { c: Object.assign({}, c, { nome_salvo: est.novo }), etapa: 'opcoes' } : est;
+      falarVozAgenda(ok ? 'Pronto, agora é ' + est.novo + '. Mais alguma coisa com esse contato? Fala "conversar", ou "outro contato".' : 'Erro ao salvar o nome. Tenta de novo.');
+      return true;
+    }
+    est.etapa = 'renomear';
+    return _tratarContatoVozAgenda(t, transcricao);
+  }
+  if(est.etapa === 'confirmar_remover' || est.etapa === 'confirmar_bloquear'){
+    if(/^(sim|isso|pode|confirma|confirmo|ok)/.test(tl)){
+      if(est.etapa === 'confirmar_remover'){
+        await removerContato(c.id, true);
+        _contatoVozAgenda = null;
+        falarVozAgenda('Tirei ' + c.nome_salvo + ' da agenda. Fala o nome de outro contato, ou "bloqueados".');
+      } else {
+        const r = await bloquearContatoAgenda(c.id, true);
+        _contatoVozAgenda = null;
+        falarVozAgenda(r.ok ? c.nome_salvo + ' foi bloqueado. Pra desbloquear, fala "bloqueados".' : r.msg);
+      }
+      return true;
+    }
+    est.etapa = 'opcoes';
+    falarVozAgenda('Tudo bem, não mudei nada. ' + _OPCOES_CONTATO_VOZ);
+    return true;
+  }
+  // etapa 'opcoes'
+  if(/\b(conversar|conversa|mensagem|abrir|papo|chat|falar)\b/.test(tl)){
+    _contatoVozAgenda = null;
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    falarVozAgenda('Abrindo a conversa com ' + c.nome_salvo + '.');
+    setTimeout(() => { window.location.href = _linkChatContato(c); }, 1200);
+    return true;
+  }
+  if(/\b(nome|renomear|editar|mudar|trocar)\b/.test(tl)){
+    est.etapa = 'renomear';
+    falarVozAgenda('Qual o novo nome pra ' + c.nome_salvo + '?');
+    return true;
+  }
+  if(/\b(bloquear|bloqueia|bloqueio)\b/.test(tl)){
+    est.etapa = 'confirmar_bloquear';
+    falarVozAgenda('Bloquear ' + c.nome_salvo + '? A pessoa não vai mais conseguir te mandar mensagem nem ligar. Fala "sim" ou "não".');
+    return true;
+  }
+  if(/\b(tirar|remover|excluir|apagar|deletar)\b/.test(tl)){
+    est.etapa = 'confirmar_remover';
+    falarVozAgenda('Tirar ' + c.nome_salvo + ' da sua agenda? Fala "sim" ou "não".');
+    return true;
+  }
+  if(/\b(outro|outra|voltar|cancelar|nenhum|lista)\b/.test(tl)){
+    _contatoVozAgenda = null;
+    falarVozAgenda('Ok. Fala o nome de outro contato, ou "bloqueados".');
+    return true;
+  }
+  if(/^(repete|opcoes|o que posso fazer|ajuda)/.test(tl)){ falarVozAgenda(c.nome_salvo + '. ' + _OPCOES_CONTATO_VOZ); return true; }
+  _contatoVozAgenda = null; // falou outra coisa: segue como comando normal
+  return false;
+}
+
 async function processarComandoVozAgenda(transcricao){
   const t = normalizarBusca(transcricao);
+  if(await _tratarContatoVozAgenda(t, transcricao)) return;
 
   if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destino = verificarNavegacaoUniversalPorVoz(t, 'agenda.html');
@@ -999,13 +1151,22 @@ async function processarComandoVozAgenda(transcricao){
     return;
   }
 
-  // Tenta achar um contato pelo NOME direto
+  // Tenta achar um contato pelo NOME (palavras com 3+ letras)
   if(abaAtual !== 'contatos'){ trocarAba('contatos'); }
-  const achado = contatosCarregados.find(c => normalizarBusca(c.nome_salvo).includes(t) || t.includes(normalizarBusca(c.nome_salvo).split(' ')[0]));
-  if(achado && t.length > 2){
-    falarVozAgenda('Abrindo a conversa com ' + achado.nome_salvo + '.');
-    const linkChat = achado.profissional_id ? `chat.html?empresa=${achado.profissional_id}` : `chat.html?pessoa=${achado.contato_user_id}`;
-    setTimeout(() => { window.location.href = linkChat; }, 1200);
+  const _palFala = t.replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(w => w.length >= 3);
+  const _porNome = t.length > 2 ? contatosCarregados.filter(c => {
+    const n = normalizarBusca(c.nome_salvo);
+    return n === t || n.includes(t) || (_palFala.length && _palFala.every(w => n.split(' ').includes(w)));
+  }) : [];
+  const _unicos = _porNome.filter((c, i, arr) => arr.findIndex(x => normalizarBusca(x.nome_salvo) === normalizarBusca(c.nome_salvo) && _linkChatContato(x) === _linkChatContato(c)) === i);
+  if(_unicos.length === 1){
+    _contatoVozAgenda = { c: _unicos[0], etapa: 'opcoes' };
+    falarVozAgenda(_unicos[0].nome_salvo + ', ' + (_unicos[0].profissional_id ? 'empresa' : 'pessoa') + '. ' + _OPCOES_CONTATO_VOZ);
+    return;
+  }
+  if(_porNome.length > 1){
+    _contatoVozAgenda = { etapa: 'escolher', lista: _porNome.slice(0, 6) };
+    falarVozAgenda('Achei ' + _porNome.length + ': ' + _porNome.slice(0, 6).map((c, i) => (i + 1) + ', ' + c.nome_salvo + (c.profissional_id ? ', empresa' : ', pessoa')).join('; ') + '. Fala o número.');
     return;
   }
 
@@ -1013,7 +1174,7 @@ async function processarComandoVozAgenda(transcricao){
   renderListaAtual();
   const cardsAgora = document.querySelectorAll('#agenda-lista .card-contato');
   if(cardsAgora.length > 0){
-    falarVozAgenda('Achei ' + cardsAgora.length + ' contato' + (cardsAgora.length > 1 ? 's' : '') + ' parecido' + (cardsAgora.length > 1 ? 's' : '') + '. Fala o nome certinho pra abrir a conversa.');
+    falarVozAgenda('Achei ' + cardsAgora.length + ' contato' + (cardsAgora.length > 1 ? 's' : '') + ' parecido' + (cardsAgora.length > 1 ? 's' : '') + '. Fala o nome certinho.');
     return;
   }
 
@@ -1029,9 +1190,8 @@ async function processarComandoVozAgenda(transcricao){
       if(resultadoIA.action === 'ABRIR_CONTATO' && resultadoIA.params && resultadoIA.params.id){
         const alvo = contatosCarregados.find(c => c.id === resultadoIA.params.id);
         if(alvo){
-          falarVozAgenda(resultadoIA.voice_response || ('Abrindo a conversa com ' + alvo.nome_salvo + '.'));
-          const linkChat = alvo.profissional_id ? `chat.html?empresa=${alvo.profissional_id}` : `chat.html?pessoa=${alvo.contato_user_id}`;
-          setTimeout(() => { window.location.href = linkChat; }, 1200);
+          _contatoVozAgenda = { c: alvo, etapa: 'opcoes' };
+          falarVozAgenda(alvo.nome_salvo + '. ' + _OPCOES_CONTATO_VOZ);
           return;
         }
       }
@@ -1053,7 +1213,7 @@ window.addEventListener('pagehide', function(){
   if(_vozAgendaAtiva) localStorage.setItem('retomarModoVozAoCarregar', '1');
 });
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="js/debug-console.js"></script>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>
 <script src="js/story-video.js?v=20261204"></script>

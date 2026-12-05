@@ -32,7 +32,7 @@
     margin-bottom: 14px;
   }
 
-  .fin-abas { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
+  .fin-abas { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
   .fin-aba {
     flex-shrink: 0;
     padding: 8px 14px;
@@ -176,6 +176,7 @@
   <div class="fin-zeca-dica">💬 Também dá pra lançar e consultar falando com o <a href="zeca.html">Zeca</a> — "lança uma venda de 50 reais".</div>
 </div>
 
+<script src="js/categorias-auto.js?v=20261204a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientFin = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -338,7 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function finAdicionarLancamento(){
   const tipo = document.getElementById('fin-novo-tipo').value;
-  const valorTexto = document.getElementById('fin-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const valorTexto = document.getElementById('fin-novo-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('fin-novo-descricao').value.trim();
   const categoria = document.getElementById('fin-novo-categoria').value.trim();
@@ -354,7 +355,7 @@ async function finAdicionarLancamento(){
   const { error } = await supabaseClientFin.from('financeiro_lancamentos').insert({
     profissional_id: finEmpresaAtual,
     tipo, descricao, valor,
-    categoria: categoria || null,
+    categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'financeiro', tipo) : null),
     // Data da negociação (pode ser de outro dia); vazio = hoje
     ...(dataNegociacao ? { data: dataNegociacao } : {})
   });
@@ -375,9 +376,10 @@ async function finAdicionarLancamento(){
 }
 
 initFinanceiro();
+if(window.ligarCategoriaAutomatica) ligarCategoriaAutomatica({ descricao: 'fin-novo-descricao', categoria: 'fin-novo-categoria', tipo: 'fin-novo-tipo', contexto: 'financeiro' });
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130d"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'financeiro.html', nome: 'Financeiro',
   lerTela: () => {

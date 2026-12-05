@@ -53,7 +53,7 @@ function normalizarTextoVagas(str){
 async function loadVagas(){
   const { data, error } = await supabaseClientVagas
     .from('vagas')
-    .select('*, profissionais(name, whatsapp, status_pagamento, plano)')
+    .select('*, profissionais(name, status_pagamento, plano)')
     .eq('ativa', true)
     .order('created_at', { ascending: false });
 
@@ -134,7 +134,7 @@ function renderVagas(){
 
   grid.innerHTML = lista.map(v => {
     const empresa = v.profissionais ? escapeHtmlVagas(v.profissionais.name) : '';
-    const wa = v.profissionais && v.profissionais.whatsapp ? v.profissionais.whatsapp.replace(/\D/g, '') : '';
+    // Contato das vagas é só pelo Papo (o WhatsApp da empresa não aparece aqui)
     const premium = v.profissionais && (v.profissionais.plano === 'premium' || v.profissionais.plano === 'vendas');
     const podeExcluir = currentUserVagas && meusCadastrosVagas.some(c => c.id === v.profissional_id);
     const podeVerCandidatos = podeExcluir && v.profissionais && ['completo', 'premium', 'vendas'].includes(v.profissionais.plano);
@@ -153,7 +153,6 @@ function renderVagas(){
         ${podeVerCandidatos ? `<button type="button" class="btn-whats" style="background:#6b46c1; border:none; cursor:pointer; margin-top:6px;" onclick="toggleCandidatosCompativeis('${v.id}')">🎯 Ver candidatos compatíveis</button>
         <div class="candidatos-compativeis-box" id="candidatos-compativeis-${v.id}" style="display:none; margin-top:8px;"></div>` : ''}
         <div class="card-vaga-acoes">
-          ${wa ? `<a class="btn-whats" href="https://wa.me/55${wa}?text=${encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.')}" target="_blank" rel="noopener">💬 WhatsApp</a>` : ''}
           ${!podeExcluir && v.profissional_id ? `<a class="btn-papo-vaga" href="chat.html?empresa=${encodeURIComponent(v.profissional_id)}&msg=${encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.')}">🗨️ Conversar no Papo</a>` : ''}
           ${podeExcluir ? `<button type="button" class="btn-cancelar" onclick="excluirVaga('${v.id}')">Excluir</button>` : ''}
         </div>
@@ -473,22 +472,34 @@ function falarVozVagas(texto){
   if(status) status.textContent = '🔊 ' + texto;
 
   _vozVagasSynth.cancel();
+  // Enquanto fala, o microfone fica parado (senão ele ouve a própria voz)
+  try{ if(_vozVagasReconhecimento){ _vozVagasReconhecimento.onend = null; _vozVagasReconhecimento.abort(); } } catch(e){}
   const fala = new SpeechSynthesisUtterance(texto);
   fala.lang = 'pt-BR';
   fala.rate = 1.0;
-  fala.onend = () => {
+  let terminou = false;
+  // Depois de falar, cria um microfone NOVO. Antes ele tentava religar o
+  // antigo e, depois de uma fala longa (a lista de vagas), o celular às
+  // vezes deixava o microfone morto: a pessoa falava o número da vaga e
+  // nada acontecia.
+  const fim = () => {
+    if(terminou) return;
+    terminou = true;
     _vozVagasFalando = false;
+    _vozVagasUltimoSinalDeVida = Date.now();
     if(ind) ind.style.background = '#22c55e';
     if(status) status.textContent = '🎙️ Pode falar...';
-    if(_vozVagasAtiva && _vozVagasReconhecimento){
-      try{ _vozVagasReconhecimento.start(); } catch(e){}
+    if(_vozVagasAtiva){
+      const Api = window.SpeechRecognition || window.webkitSpeechRecognition;
+      setTimeout(() => { if(_vozVagasAtiva && !_vozVagasFalando && Api) _criarReconhecimentoVagas(Api); }, 250);
     }
   };
-  fala.onerror = () => {
-    _vozVagasFalando = false;
-    if(ind) ind.style.background = '#22c55e';
-  };
+  fala.onend = fim;
+  fala.onerror = fim;
   _vozVagasSynth.speak(fala);
+  // Se o celular não avisar que terminou de falar, libera mesmo assim
+  setTimeout(() => { if(!terminou && !_vozVagasSynth.speaking) fim(); }, Math.max(4000, texto.length * 75));
+  const checar = setInterval(() => { if(terminou){ clearInterval(checar); return; } if(!_vozVagasSynth.speaking && !_vozVagasSynth.pending){ clearInterval(checar); fim(); } }, 1000);
 }
 
 function ehSimVagas(t){
@@ -546,15 +557,18 @@ function _focarVagaVoz(v){
   if(v.sem_experiencia) fala += ' Não precisa de experiência.';
   if(v.descricao) fala += ' O que faz: ' + v.descricao + '.';
   if(v.requisitos) fala += ' Requisitos: ' + v.requisitos + '.';
-  const temZap = v.profissionais && v.profissionais.whatsapp;
-  fala += ' Fala ' + (temZap ? '"WhatsApp" pra mandar mensagem pra empresa no WhatsApp, ' : '') + '"Papo" pra conversar com a empresa aqui no GuiaZap, "próxima", ou "voltar" pra lista.';
+  const minha = currentUserVagas && meusCadastrosVagas.some(c => c.id === v.profissional_id);
+  fala += minha
+    ? ' Essa vaga é sua. Fala "excluir" pra tirar ela do ar, "próxima", ou "voltar" pra lista.'
+    : ' Fala "Papo" ou "tenho interesse" pra conversar com a empresa aqui no GuiaZap, "próxima", ou "voltar" pra lista.';
   falarVozVagas(fala);
 }
 function _numeroFaladoVagas(t){
   const ord = { um: 1, primeiro: 1, primeira: 1, dois: 2, segundo: 2, segunda: 2, tres: 3, terceiro: 3, terceira: 3, quatro: 4, quarto: 4, quarta: 4, cinco: 5, quinto: 5, quinta: 5, seis: 6, sexta: 6, sete: 7, setima: 7, oito: 8, oitava: 8, ultima: -1, ultimo: -1 };
-  const d = t.match(/^(a |o |vaga |numero )*(\d{1,2})$/);
+  t = String(t).replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  const d = t.match(/^(quero |ver |abrir |abre |saber da |a |o |da |vaga |numero |n )*(\d{1,2})( vaga)?$/);
   if(d) return parseInt(d[2], 10);
-  for(const w of t.split(' ')){ if(ord[w]) return ord[w]; }
+  if(t.split(' ').length <= 4){ for(const w of t.split(' ')){ if(ord[w]) return ord[w]; } }
   return null;
 }
 function _comecarPublicarVagaVoz(){
@@ -598,19 +612,32 @@ function tratarMenuVozVagas(t, transcricao){
   }
   if(est.etapa === 'vaga'){
     const v = est.vaga;
-    if(/\b(papo|chat|conversar aqui|pelo guiazap)\b/.test(t) || (/\b(interesse|candidatar|candidato|quero essa|quero a vaga|conversar|falar com)\b/.test(t) && !(v.profissionais && v.profissionais.whatsapp) && !/\b(whats|zap)\b/.test(t))){
+    const minha = currentUserVagas && meusCadastrosVagas.some(c => c.id === v.profissional_id);
+    if(minha && /\b(excluir|apagar|tirar do ar|remover|deletar)\b/.test(t)){
+      _estadoVozVagas = Object.assign({}, est, { etapa: 'vaga', confirmarExcluir: true });
+      falarVozVagas('Tem certeza que quer excluir a vaga de ' + v.titulo + '? Fala "sim" ou "não".');
+      return true;
+    }
+    if(minha && est.confirmarExcluir){
+      est.confirmarExcluir = false;
+      if(ehSimVagas(t)){
+        const _confirmOriginal = window.confirm;
+        window.confirm = () => true; // a confirmação já foi por voz
+        try{ Promise.resolve(excluirVaga(v.id)).finally(() => { window.confirm = _confirmOriginal; }); } catch(e){ window.confirm = _confirmOriginal; }
+        falarVozVagas('Vaga excluída. Fala "ouvir as vagas" ou "publicar vaga".');
+        _estadoVozVagas = { etapa: 'menu' };
+      } else {
+        falarVozVagas('Tudo bem, a vaga continua. Fala "próxima" ou "voltar".');
+      }
+      return true;
+    }
+    // Contato com a empresa é SÓ pelo Papo (inclusive quem fala "WhatsApp")
+    if(!minha && /\b(papo|chat|conversar|interesse|candidatar|candidato|quero essa|quero a vaga|falar com|mandar mensagem|contato|whats|zap)\b/.test(t)){
       const msg = 'Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.';
       localStorage.setItem('retomarModoVozAoCarregar', '1');
       if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
-      falarVozVagas('Abrindo o Papo com a ' + ((v.profissionais && v.profissionais.name) || 'empresa') + ', já com a mensagem: ' + msg);
+      falarVozVagas((/\b(whats|zap)\b/.test(t) ? 'O contato das vagas é pelo Papo, o chat do GuiaZap. ' : '') + 'Abrindo o Papo com a ' + ((v.profissionais && v.profissionais.name) || 'empresa') + ', já com a mensagem: ' + msg);
       setTimeout(() => { window.location.href = 'chat.html?empresa=' + encodeURIComponent(v.profissional_id) + '&msg=' + encodeURIComponent(msg); }, 4500);
-      return true;
-    }
-    if(/\b(interesse|candidatar|candidato|quero essa|quero a vaga|whats|zap|mandar mensagem|falar com)\b/.test(t)){
-      const wa = v.profissionais && v.profissionais.whatsapp ? v.profissionais.whatsapp.replace(/\D/g, '') : '';
-      if(!wa){ falarVozVagas('Essa empresa não tem WhatsApp cadastrado. Fala "voltar" pra ver outras vagas.'); return true; }
-      falarVozVagas('Abrindo o WhatsApp da ' + (v.profissionais.name || 'empresa') + ' com a mensagem: "Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse." Lá é só tocar em enviar.');
-      setTimeout(() => { window.location.href = 'https://wa.me/55' + wa + '?text=' + encodeURIComponent('Olá! Vi a vaga de ' + v.titulo + ' no GuiaZap e tenho interesse.'); }, 5000);
       return true;
     }
     if(/^(proxima|proximo|seguinte|outra)\b/.test(t)){

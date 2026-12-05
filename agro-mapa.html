@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa da fazenda — Meu Agro — GuiaZap</title>
+<meta name="description" content="Desenhe o contorno da sua propriedade e divida os talhões no mapa de satélite, pelo dedo, caminhando com o GPS ou importando o arquivo do CAR.">
+<link rel="stylesheet" href="css/style.css?v=20261204v">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  body.agro-pagina { background: #f7f5f0; }
+  .agro-topo { background: linear-gradient(90deg, #4a7a2a, #345c1c); color: white; padding: 16px 15px 18px; display: flex; align-items: center; gap: 10px; }
+  .agro-topo a { color: white; text-decoration: none; font-size: 1.3rem; line-height: 1; opacity: 0.9; }
+  .agro-topo h1 { font-size: 1.25rem; font-weight: 800; margin: 0; }
+  .mapa-conteudo { max-width: 760px; margin: 0 auto; padding: 12px 12px 80px; }
+  #mapa { width: 100%; height: 58vh; min-height: 320px; border-radius: 14px; overflow: hidden; border: 2px solid #d9e4cc; background: #dde; }
+  .mapa-card { background: white; border-radius: 14px; padding: 14px; margin: 12px 0; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+  .mapa-card h3 { margin: 0 0 8px; font-size: 1rem; }
+  .mapa-ajuda { color: #666; font-size: 0.88rem; margin: 0 0 10px; }
+  .mapa-btn { display: block; width: 100%; padding: 13px; border-radius: 10px; border: none; font-size: 1rem; font-weight: 700; cursor: pointer; margin: 6px 0; background: #4a7a2a; color: white; font-family: inherit; }
+  .mapa-btn.sec { background: #eef3e6; color: #345c1c; }
+  .mapa-btn.alerta { background: #a4402f; }
+  .mapa-btn:disabled { opacity: 0.5; }
+  .mapa-linha { display: flex; gap: 8px; }
+  .mapa-linha > * { flex: 1; }
+  .mapa-input { width: 100%; padding: 12px; border-radius: 10px; border: 1px solid #e5e0d5; font-size: 16px; font-family: inherit; box-sizing: border-box; margin: 4px 0; }
+  .mapa-resumo { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .mapa-resumo div { background: #f4f8ee; border-radius: 10px; padding: 8px 4px; }
+  .mapa-resumo b { display: block; font-size: 1.1rem; color: #345c1c; }
+  .mapa-resumo small { color: #666; font-size: 0.75rem; }
+  .mapa-talhao { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid #f0ece3; }
+  .mapa-talhao:last-child { border-bottom: none; }
+  .mapa-cor { width: 18px; height: 18px; border-radius: 4px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.2); }
+  .mapa-talhao-info { flex: 1; min-width: 0; }
+  .mapa-talhao-info b { display: block; }
+  .mapa-talhao-info small { color: #777; }
+  .mapa-mini { border: none; background: #f0ece3; border-radius: 8px; padding: 7px 9px; cursor: pointer; font-size: 0.85rem; font-family: inherit; }
+  /* Painel que aparece enquanto está desenhando/caminhando */
+  #mapa-painel-desenho { display: none; position: sticky; top: 0; z-index: 1000; background: #1f2a14; color: white; border-radius: 14px; padding: 12px; margin-bottom: 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.25); }
+  #mapa-painel-desenho .titulo { font-weight: 800; font-size: 1.02rem; }
+  #mapa-painel-desenho .status { font-size: 0.9rem; opacity: 0.9; margin: 4px 0 8px; }
+  #mapa-painel-desenho .mapa-btn { margin: 4px 0; padding: 11px; }
+  .mapa-rotulo { background: rgba(0,0,0,0.65); color: white; border: none; border-radius: 6px; font-weight: 700; font-size: 12px; padding: 2px 6px; box-shadow: none; }
+  .mapa-rotulo::before { display: none; }
+  #mapa-msg { font-size: 0.9rem; margin-top: 6px; }
+</style>
+</head>
+<body class="agro-pagina">
+<div class="agro-topo">
+  <a href="meuagro.html" aria-label="Voltar pro Meu Agro">←</a>
+  <h1>🗺️ Mapa da fazenda</h1>
+</div>
+
+<div class="mapa-conteudo">
+  <select id="mapa-select-propriedade" class="mapa-input" style="display:none;" onchange="mapaTrocarPropriedade()"></select>
+
+  <div id="mapa-painel-desenho" role="region" aria-live="polite">
+    <div class="titulo" id="mapa-painel-titulo"></div>
+    <div class="status" id="mapa-painel-status"></div>
+    <button type="button" class="mapa-btn" id="mapa-btn-marcar-ponto" onclick="mapaMarcarPontoGpsAgora()" style="display:none;">📍 Marcar canto aqui</button>
+    <div class="mapa-linha">
+      <button type="button" class="mapa-btn sec" onclick="mapaDesfazerPonto()">↩️ Desfazer ponto</button>
+      <button type="button" class="mapa-btn" onclick="mapaConcluirDesenho()">✅ Concluir</button>
+    </div>
+    <button type="button" class="mapa-btn alerta" onclick="mapaCancelarDesenho()">✖️ Cancelar desenho</button>
+  </div>
+
+  <div id="mapa"></div>
+  <div id="mapa-msg"></div>
+
+  <div class="mapa-card">
+    <div class="mapa-resumo">
+      <div><b id="mapa-area-fazenda">—</b><small>Fazenda</small></div>
+      <div><b id="mapa-area-talhoes">0 ha</b><small>Em talhões</small></div>
+      <div><b id="mapa-area-livre">—</b><small>Sem talhão</small></div>
+    </div>
+  </div>
+
+  <div class="mapa-card">
+    <h3>🏡 Contorno da fazenda</h3>
+    <p class="mapa-ajuda">Marca a divisa da propriedade inteira. Dá pra fazer de 3 jeitos: tocando os cantos no mapa de satélite, caminhando pela divisa com o GPS do celular, ou importando o arquivo do CAR, do Google Earth ou de um GPS.</p>
+    <button type="button" class="mapa-btn" onclick="mapaComecarDesenho('fazenda', 'toque')">🖊️ Desenhar a fazenda no mapa</button>
+    <button type="button" class="mapa-btn" onclick="mapaComecarDesenho('fazenda', 'gps')">🚶 Caminhar pela divisa da fazenda</button>
+    <button type="button" class="mapa-btn sec" onclick="document.getElementById('mapa-arquivo').click()">📂 Importar arquivo (CAR, KML, KMZ, GPX)</button>
+    <input type="file" id="mapa-arquivo" accept=".kml,.kmz,.gpx,.geojson,.json,.zip" style="display:none;" onchange="mapaImportarArquivo(this)">
+    <button type="button" class="mapa-btn sec" id="mapa-btn-apagar-fazenda" onclick="mapaApagarContornoFazenda()" style="display:none;">🗑️ Apagar contorno da fazenda</button>
+  </div>
+
+  <div class="mapa-card">
+    <h3>🌾 Dividir em talhões</h3>
+    <p class="mapa-ajuda">Dá um nome e desenha o talhão dentro da fazenda. A área em hectares é calculada sozinha.</p>
+    <input type="text" id="mapa-novo-talhao-nome" class="mapa-input" placeholder="Nome do talhão (ex: Talhão 1, Baixada)">
+    <button type="button" class="mapa-btn" onclick="mapaNovoTalhao('toque')">🖊️ Desenhar talhão no mapa</button>
+    <button type="button" class="mapa-btn" onclick="mapaNovoTalhao('gps')">🚶 Caminhar em volta do talhão</button>
+    <div id="mapa-lista-talhoes" style="margin-top:8px;"></div>
+  </div>
+
+  <div class="mapa-card">
+    <div class="mapa-linha">
+      <button type="button" class="mapa-btn sec" onclick="mapaOndeEstou()">📍 Onde estou</button>
+      <button type="button" class="mapa-btn sec" id="mapa-btn-camada" onclick="mapaTrocarCamada()">🗺️ Ver mapa de ruas</button>
+    </div>
+    <p class="mapa-ajuda" style="margin-top:8px;">💡 <b>Arquivo do CAR:</b> no site do SICAR (car.gov.br), em "Consultar demonstrativo" ou na central do proprietário, baixa o <b>shapefile</b> do imóvel (vem num .zip) e importa aqui sem abrir. Do Google Earth, salva o lugar como <b>KML</b> ou <b>KMZ</b>. Do GPS de mão, exporta a trilha como <b>GPX</b>.</p>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script>
+const sbMapa = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const CORES_TALHAO = ['#f4c430', '#ff7f50', '#4fc3f7', '#ba68c8', '#81c784', '#e57373', '#ffb74d', '#64b5f6', '#aed581', '#f06292'];
+
+let mapa, camadaSatelite, camadaRuas, camadaRotulos, usandoSatelite = true;
+let mapaPropriedades = [], mapaPropAtual = null, mapaFazenda = null, mapaTalhoes = [];
+let camadaFazenda = null, camadasTalhoes = [], camadaDesenho = null, marcadorEu = null;
+let desenho = null;          // { alvo: 'fazenda'|'talhao', modo: 'toque'|'gps', talhaoId, nome, pontos: [[lat,lng]] }
+let gpsWatch = null, gpsUltimaPrecisao = null, gpsMetrosAndados = 0, gpsProximoAviso = 50, wakeLock = null;
+let semColunaContorno = false;
+
+// ---------- utilidades ----------
+function esc(s){ const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function falar(txt){
+  if(typeof window.falarModoVozGerenciamento === 'function' && window.falarModoVozGerenciamento(txt)) return;
+}
+function msg(txt, cor){
+  const el = document.getElementById('mapa-msg');
+  el.textContent = txt || '';
+  el.style.color = cor || '#345c1c';
+}
+// Mesma medida escolhida no Meu Agro (hectare, alqueire paulista, mineiro...)
+const MEDIDAS_MAPA = { ha: ['ha', 'hectares', 1], alq_sp: ['alq', 'alqueires', 2.42], alq_mg: ['alq', 'alqueires', 4.84], alq_norte: ['alq', 'alqueires', 2.72], alq_ba: ['alq', 'alqueires', 9.68], acre: ['acre', 'acres', 0.4047], m2: ['m²', 'metros quadrados', 0.0001] };
+function medidaMapa(){ let k = 'ha'; try{ k = localStorage.getItem('agro_medida_area') || 'ha'; } catch(e){} return MEDIDAS_MAPA[k] || MEDIDAS_MAPA.ha; }
+function fmtHa(ha){
+  if(ha == null || isNaN(ha)) return '—';
+  const [sigla, , fator] = medidaMapa();
+  const v = ha / fator;
+  return v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 2 : 1 }) + ' ' + sigla;
+}
+function haFalado(ha){
+  if(ha == null) return 'área desconhecida';
+  const [, plural, fator] = medidaMapa();
+  const v = ha / fator;
+  const n = v < 10 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10;
+  return String(n).replace('.', ',') + ' ' + plural + (fator === 1 && ha < 1 ? ' (' + Math.round(ha * 10000) + ' metros quadrados)' : '');
+}
+// Área de um polígono na superfície da Terra (fórmula esférica) — em hectares
+function areaHa(pontos){
+  if(!pontos || pontos.length < 3) return 0;
+  const R = 6378137, rad = Math.PI / 180;
+  let soma = 0;
+  for(let i = 0; i < pontos.length; i++){
+    const [la1, lo1] = pontos[i], [la2, lo2] = pontos[(i + 1) % pontos.length];
+    soma += (lo2 - lo1) * rad * (2 + Math.sin(la1 * rad) + Math.sin(la2 * rad));
+  }
+  return Math.abs(soma * R * R / 2) / 10000;
+}
+function distanciaM(a, b){
+  const R = 6371000, rad = Math.PI / 180;
+  const dLa = (b[0] - a[0]) * rad, dLo = (b[1] - a[1]) * rad;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function perimetroM(pontos){
+  let p = 0;
+  for(let i = 0; i < pontos.length; i++) p += distanciaM(pontos[i], pontos[(i + 1) % pontos.length]);
+  return p;
+}
+function dentroDoPoligono(pt, pol){
+  let dentro = false;
+  for(let i = 0, j = pol.length - 1; i < pol.length; j = i++){
+    const [yi, xi] = pol[i], [yj, xj] = pol[j];
+    if(((yi > pt[0]) !== (yj > pt[0])) && (pt[1] < (xj - xi) * (pt[0] - yi) / (yj - yi) + xi)) dentro = !dentro;
+  }
+  return dentro;
+}
+function centro(pontos){
+  const n = pontos.length;
+  return [pontos.reduce((s, p) => s + p[0], 0) / n, pontos.reduce((s, p) => s + p[1], 0) / n];
+}
+// Guardamos no banco como GeoJSON (lng, lat), padrão de qualquer sistema de mapa
+function paraGeoJSON(pontos){
+  const anel = pontos.map(p => [Number(p[1].toFixed(7)), Number(p[0].toFixed(7))]);
+  anel.push(anel[0]);
+  return { type: 'Polygon', coordinates: [anel] };
+}
+function deGeoJSON(g){
+  if(!g) return null;
+  if(typeof g === 'string'){ try{ g = JSON.parse(g); } catch(e){ return null; } }
+  let anel = null;
+  if(g.type === 'Polygon') anel = g.coordinates[0];
+  else if(g.type === 'MultiPolygon') anel = g.coordinates[0][0];
+  if(!anel || anel.length < 4) return null;
+  const pts = anel.map(c => [c[1], c[0]]);
+  pts.pop();
+  return pts;
+}
+
+// ---------- mapa ----------
+function iniciarMapa(){
+  mapa = L.map('mapa', { zoomControl: true, tap: true }).setView([-25.94, -52.17], 13);
+  camadaSatelite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19, attribution: 'Imagens © Esri, Maxar, Earthstar'
+  });
+  camadaRotulos = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 });
+  camadaRuas = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '© OpenStreetMap'
+  });
+  camadaSatelite.addTo(mapa);
+  camadaRotulos.addTo(mapa);
+  mapa.on('click', (e) => {
+    if(!desenho || desenho.modo !== 'toque') return;
+    desenho.pontos.push([e.latlng.lat, e.latlng.lng]);
+    atualizarDesenho();
+  });
+}
+
+function mapaTrocarCamada(){
+  usandoSatelite = !usandoSatelite;
+  if(usandoSatelite){ mapa.removeLayer(camadaRuas); camadaSatelite.addTo(mapa); camadaRotulos.addTo(mapa); }
+  else { mapa.removeLayer(camadaSatelite); mapa.removeLayer(camadaRotulos); camadaRuas.addTo(mapa); }
+  document.getElementById('mapa-btn-camada').textContent = usandoSatelite ? '🗺️ Ver mapa de ruas' : '🛰️ Ver satélite';
+}
+
+function mapaOndeEstou(){
+  if(!navigator.geolocation){ msg('Esse navegador não tem GPS.', '#a4402f'); return; }
+  msg('Procurando sua posição...');
+  navigator.geolocation.getCurrentPosition(pos => {
+    const p = [pos.coords.latitude, pos.coords.longitude];
+    if(marcadorEu) mapa.removeLayer(marcadorEu);
+    marcadorEu = L.circleMarker(p, { radius: 8, color: '#fff', weight: 3, fillColor: '#1e88e5', fillOpacity: 1 }).addTo(mapa);
+    mapa.setView(p, 17);
+    let onde = 'Você está aqui no mapa.';
+    if(mapaFazenda && dentroDoPoligono(p, mapaFazenda)){
+      const t = mapaTalhoes.find(t => t.pontos && dentroDoPoligono(p, t.pontos));
+      onde = t ? 'Você está dentro do ' + t.nome + '.' : 'Você está dentro da fazenda, numa parte sem talhão.';
+    } else if(mapaFazenda){
+      onde = 'Você está fora do contorno da fazenda.';
+    }
+    msg(onde + ' Precisão do GPS: ' + Math.round(pos.coords.accuracy) + ' metros.');
+    falar(onde);
+  }, () => { msg('Não consegui pegar o GPS. Confere se a localização está ligada e liberada pro navegador.', '#a4402f'); falar('Não consegui pegar o GPS. Confere se a localização está ligada.'); },
+  { enableHighAccuracy: true, timeout: 15000 });
+}
+
+// ---------- carregar ----------
+async function iniciar(){
+  iniciarMapa();
+  const { data: { session } } = await sbMapa.auth.getSession();
+  if(!session){
+    document.querySelector('.mapa-conteudo').innerHTML = '<div class="mapa-card">🔒 Faça login na <a href="index.html">página inicial</a> pra usar o mapa da fazenda.</div>';
+    return;
+  }
+  let { data: props, error } = await sbMapa.from('agro_propriedades').select('id, nome, contorno, area_total_hectares').eq('user_id', session.user.id).order('created_at');
+  if(error){
+    semColunaContorno = true;
+    ({ data: props } = await sbMapa.from('agro_propriedades').select('id, nome').eq('user_id', session.user.id).order('created_at'));
+    msg('⚠️ Falta rodar o sql/agro-melhorias.sql no Supabase — sem ele dá pra ver o mapa, mas não salva os desenhos.', '#a4402f');
+  }
+  mapaPropriedades = props || [];
+  if(!mapaPropriedades.length){
+    document.querySelector('.mapa-conteudo').insertAdjacentHTML('afterbegin', '<div class="mapa-card">Abre o <a href="meuagro.html">Meu Agro</a> uma vez antes, pra criar a sua propriedade.</div>');
+    return;
+  }
+  if(mapaPropriedades.length > 1){
+    const sel = document.getElementById('mapa-select-propriedade');
+    sel.innerHTML = mapaPropriedades.map(p => `<option value="${p.id}">${esc(p.nome)}</option>`).join('');
+    sel.style.display = 'block';
+  }
+  mapaPropAtual = mapaPropriedades[0].id;
+  await carregarPropriedade(true);
+}
+
+function mapaTrocarPropriedade(){
+  mapaPropAtual = document.getElementById('mapa-select-propriedade').value;
+  carregarPropriedade(true);
+}
+
+async function carregarPropriedade(enquadrar){
+  const prop = mapaPropriedades.find(p => p.id === mapaPropAtual) || {};
+  mapaFazenda = deGeoJSON(prop.contorno);
+  let { data, error } = await sbMapa.from('agro_talhoes').select('id, nome, area_hectares, latitude, longitude, contorno').eq('propriedade_id', mapaPropAtual).eq('ativo', true).order('nome');
+  if(error) ({ data } = await sbMapa.from('agro_talhoes').select('id, nome, area_hectares, latitude, longitude').eq('propriedade_id', mapaPropAtual).eq('ativo', true).order('nome'));
+  mapaTalhoes = (data || []).map((t, i) => ({ ...t, pontos: deGeoJSON(t.contorno), cor: CORES_TALHAO[i % CORES_TALHAO.length] }));
+  desenharTudo();
+  if(enquadrar) enquadrarTudo();
+}
+
+function enquadrarTudo(){
+  const todos = [];
+  if(mapaFazenda) todos.push(...mapaFazenda);
+  mapaTalhoes.forEach(t => { if(t.pontos) todos.push(...t.pontos); else if(t.latitude) todos.push([t.latitude, t.longitude]); });
+  if(todos.length) mapa.fitBounds(L.latLngBounds(todos), { padding: [20, 20], maxZoom: 18 });
+  else if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos => mapa.setView([pos.coords.latitude, pos.coords.longitude], 16), () => {}, { timeout: 10000 });
+  }
+}
+
+function desenharTudo(){
+  if(camadaFazenda){ mapa.removeLayer(camadaFazenda); camadaFazenda = null; }
+  camadasTalhoes.forEach(c => mapa.removeLayer(c));
+  camadasTalhoes = [];
+  if(mapaFazenda){
+    camadaFazenda = L.polygon(mapaFazenda, { color: '#ffffff', weight: 3, dashArray: '8 6', fillOpacity: 0.05 }).addTo(mapa);
+    camadaFazenda.bindTooltip('Fazenda · ' + fmtHa(areaHa(mapaFazenda)), { className: 'mapa-rotulo', sticky: true });
+  }
+  mapaTalhoes.forEach(t => {
+    let camada = null;
+    if(t.pontos){
+      camada = L.polygon(t.pontos, { color: t.cor, weight: 3, fillColor: t.cor, fillOpacity: 0.35 });
+      camada.bindTooltip(esc(t.nome) + '<br>' + fmtHa(areaHa(t.pontos)), { permanent: true, direction: 'center', className: 'mapa-rotulo' });
+    } else if(t.latitude && t.longitude){
+      camada = L.circleMarker([t.latitude, t.longitude], { radius: 7, color: t.cor, fillOpacity: 0.9 });
+      camada.bindTooltip(esc(t.nome) + ' (só o ponto)', { permanent: true, className: 'mapa-rotulo' });
+    }
+    if(camada){ camada.addTo(mapa); camadasTalhoes.push(camada); }
+  });
+  atualizarResumo();
+  renderListaTalhoes();
+}
+
+function areaTalhao(t){ return t.pontos ? areaHa(t.pontos) : (Number(t.area_hectares) || 0); }
+
+function atualizarResumo(){
+  const haFaz = mapaFazenda ? areaHa(mapaFazenda) : null;
+  const haTal = mapaTalhoes.reduce((s, t) => s + areaTalhao(t), 0);
+  document.getElementById('mapa-area-fazenda').textContent = fmtHa(haFaz);
+  document.getElementById('mapa-area-talhoes').textContent = fmtHa(haTal);
+  document.getElementById('mapa-area-livre').textContent = haFaz != null ? fmtHa(Math.max(0, haFaz - haTal)) : '—';
+  document.getElementById('mapa-btn-apagar-fazenda').style.display = mapaFazenda ? '' : 'none';
+}
+
+function renderListaTalhoes(){
+  const el = document.getElementById('mapa-lista-talhoes');
+  if(!mapaTalhoes.length){ el.innerHTML = '<p class="mapa-ajuda">Nenhum talhão ainda.</p>'; return; }
+  el.innerHTML = mapaTalhoes.map(t => `<div class="mapa-talhao">
+    <div class="mapa-cor" style="background:${t.cor}"></div>
+    <div class="mapa-talhao-info"><b>${esc(t.nome)}</b><small>${t.pontos ? fmtHa(areaHa(t.pontos)) + ' · desenhado' : (t.area_hectares ? t.area_hectares + ' ha (digitado)' : 'sem área') + ' · ainda não desenhado'}</small></div>
+    ${t.pontos ? `<button type="button" class="mapa-mini" onclick="mapaVerTalhao('${t.id}')" aria-label="Ver ${esc(t.nome)} no mapa">👁️</button>` : ''}
+    <button type="button" class="mapa-mini" onclick="mapaRedesenharTalhao('${t.id}')" aria-label="${t.pontos ? 'Redesenhar' : 'Desenhar'} ${esc(t.nome)}">🖊️</button>
+    <button type="button" class="mapa-mini" onclick="mapaRedesenharTalhao('${t.id}', 'gps')" aria-label="Caminhar em volta de ${esc(t.nome)}">🚶</button>
+  </div>`).join('');
+}
+
+function mapaVerTalhao(id){
+  const t = mapaTalhoes.find(x => x.id === id);
+  if(!t || !t.pontos) return;
+  mapa.fitBounds(L.latLngBounds(t.pontos), { padding: [30, 30], maxZoom: 18 });
+  document.getElementById('mapa').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  falar(t.nome + ', ' + haFalado(areaHa(t.pontos)) + '.');
+}
+
+// ---------- desenhar (toque ou GPS) ----------
+function mapaComecarDesenho(alvo, modo, extra){
+  if(semColunaContorno){ alert('Antes precisa rodar o arquivo sql/agro-melhorias.sql no Supabase.'); return; }
+  if(desenho) mapaCancelarDesenho(true);
+  desenho = Object.assign({ alvo, modo, pontos: [] }, extra || {});
+  const nomeAlvo = alvo === 'fazenda' ? 'o contorno da fazenda' : (desenho.nome || 'o talhão');
+  document.getElementById('mapa-painel-titulo').textContent = (modo === 'gps' ? '🚶 Caminhando: ' : '🖊️ Desenhando: ') + nomeAlvo;
+  document.getElementById('mapa-btn-marcar-ponto').style.display = modo === 'gps' ? '' : 'none';
+  document.getElementById('mapa-painel-desenho').style.display = 'block';
+  document.getElementById('mapa-painel-desenho').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if(modo === 'toque'){
+    if(!usandoSatelite) mapaTrocarCamada();
+    atualizarDesenho();
+    falar('Vai tocando nos cantos de ' + nomeAlvo + ' no mapa, um de cada vez, dando a volta. Quando chegar no último canto, fala "concluir". Pra desfazer o último, fala "desfazer ponto".');
+  } else {
+    comecarGps(nomeAlvo);
+  }
+}
+
+function atualizarDesenho(){
+  if(!desenho) return;
+  if(camadaDesenho) mapa.removeLayer(camadaDesenho);
+  const pts = desenho.pontos;
+  const cor = desenho.alvo === 'fazenda' ? '#ffffff' : '#ffeb3b';
+  camadaDesenho = L.layerGroup().addTo(mapa);
+  if(pts.length >= 2) L.polyline(pts.length >= 3 ? [...pts, pts[0]] : pts, { color: cor, weight: 3, dashArray: pts.length >= 3 ? null : '4 4' }).addTo(camadaDesenho);
+  if(pts.length >= 3) L.polygon(pts, { stroke: false, fillColor: cor, fillOpacity: 0.25 }).addTo(camadaDesenho);
+  pts.forEach((p, i) => L.circleMarker(p, { radius: i === pts.length - 1 ? 7 : 5, color: '#000', weight: 1, fillColor: cor, fillOpacity: 1 }).addTo(camadaDesenho));
+  let status = pts.length + (pts.length === 1 ? ' ponto' : ' pontos');
+  if(pts.length >= 3) status += ' · ' + fmtHa(areaHa(pts)) + ' · perímetro ' + Math.round(perimetroM(pts)) + ' m';
+  if(desenho.modo === 'gps'){
+    status += ' · andou ' + Math.round(gpsMetrosAndados) + ' m';
+    if(gpsUltimaPrecisao != null) status += ' · GPS ±' + Math.round(gpsUltimaPrecisao) + ' m';
+  } else if(!pts.length){
+    status = 'Toca no mapa no primeiro canto.';
+  }
+  document.getElementById('mapa-painel-status').textContent = status;
+}
+
+function mapaDesfazerPonto(){
+  if(!desenho || !desenho.pontos.length) return;
+  desenho.pontos.pop();
+  atualizarDesenho();
+  falar('Desfeito. Agora tem ' + desenho.pontos.length + ' pontos.');
+}
+
+function fecharPainel(){
+  document.getElementById('mapa-painel-desenho').style.display = 'none';
+  if(camadaDesenho){ mapa.removeLayer(camadaDesenho); camadaDesenho = null; }
+  pararGps();
+}
+
+function mapaCancelarDesenho(silencioso){
+  desenho = null;
+  fecharPainel();
+  if(silencioso !== true){ msg('Desenho cancelado.'); falar('Desenho cancelado, não salvei nada.'); }
+}
+
+// GPS: vai guardando a posição enquanto a pessoa anda pela divisa
+async function comecarGps(nomeAlvo){
+  if(!navigator.geolocation){ alert('Esse navegador não tem GPS.'); mapaCancelarDesenho(true); return; }
+  gpsMetrosAndados = 0; gpsProximoAviso = 50; gpsUltimaPrecisao = null;
+  try{ if(navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch(e){}
+  atualizarDesenho();
+  falar('Começando a marcar ' + nomeAlvo + ' pelo GPS. Fica num canto da divisa e começa a caminhar em volta, com a tela ligada. Eu vou marcando sozinho e aviso a cada 50 metros. Nos cantos, se quiser, fala "marcar canto aqui". Quando voltar no começo, fala "concluir".');
+  gpsWatch = navigator.geolocation.watchPosition(pos => {
+    if(!desenho || desenho.modo !== 'gps') return;
+    gpsUltimaPrecisao = pos.coords.accuracy;
+    const p = [pos.coords.latitude, pos.coords.longitude];
+    if(pos.coords.accuracy > 30){ atualizarDesenho(); return; } // sinal ruim: espera melhorar
+    const ultimo = desenho.pontos[desenho.pontos.length - 1];
+    const d = ultimo ? distanciaM(ultimo, p) : Infinity;
+    if(d >= 5){
+      if(ultimo) gpsMetrosAndados += d;
+      desenho.pontos.push(p);
+      mapa.panTo(p);
+      if(gpsMetrosAndados >= gpsProximoAviso){
+        falar('Já marcou ' + Math.round(gpsMetrosAndados) + ' metros de divisa.');
+        gpsProximoAviso += 50;
+      }
+      // Voltou perto do começo depois de andar bastante: avisa
+      if(desenho.pontos.length > 10 && gpsMetrosAndados > 80 && distanciaM(desenho.pontos[0], p) < 12 && !desenho.avisouVolta){
+        desenho.avisouVolta = true;
+        falar('Você voltou perto de onde começou. Se terminou, fala "concluir".');
+      }
+    }
+    atualizarDesenho();
+  }, () => {
+    falar('Perdi o sinal do GPS. Confere se a localização está ligada.');
+    msg('Sem sinal de GPS — confere se a localização está ligada e liberada pro navegador.', '#a4402f');
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+}
+
+function mapaMarcarPontoGpsAgora(){
+  if(!desenho || desenho.modo !== 'gps') return;
+  navigator.geolocation.getCurrentPosition(pos => {
+    if(!desenho) return;
+    const p = [pos.coords.latitude, pos.coords.longitude];
+    const ultimo = desenho.pontos[desenho.pontos.length - 1];
+    if(ultimo) gpsMetrosAndados += distanciaM(ultimo, p);
+    desenho.pontos.push(p);
+    atualizarDesenho();
+    falar('Canto marcado. Ponto ' + desenho.pontos.length + '.');
+  }, () => falar('Não consegui pegar o GPS agora.'), { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+
+function pararGps(){
+  if(gpsWatch != null){ navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+  if(wakeLock){ try{ wakeLock.release(); } catch(e){} wakeLock = null; }
+}
+
+// Tira pontos repetidos/quase em linha reta do GPS (deixa o desenho leve)
+function simplificar(pontos){
+  if(pontos.length < 20) return pontos;
+  const saida = [pontos[0]];
+  for(let i = 1; i < pontos.length - 1; i++){
+    const a = saida[saida.length - 1], b = pontos[i], c = pontos[i + 1];
+    const ab = distanciaM(a, b), bc = distanciaM(b, c), ac = distanciaM(a, c);
+    if(ab + bc - ac > 0.8 || ab > 60) saida.push(b);
+  }
+  saida.push(pontos[pontos.length - 1]);
+  return saida;
+}
+
+async function mapaConcluirDesenho(){
+  if(!desenho) return;
+  let pts = desenho.pontos;
+  if(pts.length < 3){
+    falar('Ainda precisa de pelo menos 3 pontos pra fechar uma área. Tem ' + pts.length + '.');
+    msg('Precisa de pelo menos 3 pontos.', '#a4402f');
+    return;
+  }
+  if(desenho.modo === 'gps') pts = simplificar(pts);
+  const d = desenho;
+  desenho = null;
+  fecharPainel();
+  await salvarPoligono(d, pts);
+}
+
+async function salvarPoligono(d, pts){
+  const ha = areaHa(pts);
+  const geo = paraGeoJSON(pts);
+  if(d.alvo === 'fazenda'){
+    const { error } = await sbMapa.from('agro_propriedades').update({ contorno: geo, area_total_hectares: Number(ha.toFixed(4)) }).eq('id', mapaPropAtual);
+    if(error){ msg('Erro ao salvar: ' + error.message, '#a4402f'); falar('Deu erro ao salvar o contorno.'); return false; }
+    const prop = mapaPropriedades.find(p => p.id === mapaPropAtual);
+    if(prop){ prop.contorno = geo; prop.area_total_hectares = ha; }
+    mapaFazenda = pts;
+    desenharTudo();
+    mapa.fitBounds(L.latLngBounds(pts), { padding: [20, 20] });
+    const t = 'Contorno da fazenda salvo: ' + haFalado(ha) + ', com ' + Math.round(perimetroM(pts)) + ' metros de divisa.';
+    msg('✅ ' + t); falar(t + ' Agora dá pra dividir em talhões: fala o nome do talhão e "desenhar talhão" ou "caminhar em volta do talhão".');
+    return true;
+  }
+  // talhão
+  const c = centro(pts);
+  let aviso = '';
+  if(mapaFazenda){
+    const fora = pts.filter(p => !dentroDoPoligono(p, mapaFazenda)).length;
+    if(fora > pts.length * 0.3) aviso = ' Atenção: boa parte desse talhão ficou fora do contorno da fazenda.';
+  }
+  const payload = { nome: d.nome, area_hectares: Number(ha.toFixed(2)), contorno: geo, latitude: c[0], longitude: c[1] };
+  let error;
+  if(d.talhaoId) ({ error } = await sbMapa.from('agro_talhoes').update(payload).eq('id', d.talhaoId));
+  else ({ error } = await sbMapa.from('agro_talhoes').insert({ ...payload, propriedade_id: mapaPropAtual }));
+  if(error){ msg('Erro ao salvar o talhão: ' + error.message, '#a4402f'); falar('Deu erro ao salvar o talhão.'); return false; }
+  await carregarPropriedade(false);
+  const t = d.nome + ' salvo, com ' + haFalado(ha) + '.' + aviso;
+  msg('✅ ' + t, aviso ? '#a4402f' : null); falar(t);
+  return true;
+}
+
+function mapaNovoTalhao(modo){
+  const campo = document.getElementById('mapa-novo-talhao-nome');
+  let nome = campo.value.trim();
+  if(!nome) nome = 'Talhão ' + (mapaTalhoes.length + 1);
+  const existente = mapaTalhoes.find(t => t.nome.toLowerCase() === nome.toLowerCase());
+  campo.value = '';
+  mapaComecarDesenho('talhao', modo, { nome, talhaoId: existente ? existente.id : null });
+}
+
+function mapaRedesenharTalhao(id, modo){
+  const t = mapaTalhoes.find(x => x.id === id);
+  if(!t) return;
+  mapaComecarDesenho('talhao', modo || 'toque', { nome: t.nome, talhaoId: t.id });
+}
+
+async function mapaApagarContornoFazenda(){
+  if(!confirm('Apagar o contorno da fazenda? Os talhões continuam.')) return;
+  const { error } = await sbMapa.from('agro_propriedades').update({ contorno: null, area_total_hectares: null }).eq('id', mapaPropAtual);
+  if(error){ msg('Erro: ' + error.message, '#a4402f'); return; }
+  const prop = mapaPropriedades.find(p => p.id === mapaPropAtual);
+  if(prop) prop.contorno = null;
+  mapaFazenda = null;
+  desenharTudo();
+  msg('Contorno da fazenda apagado.'); falar('Contorno da fazenda apagado.');
+}
+
+// ---------- importar arquivo (CAR shapefile .zip, KML, KMZ, GPX, GeoJSON) ----------
+function carregarScript(src){
+  return new Promise((ok, erro) => {
+    if(document.querySelector('script[src="' + src + '"]')) return ok();
+    const s = document.createElement('script');
+    s.src = src; s.onload = ok; s.onerror = erro;
+    document.head.appendChild(s);
+  });
+}
+function textoKmlParaPoligonos(texto){
+  const xml = new DOMParser().parseFromString(texto, 'text/xml');
+  const saida = [];
+  const lerCoords = str => (str || '').trim().split(/\s+/).map(t => t.split(',').map(Number)).filter(c => c.length >= 2 && !isNaN(c[0]) && !isNaN(c[1])).map(c => [c[1], c[0]]);
+  Array.from(xml.getElementsByTagName('Placemark')).forEach(pm => {
+    const nomeEl = pm.getElementsByTagName('name')[0];
+    const nome = nomeEl ? nomeEl.textContent.trim() : '';
+    Array.from(pm.getElementsByTagName('Polygon')).forEach(pol => {
+      const ext = pol.getElementsByTagName('outerBoundaryIs')[0] || pol;
+      const c = ext.getElementsByTagName('coordinates')[0];
+      const pts = lerCoords(c && c.textContent);
+      if(pts.length >= 3) saida.push({ nome, pontos: pts });
+    });
+    Array.from(pm.getElementsByTagName('LineString')).forEach(ls => {
+      const c = ls.getElementsByTagName('coordinates')[0];
+      const pts = lerCoords(c && c.textContent);
+      if(pts.length >= 3) saida.push({ nome, pontos: pts });
+    });
+  });
+  return saida;
+}
+function textoGpxParaPoligonos(texto){
+  const xml = new DOMParser().parseFromString(texto, 'text/xml');
+  const saida = [];
+  const grupos = [...Array.from(xml.getElementsByTagName('trkseg')), ...Array.from(xml.getElementsByTagName('rte'))];
+  grupos.forEach((g, i) => {
+    const pts = Array.from(g.querySelectorAll('trkpt, rtept')).map(p => [Number(p.getAttribute('lat')), Number(p.getAttribute('lon'))]).filter(p => !isNaN(p[0]));
+    if(pts.length >= 3) saida.push({ nome: 'Trilha ' + (i + 1), pontos: simplificar(pts) });
+  });
+  return saida;
+}
+function geojsonParaPoligonos(gj){
+  const saida = [];
+  const colecoes = Array.isArray(gj) ? gj : [gj];
+  colecoes.forEach(c => {
+    const feats = c.type === 'FeatureCollection' ? c.features : (c.type === 'Feature' ? [c] : [{ geometry: c, properties: {} }]);
+    feats.forEach(f => {
+      const g = f.geometry; if(!g) return;
+      const props = f.properties || {};
+      const nome = props.nome || props.name || props.NOME || props.cod_imovel || props.COD_IMOVEL || '';
+      const aneis = g.type === 'Polygon' ? [g.coordinates[0]] : g.type === 'MultiPolygon' ? g.coordinates.map(p => p[0]) : [];
+      aneis.forEach(a => {
+        const pts = a.map(c => [c[1], c[0]]);
+        if(pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
+        if(pts.length >= 3) saida.push({ nome, pontos: pts });
+      });
+    });
+  });
+  return saida;
+}
+
+async function mapaImportarArquivo(input){
+  const arq = input.files && input.files[0];
+  input.value = '';
+  if(!arq) return;
+  if(semColunaContorno){ alert('Antes precisa rodar o arquivo sql/agro-melhorias.sql no Supabase.'); return; }
+  const nome = arq.name.toLowerCase();
+  msg('Lendo o arquivo...'); falar('Lendo o arquivo.');
+  let poligonos = [];
+  try{
+    if(nome.endsWith('.zip')){
+      await carregarScript('https://cdn.jsdelivr.net/npm/shpjs@6.2.0/dist/shp.min.js');
+      poligonos = geojsonParaPoligonos(await window.shp(await arq.arrayBuffer()));
+    } else if(nome.endsWith('.kmz')){
+      await carregarScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+      const zip = await window.JSZip.loadAsync(await arq.arrayBuffer());
+      const kml = Object.keys(zip.files).find(n => n.toLowerCase().endsWith('.kml'));
+      if(kml) poligonos = textoKmlParaPoligonos(await zip.files[kml].async('string'));
+    } else if(nome.endsWith('.kml')){
+      poligonos = textoKmlParaPoligonos(await arq.text());
+    } else if(nome.endsWith('.gpx')){
+      poligonos = textoGpxParaPoligonos(await arq.text());
+    } else {
+      poligonos = geojsonParaPoligonos(JSON.parse(await arq.text()));
+    }
+  } catch(e){
+    console.error(e);
+    msg('Não consegui ler esse arquivo. Se for do CAR, manda o .zip do shapefile do jeito que baixou, sem abrir.', '#a4402f');
+    falar('Não consegui ler esse arquivo.');
+    return;
+  }
+  if(!poligonos.length){
+    msg('Não achei nenhuma área desenhada nesse arquivo.', '#a4402f'); falar('Não achei nenhuma área nesse arquivo.');
+    return;
+  }
+  // Maior área vira o contorno da fazenda (se ainda não tem); o resto vira talhão
+  poligonos.sort((a, b) => areaHa(b.pontos) - areaHa(a.pontos));
+  let criados = 0, fazendaDoArquivo = false;
+  if(!mapaFazenda){
+    const ok = await salvarPoligono({ alvo: 'fazenda' }, poligonos[0].pontos);
+    if(!ok) return;
+    fazendaDoArquivo = true;
+    poligonos = poligonos.slice(1);
+  }
+  const restantes = poligonos.slice(0, 40);
+  if(restantes.length && (fazendaDoArquivo ? confirm('O arquivo tem mais ' + restantes.length + ' área(s) dentro. Criar como talhões?') : confirm('Criar ' + restantes.length + ' talhão(ões) com as áreas desse arquivo?'))){
+    for(let i = 0; i < restantes.length; i++){
+      const p = restantes[i];
+      const nomeT = (p.nome && p.nome.length < 60 ? p.nome : '') || ('Talhão ' + (mapaTalhoes.length + i + 1));
+      const c = centro(p.pontos);
+      const { error } = await sbMapa.from('agro_talhoes').insert({
+        propriedade_id: mapaPropAtual, nome: nomeT, area_hectares: Number(areaHa(p.pontos).toFixed(2)),
+        contorno: paraGeoJSON(p.pontos), latitude: c[0], longitude: c[1]
+      });
+      if(!error) criados++;
+    }
+    await carregarPropriedade(false);
+  }
+  enquadrarTudo();
+  const t = (fazendaDoArquivo ? 'Importei o contorno da fazenda, com ' + haFalado(areaHa(mapaFazenda)) + '. ' : '') + (criados ? 'Criei ' + criados + (criados === 1 ? ' talhão.' : ' talhões.') : '');
+  if(t.trim()){ msg('✅ ' + t); falar(t); }
+}
+
+iniciar();
+</script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
+<script>
+iniciarModoVozGerenciamento({
+  pagina: 'agro-mapa.html',
+  nome: 'Mapa da fazenda',
+  boasVindas: 'Comando de voz ligado no mapa da fazenda. Aqui você marca a divisa da propriedade e divide em talhões, e a área em hectares sai sozinha. O jeito mais fácil por voz é andando: fala "caminhar pela divisa da fazenda", e vai andando em volta com o celular, que eu vou marcando pelo GPS. Pra um talhão, fala "preencher" pra dar o nome, e depois "caminhar em volta do talhão". Também dá pra falar "onde estou", que eu digo em qual talhão você está, ou "ler a tela".',
+  lerTela: () => {
+    const haFaz = mapaFazenda ? areaHa(mapaFazenda) : null;
+    let t = haFaz != null ? 'A fazenda tem ' + haFalado(haFaz) + '. ' : 'O contorno da fazenda ainda não foi marcado. ';
+    if(!mapaTalhoes.length) t += 'Nenhum talhão ainda.';
+    else {
+      t += mapaTalhoes.length + (mapaTalhoes.length === 1 ? ' talhão: ' : ' talhões: ');
+      t += mapaTalhoes.map(x => x.nome + ', ' + (x.pontos ? haFalado(areaHa(x.pontos)) : 'ainda não desenhado')).join('; ') + '.';
+      if(haFaz != null){
+        const livre = haFaz - mapaTalhoes.reduce((s, x) => s + areaTalhao(x), 0);
+        if(livre > 0.01) t += ' Sobra ' + haFalado(livre) + ' sem talhão.';
+      }
+    }
+    if(desenho) t += ' Agora está marcando ' + (desenho.alvo === 'fazenda' ? 'a fazenda' : desenho.nome) + ', com ' + desenho.pontos.length + ' pontos.';
+    return t;
+  }
+});
+</script>
+</body>
+</html>

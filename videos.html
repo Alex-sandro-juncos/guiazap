@@ -478,7 +478,7 @@ async function tratarVideoPorVoz(t){
     _estadoVideosVoz = null;
     const url = typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(est.mensagem, numero) : 'https://wa.me/?text=' + encodeURIComponent(est.mensagem);
     falarVozVideos(numero ? 'Abrindo o WhatsApp com o vídeo já escrito. Lá é só tocar em enviar.' : 'Abrindo a lista do WhatsApp. Escolhe o contato e toca em enviar.');
-    setTimeout(() => { window.location.href = url; }, 3500);
+    setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(url); }, 3500);
     return true;
   }
   if(_estadoVideosVoz && _estadoVideosVoz.etapa === 'denuncia'){
@@ -673,7 +673,7 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
   setTimeout(() => iniciarModoVozVideos(), 1000);
 }
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="js/modo-escuro.js"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Papo">💬<span class="btn-chat-flutuante-label">Papo</span></a>
 <script src="js/voz-acesso-cego.js?v=20261130"></script>

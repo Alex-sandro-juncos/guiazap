@@ -124,7 +124,7 @@
           <div style="color:white; font-weight:700; font-size:0.85rem;" id="voz-cv-status" aria-live="polite" role="status">🎙️ Modo voz ativado — pode falar</div>
           <div style="color:#aaa; font-size:0.75rem; margin-top:2px;" id="voz-cv-transcricao"></div>
         </div>
-        <button type="button" onclick="toggleModoVozCv()" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;">✕</button>
+        <button type="button" onclick="pararModoVozCv()" aria-label="Fechar o comando de voz" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;">✕</button>
       </div>
     </div>
 
@@ -412,7 +412,7 @@ function normalizarTextoCv(str){
 
 atualizarPreviewCv();
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -652,10 +652,9 @@ function iniciarModoVozCv(retomandoAutomaticamente){
   if(typeof iniciarBiometriaSeConfigurada === 'function') iniciarBiometriaSeConfigurada();
 
   if(_aguardandoAtivacaoCv){
-    falarVozCv('Modo voz em espera. Fala "ativar" pra preencher o currículo.');
+    falarVozCv('Modo voz em espera. Fala "ativar" pra usar o currículo.');
   } else {
-    _estadoPreenchimentoCv = { etapa: 'foto' };
-    falarVozCv('Vamos preencher seu currículo por voz. Primeiro, a foto. ' + 'Quer colocar uma foto no currículo? Fala "tirar foto" pra usar a câmera, "galeria" pra escolher uma que já tem, ou "pular".');
+    _comecarVozCv();
   }
 }
 
@@ -680,8 +679,7 @@ function _criarReconhecimentoCv(SpeechRecognitionApi){
       const t = normalizarTextoCv(transcricao);
       if(t.includes('ativar') || t.includes('guiazap')){
         _aguardandoAtivacaoCv = false;
-        _estadoPreenchimentoCv = { etapa: 'foto' };
-        falarVozCv('Modo voz ativado. Vamos preencher seu currículo. ' + 'Quer colocar uma foto no currículo? Fala "tirar foto" pra usar a câmera, "galeria" pra escolher uma que já tem, ou "pular".');
+        _comecarVozCv('Modo voz ativado. ');
       } else {
         falarVozCv('Fala "ativar" pra começar.');
       }
@@ -776,11 +774,80 @@ function normalizarTextoCv(str){
   return (str || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
+// O currículo já está preenchido? (voltou de imprimir, saiu e entrou de
+// novo...) Aí o modo voz NÃO recomeça do zero: vai direto pro que dá pra
+// fazer com ele.
+function _cvJaPreenchido(){
+  const v = id => ((document.getElementById(id) || {}).value || '').trim();
+  return !!(v('cv-input-nome') && (v('cv-input-objetivo') || v('cv-input-experiencia') || v('cv-input-formacao') || v('cv-input-habilidades')));
+}
+
+const _CAMPOS_EDITAR_CV = [
+  { re: /\bfoto\b/, etapa: 'foto', pergunta: 'Fala "tirar foto", "galeria", ou "pular".' },
+  { re: /\bnome\b/, etapa: 'nome', pergunta: 'Qual seu nome completo?' },
+  { re: /\b(telefone|celular|numero|whats)\b/, etapa: 'telefone', pergunta: 'Qual seu telefone, com DDD?' },
+  { re: /\b(cidade|endereco)\b/, etapa: 'cidade', pergunta: 'Qual sua cidade?' },
+  { re: /\bbairro\b/, etapa: 'bairro', pergunta: 'Qual seu bairro?' },
+  { re: /\bobjetivo\b/, etapa: 'objetivo', pergunta: 'Qual seu objetivo profissional?' },
+  { re: /\b(experiencia|empregos?|trabalhos?)\b/, etapa: 'experiencia', pergunta: 'Fala sua experiência profissional.' },
+  { re: /\b(formacao|escolaridade|estudo|estudos)\b/, etapa: 'formacao', pergunta: 'Qual sua formação ou escolaridade?' },
+  { re: /\b(habilidades?|cursos?)\b/, etapa: 'habilidades', pergunta: 'Quais suas habilidades ou cursos?' }
+];
+
+function _menuCurriculoProntoCv(prefixo){
+  _estadoPreenchimentoCv = { etapa: 'confirmar' };
+  const nome = ((document.getElementById('cv-input-nome') || {}).value || '').trim();
+  falarVozCv((prefixo || '') + 'Seu currículo já está preenchido' + (nome ? ', no nome de ' + nome : '') + '. O que quer fazer? ' + _OPCOES_FINAL_CV.replace(', ou "pronto".', ', "mudar" alguma parte, "preencher de novo", ou "pronto".'));
+}
+
+async function _comecarVozCv(prefixo){
+  // O currículo salvo carrega do banco logo depois da página abrir: espera
+  // um pouquinho antes de concluir que está em branco
+  for(let i = 0; i < 6 && !_cvJaPreenchido(); i++) await new Promise(r => setTimeout(r, 500));
+  if(_cvJaPreenchido()){ _menuCurriculoProntoCv(prefixo); return; }
+  _estadoPreenchimentoCv = { etapa: 'foto' };
+  falarVozCv((prefixo || '') + 'Vamos preencher seu currículo por voz. Primeiro, a foto. Quer colocar uma foto no currículo? Fala "tirar foto" pra usar a câmera, "galeria" pra escolher uma que já tem, ou "pular".');
+}
+
+// Não entendeu a resposta da foto ou do menu: pergunta pra IA se é um
+// pedido de ir pra outra página, dito de um jeito que a lista não conhece
+async function _tentarIrPorIACv(transcricao, textoNorm){
+  if(typeof verificarNavegacaoUniversalPorVozComIA !== 'function') return false;
+  try{
+    const r = await verificarNavegacaoUniversalPorVozComIA(textoNorm, transcricao, 'curriculo.html');
+    if(r && r.url){
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      falarVozCv(r.fala || 'Indo...');
+      setTimeout(() => { window.location.href = r.url; }, 1200);
+      return true;
+    }
+  } catch(e){}
+  return false;
+}
+
 async function processarEtapaPreenchimentoCv(transcricao){
+  // Mudando só uma parte ("mudar o telefone"): depois de responder, volta
+  // pro menu em vez de seguir perguntando o resto tudo de novo
+  const _soUm = _estadoPreenchimentoCv && _estadoPreenchimentoCv.soUm;
+  const _etapaAntes = _estadoPreenchimentoCv && _estadoPreenchimentoCv.etapa;
+  await _processarEtapaPreenchimentoCvInterno(transcricao);
+  const e = _estadoPreenchimentoCv;
+  if(_soUm && e && e.etapa !== _etapaAntes && !/^foto/.test(e.etapa) && e.etapa !== 'confirmar'){
+    _estadoPreenchimentoCv = { etapa: 'confirmar' };
+    falarVozCv('Pronto, mudei. Mais alguma coisa? ' + _OPCOES_FINAL_CV.replace(', ou "pronto".', ', "mudar" outra parte, ou "pronto".'));
+  }
+}
+
+async function _processarEtapaPreenchimentoCvInterno(transcricao){
   if(_vozCvSynth) try{ _vozCvSynth.cancel(); } catch(e){}
   _vozCvFalando = false;
+  if(!_estadoPreenchimentoCv){
+    // Depois do "pronto" o modo voz continuava ouvindo mas não respondia
+    // mais nada dentro do currículo
+    if(_cvJaPreenchido()) _estadoPreenchimentoCv = { etapa: 'confirmar' };
+    else { _comecarVozCv(); return; }
+  }
   const estado = _estadoPreenchimentoCv;
-  if(!estado) return;
   const textoNorm = normalizarTextoCv(transcricao);
   const pulou = textoNorm.includes('pular') || textoNorm.includes('pula');
 
@@ -813,7 +880,14 @@ async function processarEtapaPreenchimentoCv(transcricao){
 
   // (no fim, "enviar pro banco de talentos" é ENVIAR o currículo, não ir
   // pra página do Banco de Talentos)
-  if(estado.etapa === 'confirmar' && !/\b(banco|talentos|enviar|mandar|whats|zap|baixar|pdf|copiar|ler|revisar)\b/.test(textoNorm) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
+  // Nas etapas que NÃO são de ditar dados (foto e menu final), qualquer
+  // pedido de ir pra outra página vale ("vagas de emprego" antes virava
+  // resposta da foto e ele repetia "tirar foto, galeria ou pular"). Nas
+  // etapas de ditar, só vale com um verbo claro no começo ("ir pra vagas",
+  // "abrir o blog"), pra não confundir com o que a pessoa está ditando.
+  const _etapaSemDado = ['confirmar', 'foto', 'foto_esperando'].includes(estado.etapa);
+  const _pedidoClaroIr = /^(ir|vai|vamos|abrir|abre|abra|me leva|leva|quero ir|entrar|entra|mostrar|mostra|ver as|ver o|ver a|procurar|buscar)\b/.test(textoNorm);
+  if((_etapaSemDado || _pedidoClaroIr) && !/\b(banco|talentos|enviar|mandar|whats|zap|baixar|pdf|copiar|ler|revisar|imprimir|foto|galeria|camera)\b/.test(textoNorm) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destinoUniversal = verificarNavegacaoUniversalPorVoz(textoNorm, 'curriculo.html');
     if(destinoUniversal){
       localStorage.setItem('retomarModoVozAoCarregar', '1');
@@ -826,6 +900,19 @@ async function processarEtapaPreenchimentoCv(transcricao){
   // Foto: dá as opções (câmera ou galeria). O celular só deixa abrir a
   // câmera/galeria com um toque, então tenta abrir e, se não abrir,
   // destaca o botão certo pra pessoa tocar.
+  // "O que posso fazer?", "opções", "ajuda"
+  if(/(o que (eu )?(posso|da pra) fazer|quais (as )?opcoes|^opcoes$|^ajuda$|^menu$|me ajuda)/.test(textoNorm)){
+    if(_cvJaPreenchido()){ _menuCurriculoProntoCv(); return; }
+    falarVozCv('Aqui você monta o currículo falando. Eu pergunto cada parte: foto, nome, telefone, cidade, objetivo, experiência, formação e habilidades. Dá pra falar "pular" em qualquer uma, "voltar" pra sair, ou o nome de outra página, tipo "vagas de emprego". ' + (estado.etapa === 'foto' ? 'Agora: fala "tirar foto", "galeria", ou "pular".' : ''));
+    return;
+  }
+
+  if(estado.etapa === 'foto' && !estado.soUm && _cvJaPreenchido() && /(ja preenchi|ja fiz|ja esta pronto|ja ta pronto|ja tenho|outra coisa|imprimir|baixar|pdf|whats|zap|banco|talentos|copiar|ler)/.test(textoNorm)){
+    estado.etapa = 'confirmar';
+    if(/(ja preenchi|ja fiz|ja esta pronto|ja ta pronto|ja tenho|outra coisa)/.test(textoNorm)){ _menuCurriculoProntoCv('Certo. '); return; }
+    // cai no menu abaixo com a mesma fala (ex: "imprimir")
+  }
+
   if(estado.etapa === 'foto' || estado.etapa === 'foto_esperando'){
     const querCamera = /(tirar|camera|selfie|bater|tira)/.test(textoNorm);
     const querGaleria = /(galeria|escolher|arquivo|fotos do celular|ja tenho|que eu tenho)/.test(textoNorm);
@@ -850,6 +937,7 @@ async function processarEtapaPreenchimentoCv(transcricao){
       falarVozCv('Certo. Qual seu nome completo?');
       return;
     }
+    if(await _tentarIrPorIACv(transcricao, textoNorm)) return;
     falarVozCv('Fala "tirar foto", "galeria", ou "pular".');
     return;
   }
@@ -953,11 +1041,28 @@ async function processarEtapaPreenchimentoCv(transcricao){
     _estadoPreenchimentoCv = null;
     const url = typeof urlWhatsappCompartilhar === 'function' ? urlWhatsappCompartilhar(textoCurriculoCv(), numero) : 'https://wa.me/?text=' + encodeURIComponent(textoCurriculoCv());
     falarVozCv(numero ? 'Abrindo o WhatsApp com o currículo já escrito. Lá é só tocar em enviar.' : 'Abrindo a lista do WhatsApp. Escolhe o contato e toca em enviar.');
-    setTimeout(() => { window.location.href = url; }, 3500);
+    setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(url); }, 3500);
     return;
   }
 
   if(estado.etapa === 'confirmar'){
+    if(/(preencher de novo|refazer|comecar de novo|do zero|tudo de novo)/.test(textoNorm)){
+      _estadoPreenchimentoCv = { etapa: 'foto' };
+      falarVozCv('Vamos preencher de novo. O que já está escrito fica até você falar outra coisa. Primeiro, a foto: fala "tirar foto", "galeria", ou "pular".');
+      return;
+    }
+    if(/\b(mudar|muda|corrigir|corrige|trocar|troca|editar|edita|alterar|arrumar)\b/.test(textoNorm)){
+      const campo = _CAMPOS_EDITAR_CV.find(c => c.re.test(textoNorm));
+      if(!campo){ falarVozCv('O que você quer mudar? Fala: foto, nome, telefone, cidade, bairro, objetivo, experiência, formação ou habilidades.'); estado.esperandoCampo = true; return; }
+      _estadoPreenchimentoCv = { etapa: campo.etapa, soUm: true };
+      falarVozCv(campo.pergunta);
+      return;
+    }
+    if(estado.esperandoCampo){
+      const campo = _CAMPOS_EDITAR_CV.find(c => c.re.test(textoNorm));
+      if(campo){ _estadoPreenchimentoCv = { etapa: campo.etapa, soUm: true }; falarVozCv(campo.pergunta); return; }
+      estado.esperandoCampo = false;
+    }
     if(/\b(banco|talentos|empresas|sim|confirma)\b/.test(textoNorm) || /^enviar$/.test(textoNorm)){
       falarVozCv('Enviando pro Banco de Talentos...');
       await enviarParaBancoTalentos();
@@ -989,6 +1094,7 @@ async function processarEtapaPreenchimentoCv(transcricao){
       falarVozCv('Tudo bem! O currículo ficou preenchido na tela. Se precisar, fala "voltar" ou o nome de outra página.');
       return;
     }
+    if(await _tentarIrPorIACv(transcricao, textoNorm)) return;
     falarVozCv('Não entendi. ' + _OPCOES_FINAL_CV);
     return;
   }

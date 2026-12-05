@@ -73,6 +73,14 @@ const _VERBOS_NAVEGACAO_VOZ = [
 ];
 
 const _DESTINOS_NAVEGACAO_VOZ = [
+  // Fica em PRIMEIRO: "excluir conta e dados" tem "dados" e antes caía na
+  // política de privacidade
+  {
+    arquivo: 'excluir-conta.html',
+    fala: 'Indo pra página de exclusão de conta...',
+    gatilhos: ['excluir conta', 'excluir minha conta', 'excluir a conta', 'excluir a minha conta', 'apagar conta', 'apagar minha conta', 'apagar a minha conta', 'deletar conta', 'deletar minha conta', 'excluir meus dados', 'apagar meus dados', 'excluir dados', 'apagar dados', 'cancelar minha conta', 'encerrar conta', 'encerrar minha conta', 'excluir cadastro', 'excluir meu cadastro', 'apagar meu cadastro', 'remover minha conta', 'remover meus dados'],
+    palavrasChave: ['excluir conta', 'exclusao de conta', 'apagar conta']
+  },
   {
     arquivo: 'index.html',
     fala: 'Voltando pra página inicial...',
@@ -114,7 +122,7 @@ const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'vagas.html',
     fala: 'Indo pra tela de vagas...',
-    gatilhos: ['=vagas', 'ir para vagas', 'ir pra vagas', 'ver vagas', 'abrir vagas', 'contrata se', 'contrata-se', 'quero ver vagas', 'peço que abra a secao de vagas', 'peço que abra a seção de vagas', 'tem vaga ai'],
+    gatilhos: ['=vagas', '=vagas de emprego', '=vaga de emprego', '=emprego', '=empregos', '=vagas de trabalho', 'ir para vagas', 'ir pra vagas', 'ver vagas', 'abrir vagas', 'contrata se', 'contrata-se', 'quero ver vagas', 'peço que abra a secao de vagas', 'peço que abra a seção de vagas', 'tem vaga ai'],
     palavrasChave: ['vagas', 'vagas de emprego', 'contrata se']
   },
   {
@@ -132,7 +140,7 @@ const _DESTINOS_NAVEGACAO_VOZ = [
   {
     arquivo: 'chat.html',
     fala: 'Indo pro Papo...',
-    gatilhos: ['=papo', 'ir para o papo', 'ir pro papo', 'abrir papo', 'abrir o papo', 'ir para o chat', 'ir pro chat', 'abrir chat', 'abrir o chat', 'quero conversar', 'favor abrir o papo', 'chama o chat', 'chama o papo'],
+    gatilhos: ['=papo', '=guia papo', '=guiapapo', '=o papo', '=abrir guia papo', 'abrir o guia papo', 'ir pro guia papo', 'ir para o guia papo', 'ir para o papo', 'ir pro papo', 'abrir papo', 'abrir o papo', 'ir para o chat', 'ir pro chat', 'abrir chat', 'abrir o chat', 'quero conversar', 'favor abrir o papo', 'chama o chat', 'chama o papo'],
     palavrasChave: ['papo', 'chat']
   },
   {
@@ -296,6 +304,18 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     fala: 'Indo pro Painel...',
     gatilhos: ['=painel', '=meu painel', 'meu painel', 'painel da empresa', 'painel de gestao', 'painel de gestão', 'resumo da empresa'],
     palavrasChave: ['painel']
+  },
+  {
+    arquivo: 'agro-mapa.html',
+    fala: 'Abrindo o mapa da fazenda...',
+    gatilhos: ['=mapa', 'mapa da fazenda', 'mapa da propriedade', 'mapa do sitio', 'mapa do sítio', 'mapa dos talhoes', 'mapa dos talhões', 'desenhar a fazenda', 'demarcar a area', 'demarcar a área', 'demarcar a fazenda', 'dividir os talhoes', 'dividir os talhões'],
+    palavrasChave: ['mapa da fazenda', 'mapa da propriedade', 'demarcar']
+  },
+  {
+    arquivo: 'mercado-atacado.html',
+    fala: 'Indo pro Mercado Atacado...',
+    gatilhos: ['=mercado atacado', '=atacado', 'mercado atacado', 'mercado de atacado', 'vender por atacado', 'comprar por atacado', 'ofertas de atacado'],
+    palavrasChave: ['mercado atacado', 'atacado']
   },
   {
     arquivo: 'empresa.html',
@@ -932,9 +952,83 @@ function numeroWhatsappFalado(texto){
   if(d.startsWith('0')) d = d.replace(/^0+/, '');
   return (d.length === 10 || d.length === 11) ? d : null;
 }
+// Abre a CONVERSA com o número direto no app do WhatsApp, mesmo que o
+// número não esteja salvo nos contatos. O link "wa.me" no Android abria
+// uma página do WhatsApp no navegador e, depois do "Abrir app", às vezes
+// caía na tela de procurar conversa.
+function urlWhatsappConversa(numeroComDdi, texto){
+  const num = String(numeroComDdi || '').replace(/\D/g, '');
+  const txt = texto ? encodeURIComponent(texto) : '';
+  const web = 'https://wa.me/' + num + (txt ? '?text=' + txt : '');
+  if(!/Android/i.test(navigator.userAgent)) return web;
+  if(!num) return 'whatsapp://send' + (txt ? '?text=' + txt : '');
+  return 'intent://send/?phone=' + num + (txt ? '&text=' + txt : '') + '#Intent;scheme=whatsapp;S.browser_fallback_url=' + encodeURIComponent(web) + ';end';
+}
+
+// Converte um link wa.me / api.whatsapp.com no jeito que abre direto no app
+function _converterLinkWhatsapp(href){
+  try{
+    const u = new URL(href, location.href);
+    let num = '', texto = u.searchParams.get('text') || '';
+    if(/(^|\.)wa\.me$/.test(u.hostname)) num = u.pathname.replace(/\D/g, '');
+    else if(/api\.whatsapp\.com$|web\.whatsapp\.com$/.test(u.hostname)) num = (u.searchParams.get('phone') || '').replace(/\D/g, '');
+    else return null;
+    return urlWhatsappConversa(num, texto);
+  } catch(e){ return null; }
+}
+
+if(typeof window !== 'undefined' && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent) && !window.__whatsDiretoGuiaZap){
+  window.__whatsDiretoGuiaZap = true;
+  // Toques em botões/links de WhatsApp
+  document.addEventListener('click', function(e){
+    const a = e.target && e.target.closest && e.target.closest('a[href*="wa.me/"], a[href*="api.whatsapp.com/send"]');
+    if(!a) return;
+    const novo = _converterLinkWhatsapp(a.getAttribute('href'));
+    if(!novo) return;
+    e.preventDefault();
+    e.stopPropagation();
+    window.location.href = novo;
+  }, true);
+  // window.open('https://wa.me/...') usado em alguns botões
+  const _abrirOriginal = window.open;
+  window.open = function(url){
+    const novo = typeof url === 'string' ? _converterLinkWhatsapp(url) : null;
+    if(novo){ abrirWhatsappGuiaZap(novo); return null; }
+    return _abrirOriginal.apply(window, arguments);
+  };
+}
+
+// Abre o WhatsApp a partir da VOZ. Sem um toque na tela, o celular às
+// vezes não deixa um site abrir outro app (ou abre só a página do
+// WhatsApp no navegador). Então: tenta abrir; se em 1,5s a página ainda
+// estiver na frente, cobre a tela com um botão gigante e pede um toque.
+function abrirWhatsappGuiaZap(url){
+  const destino = _converterLinkWhatsapp(url) || url;
+  try{ window.location.href = destino; } catch(e){}
+  setTimeout(() => {
+    if(document.visibilityState !== 'visible' || document.getElementById('tela-abrir-whatsapp')) return;
+    const tela = document.createElement('a');
+    tela.id = 'tela-abrir-whatsapp';
+    tela.href = destino;
+    tela.setAttribute('role', 'button');
+    tela.setAttribute('aria-label', 'Toque pra abrir o WhatsApp');
+    tela.style.cssText = 'position:fixed; inset:0; z-index:2147483600; background:rgba(18,140,74,0.96); color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; font-size:1.6rem; font-weight:800; padding:24px; text-decoration:none;';
+    tela.innerHTML = '<div style="font-size:5rem;">💬</div><div>Toque em qualquer lugar<br>pra abrir o WhatsApp</div><div style="font-size:1rem; font-weight:500; margin-top:18px; opacity:.85;">ou espere 15 segundos pra cancelar</div>';
+    tela.addEventListener('click', () => { setTimeout(() => tela.remove(), 500); });
+    document.body.appendChild(tela);
+    setTimeout(() => { if(tela.parentNode) tela.remove(); }, 15000);
+    try{
+      const u = new SpeechSynthesisUtterance('Toca uma vez em qualquer lugar da tela pra abrir o WhatsApp.');
+      u.lang = 'pt-BR';
+      window.speechSynthesis.speak(u);
+    } catch(e){}
+  }, 1500);
+}
+window.abrirWhatsappGuiaZap = abrirWhatsappGuiaZap;
+
 function urlWhatsappCompartilhar(mensagem, numero){
   const txt = encodeURIComponent(mensagem);
-  if(numero) return 'https://wa.me/55' + numero + '?text=' + txt;
+  if(numero) return urlWhatsappConversa('55' + String(numero).replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, ''), mensagem);
   // No Android, "whatsapp://send" abre direto a lista "Enviar para..."
   if(/Android/i.test(navigator.userAgent)) return 'whatsapp://send?text=' + txt;
   return 'https://api.whatsapp.com/send?text=' + txt;
@@ -975,3 +1069,150 @@ function salvarModoSomenteVoz(ligado){
     if(ligado) localStorage.setItem(k, '1'); else localStorage.removeItem(k);
   });
 }
+
+// ---------- VELOCIDADE DA VOZ (todas as páginas) ----------
+// A voz do GuiaZap fala em 1,5x por padrão (antes era 1x — lento demais pra
+// quem usa o modo voz o tempo todo). A pessoa pode mudar falando, em
+// qualquer tela: "fala mais rápido", "fala mais devagar", "velocidade
+// normal" ou "velocidade 2". Fica guardado neste aparelho.
+// Funciona sem mexer em cada página: ajusta toda fala do speechSynthesis e
+// pega o comando direto do reconhecimento de voz, antes da página.
+(function(){
+  if(window.__velocidadeVozGuiaZap) return;
+  window.__velocidadeVozGuiaZap = true;
+  const CHAVE = 'velocidade_voz_guiazap';
+  const PADRAO = 1.5, MIN = 0.75, MAX = 2.5;
+
+  function velocidadeVozGuiaZap(){
+    try{
+      const v = parseFloat(localStorage.getItem(CHAVE));
+      if(isFinite(v) && v >= MIN && v <= MAX) return v;
+    } catch(_){}
+    return PADRAO;
+  }
+  function salvarVelocidade(v){
+    v = Math.round(Math.min(MAX, Math.max(MIN, v)) * 100) / 100;
+    try{ localStorage.setItem(CHAVE, String(v)); } catch(_){}
+    return v;
+  }
+  window.velocidadeVozGuiaZap = velocidadeVozGuiaZap;
+  window.definirVelocidadeVozGuiaZap = salvarVelocidade;
+
+  // 1) Toda fala sai na velocidade escolhida. Fala que a página deixou
+  //    mais lenta de propósito (ex: ditar um código número por número)
+  //    continua proporcionalmente mais lenta.
+  if(window.speechSynthesis && window.SpeechSynthesisUtterance){
+    try{
+      const original = window.speechSynthesis.speak.bind(window.speechSynthesis);
+      window.speechSynthesis.speak = function(u){
+        try{
+          // guarda o que o app falou, pra não obedecer ao próprio eco
+          if(u && u.text){
+            window.__ultimaFalaGuiaZap = { texto: String(u.text), fim: Date.now() + 60000 };
+            const marcarFim = () => { if(window.__ultimaFalaGuiaZap) window.__ultimaFalaGuiaZap.fim = Date.now(); };
+            if(u.addEventListener){ u.addEventListener('end', marcarFim); u.addEventListener('error', marcarFim); }
+          }
+        } catch(_){}
+        try{
+          if(u && !u.__velocidadeAplicada){
+            u.__velocidadeAplicada = true;
+            const v = velocidadeVozGuiaZap();
+            const r = typeof u.rate === 'number' ? u.rate : 1;
+            u.rate = r < 0.95 ? Math.max(0.5, r * v) : v;
+          }
+        } catch(_){}
+        return original(u);
+      };
+    } catch(_){}
+  }
+
+  // 2) Comando de velocidade falado
+  function _norm(t){ return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ,.]/g, ' ').replace(/\s+/g, ' ').trim(); }
+  const _ALVO = '(fala|falar|fale|falando|le|ler|leia|lendo|voz|velocidade|narra|narrando)';
+  function comandoVelocidade(texto){
+    const t = _norm(texto);
+    if(!t || t.split(' ').length > 8) return null;
+    if(new RegExp('^(velocidade|voz) normal$|' + _ALVO + '.*\\b(normal|velocidade normal)\\b').test(t) && /normal/.test(t)) return { valor: 1 };
+    const mNum = t.match(/^(velocidade|voz)( em| no| pra| para)? ([0-9]+(?:[.,][0-9]+)?|um e meio|um|dois|dois e meio|meio)( vezes| x)?$/);
+    if(mNum){
+      const mapa = { 'um': 1, 'um e meio': 1.5, 'dois': 2, 'dois e meio': 2.5, 'meio': 0.75 };
+      const v = mapa[mNum[3]] !== undefined ? mapa[mNum[3]] : parseFloat(mNum[3].replace(',', '.'));
+      if(isFinite(v)) return { valor: v };
+    }
+    const rapido = /\b(mais rapido|mais depressa|acelera|acelerar|mais ligeiro)\b/.test(t);
+    const devagar = /\b(mais devagar|mais lento|mais devagarinho|diminui a velocidade|reduz a velocidade)\b/.test(t);
+    if(!rapido && !devagar) return null;
+    const soComando = /^(mais rapido|mais depressa|mais devagar|mais lento)$/.test(t);
+    if(!soComando && !new RegExp('\\b' + _ALVO + '\\b').test(t)) return null;
+    return { passo: rapido ? 0.25 : -0.25 };
+  }
+  window.comandoVelocidadeVozGuiaZap = comandoVelocidade;
+
+  // O microfone às vezes pega a voz do próprio app (ex: "fala o nome de um
+  // contato, ou 'bloqueados' pra ver essa lista") e a página obedecia como
+  // se fosse a pessoa. Descarta o que for quase igual ao que o app acabou
+  // de falar. Respostas curtas ("sim", "dois") nunca são descartadas.
+  function ehEcoDaPropriaVoz(ouvido){
+    try{
+      const f = window.__ultimaFalaGuiaZap;
+      if(!f || !ouvido) return false;
+      const agora = Date.now();
+      const falandoAgora = window.speechSynthesis && window.speechSynthesis.speaking;
+      if(!falandoAgora && agora - f.fim > 4000) return false;
+      const limpa = x => ' ' + _norm(x).replace(/[.,]/g, ' ').replace(/\bpara\b/g, 'pra').replace(/\s+/g, ' ').trim() + ' ';
+      const pal = limpa(ouvido).trim().split(' ').filter(w => w.length > 1);
+      if(pal.length < 5) return false;
+      const falado = limpa(f.texto);
+      const iguais = pal.filter(w => falado.includes(' ' + w + ' ')).length;
+      const prop = iguais / pal.length;
+      return pal.length >= 8 ? prop >= 0.8 : prop >= 0.95;
+    } catch(_){ return false; }
+  }
+  window.ehEcoDaPropriaVozGuiaZap = ehEcoDaPropriaVoz;
+
+  let _ultimaTroca = 0;
+  function aplicarComando(cmd){
+    // evita repetir se o microfone ouvir a própria confirmação
+    if(Date.now() - _ultimaTroca < 2500) return true;
+    _ultimaTroca = Date.now();
+    const atual = velocidadeVozGuiaZap();
+    const nova = salvarVelocidade(cmd.valor !== undefined ? cmd.valor : atual + cmd.passo);
+    const limite = cmd.passo > 0 && nova >= MAX ? ' Essa é a mais rápida.' : (cmd.passo < 0 && nova <= MIN ? ' Essa é a mais lenta.' : '');
+    try{
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance('Ok, assim.' + limite + ' Pode continuar.');
+      u.lang = 'pt-BR';
+      window.speechSynthesis.speak(u);
+    } catch(_){}
+    return true;
+  }
+
+  // Embrulha o reconhecimento de voz: se a fala for comando de
+  // velocidade, trata aqui e a página nem recebe
+  const Orig = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(Orig && !Orig.__comVelocidade){
+    try{
+      const desc = Object.getOwnPropertyDescriptor(Orig.prototype, 'onresult');
+      class ReconhecimentoGuiaZap extends Orig {
+        set onresult(fn){
+          const envolvido = typeof fn === 'function' ? function(ev){
+            try{
+              const ult = ev && ev.results && ev.results[ev.results.length - 1];
+              if(ult && ult.isFinal){
+                if(ehEcoDaPropriaVoz(ult[0] && ult[0].transcript)) return; // o microfone ouviu o próprio app falando
+                const cmd = comandoVelocidade(ult[0] && ult[0].transcript);
+                if(cmd){ aplicarComando(cmd); return; }
+              }
+            } catch(_){}
+            return fn.call(this, ev);
+          } : fn;
+          if(desc && desc.set) desc.set.call(this, envolvido);
+        }
+        get onresult(){ return desc && desc.get ? desc.get.call(this) : null; }
+      }
+      ReconhecimentoGuiaZap.__comVelocidade = true;
+      if(window.SpeechRecognition) window.SpeechRecognition = ReconhecimentoGuiaZap;
+      if(window.webkitSpeechRecognition) window.webkitSpeechRecognition = ReconhecimentoGuiaZap;
+    } catch(_){}
+  }
+})();

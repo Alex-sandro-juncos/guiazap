@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- O artigo abre em /blog/nome-do-artigo: sem isso, "css/style.css" e os
+     scripts viravam /blog/css/style.css e caíam de novo nesta página, aí
+     a página ficava sem visual e travada em "Carregando..." -->
+<base href="/">
 <title id="post-titulo-tag">Artigo — Blog GuiaZap</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <meta id="post-descricao-tag" name="description" content="Dicas e novidades locais no blog do GuiaZap.">

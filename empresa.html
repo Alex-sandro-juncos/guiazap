@@ -33,7 +33,7 @@
   }
   .emp-topo-linha { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 
-  .emp-abas { display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
+  .emp-abas { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; padding-bottom: 2px; }
   .emp-aba {
     flex-shrink: 0;
     padding: 9px 14px;
@@ -248,7 +248,7 @@
           <option value="despesa">⬇️ Despesa</option>
           <option value="receita">⬆️ Receita</option>
         </select>
-        <input type="text" id="emp-caixa-categoria" placeholder="Categoria (ex: fornecedor, salário, venda)">
+        <input type="text" id="emp-caixa-categoria" placeholder="Categoria (automática — pode trocar)">
       </div>
       <div class="emp-linha">
         <input type="text" id="emp-caixa-descricao" placeholder="Descrição">
@@ -292,6 +292,7 @@
     </div>
     <div class="emp-card">
       <h3>Novo pedido</h3>
+      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Aqui você anota uma venda feita na loja ou por telefone. Os pedidos que os clientes fazem pela vitrine do GuiaZap ficam em <a href="pedidos.html">Pedidos recebidos</a>. E as suas próprias compras ficam em Minhas compras.</div>
       <div class="emp-linha">
         <select id="emp-pedido-cliente"><option value="">Cliente (opcional)</option></select>
         <input type="text" id="emp-pedido-pagamento" placeholder="Forma de pagamento">
@@ -500,7 +501,7 @@
   <div id="emp-secao-oferta" style="display:none;">
     <div class="emp-card">
       <h3>Lista da semana</h3>
-      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Marca os produtos que quer destacar essa semana, monta a mensagem e manda pra todo mundo que já falou com você no <a href="chat.html" style="color:#6a3fb5; font-weight:700;">GuiaPapo</a> de uma vez — cada contato pode parar de receber quando quiser, e só dá pra mandar 1x por dia.</div>
+      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Marca os produtos que quer destacar essa semana. <b>Na hora que você marca</b>, o produto ganha a faixa <b>🔥 Oferta da semana</b> em cima da foto na Vitrine e passa na frente dos outros — por 7 dias, ou até desmarcar. Depois, se quiser, monta a mensagem e manda pra todo mundo que já falou com você no <a href="chat.html" style="color:#6a3fb5; font-weight:700;">GuiaPapo</a> de uma vez — cada contato pode parar de receber quando quiser, e só dá pra mandar 1x por dia.</div>
       <div id="emp-oferta-produtos"></div>
       <button type="button" class="emp-btn secundario full" id="emp-oferta-gerar-btn" onclick="empGerarTextoOferta()" style="margin:10px 0;">📝 Montar mensagem com os marcados</button>
       <textarea id="emp-oferta-texto" rows="6" placeholder="A mensagem aparece aqui pra você revisar/editar antes de mandar (até 500 caracteres)." style="width:100%; padding:10px; border-radius:8px; border:1px solid #e5e0d5; font-size:16px; font-family:inherit; resize:vertical;"></textarea>
@@ -605,6 +606,7 @@
   <div class="emp-zeca-dica">💬 Peça conselhos e resumos pro <a href="zeca.html">Zeca</a> em cima desses dados — "como tá minha empresa esse mês?".</div>
 </div>
 
+<script src="js/categorias-auto.js?v=20261204a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientEmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -633,7 +635,7 @@ function empFmt(v){
   return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
 }
 function empParseValor(texto){
-  const limpo = (texto || '').replace(/[^\d,.-]/g, '').replace(',', '.');
+  const limpo = (texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const n = parseFloat(limpo);
   return !isNaN(n) ? n : null;
 }
@@ -1081,6 +1083,29 @@ async function empAnalisarFotosNota(){
       return;
     }
 
+
+    // PDF/foto com VÁRIOS lançamentos (planilha, extrato, caderno): mostra a
+    // lista pra conferir e importar de uma vez, igual a importação de planilha
+    if(Array.isArray(dados.lista) && dados.lista.length){
+      empLancamentosDaPlanilha = dados.lista.map(l => ({
+        data: /^\d{4}-\d{2}-\d{2}$/.test(l.data || '') ? l.data : dataDeHojeLocal(),
+        tipo: l.tipo === 'receita' ? 'receita' : 'despesa',
+        categoria: String(l.categoria || '').trim(),
+        descricao: String(l.descricao || '').trim(),
+        valor: empParseValor(String(l.valor || '')),
+        selecionado: true
+      })).filter(l => l.descricao && l.valor && l.valor > 0);
+      empNotaFotosFila = [];
+      empRenderFilaFotosNota();
+      if(empLancamentosDaPlanilha.length){
+        status.innerHTML = `<div style="padding:10px; background:#e8f5e9; border-radius:10px; font-size:0.8rem; color:#2a7a2a; margin-bottom:4px;">✅ Esse arquivo tem ${empLancamentosDaPlanilha.length} lançamentos. Coloquei todos em "Importar lançamentos de planilha" — confere e toca em Importar.</div>`;
+        empRenderPlanilhaLancamentos();
+        const _r = document.getElementById('emp-planilha-resultado');
+        if(_r) _r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+
     if(dados.tipo) document.getElementById('emp-caixa-tipo').value = dados.tipo;
     if(dados.categoria) document.getElementById('emp-caixa-categoria').value = dados.categoria;
     let descricao = dados.descricao || '';
@@ -1114,7 +1139,6 @@ async function empAdicionarCaixa(){
   const fornecedorId = document.getElementById('emp-caixa-fornecedor').value || null;
   const colaboradorId = document.getElementById('emp-caixa-colaborador').value || null;
 
-  if(!categoria){ alert('Digita a categoria.'); return; }
   if(!descricao){ alert('Digita uma descrição.'); return; }
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
 
@@ -1124,7 +1148,7 @@ async function empAdicionarCaixa(){
   const { error } = await supabaseClientEmp.from('empresa_caixa').insert({
     profissional_id: empEmpresaAtual,
     filial_id: empFilialAtual || null,
-    tipo, categoria, descricao, valor,
+    tipo, categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'empresa', tipo) : null) || 'Outros', descricao, valor,
     valor_imposto: (valorImposto && valorImposto > 0) ? valorImposto : null,
     eh_retirada_socio: ehRetiradaSocio,
     status_pagamento: ehPendente ? 'pendente' : 'pago',
@@ -1211,7 +1235,7 @@ function empProcessarPlanilhaLancamentos(event){
         return {
           data: empParseDataPlanilha(empAcharColunaPlanilha(linha, ['data'])),
           tipo,
-          categoria: String(empAcharColunaPlanilha(linha, ['categoria']) || 'outro').trim() || 'outro',
+          categoria: String(empAcharColunaPlanilha(linha, ['categoria']) || '').trim(),
           descricao: String(empAcharColunaPlanilha(linha, ['descricao', 'descrição', 'historico', 'histórico']) || '').trim(),
           valor: empParseValor(valorTexto),
           selecionado: true
@@ -1231,6 +1255,11 @@ function empProcessarPlanilhaLancamentos(event){
   reader.readAsArrayBuffer(file);
 }
 
+function dataDeHojeLocal(){
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
 function empRenderPlanilhaLancamentos(){
   const resultado = document.getElementById('emp-planilha-resultado');
   const selecionados = empLancamentosDaPlanilha.filter(l => l.selecionado).length;
@@ -1239,7 +1268,7 @@ function empRenderPlanilhaLancamentos(){
     <div style="max-height:280px; overflow-y:auto; margin-bottom:10px;">
       ${empLancamentosDaPlanilha.map((l, i) => `<label style="display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #f0f0f0; cursor:pointer; font-size:0.82rem;">
         <input type="checkbox" ${l.selecionado ? 'checked' : ''} onchange="empLancamentosDaPlanilha[${i}].selecionado = this.checked; empRenderPlanilhaLancamentos();" style="width:auto; flex-shrink:0;">
-        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${empEscapar(l.descricao)} <span style="color:#999;">— ${empEscapar(l.categoria)} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${empEscapar(l.descricao)} <span style="color:#999;">— ${empEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'empresa', l.tipo) : null) || 'Outros')} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
         <b style="color:${l.tipo === 'receita' ? '#2a7a2a' : '#a4402f'};">${l.tipo === 'receita' ? '+' : '-'}${empFmt(l.valor)}</b>
       </label>`).join('')}
     </div>
@@ -1257,7 +1286,7 @@ async function empImportarLancamentosDaPlanilha(){
   const { error } = await supabaseClientEmp.from('empresa_caixa').insert(selecionados.map(l => ({
     profissional_id: empEmpresaAtual,
     filial_id: empFilialAtual || null,
-    tipo: l.tipo, categoria: l.categoria, descricao: l.descricao, valor: l.valor, data: l.data
+    tipo: l.tipo, categoria: l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'empresa', l.tipo) : null) || 'Outros', descricao: l.descricao, valor: l.valor, data: l.data
   })));
 
   if(error){ msg.textContent = 'Erro ao importar: ' + error.message; return; }
@@ -2236,12 +2265,21 @@ async function empAlternarCaixaPdv(caixaPdvId){
 function empMostrarCodigoAcesso(nomeCaixa, codigo){
   const linkPronto = `${window.location.origin}/pdv.html?empresa=${empEmpresaAtual}&codigo=${codigo}`;
   document.getElementById('emp-codigo-acesso-resultado').innerHTML = `
-    <div class="emp-vazio" style="text-align:left; padding:10px 0 0;">
-      <strong>${empEscapar(nomeCaixa)} — código:</strong> ${empEscapar(codigo)}<br>
-      Digite esse código na tela inicial do PDV nesse terminal — só precisa fazer isso uma vez por computador/tablet desse caixa.<br><br>
-      <strong>Ou abra esse link pronto direto no terminal</strong> (configura sozinho):<br>
-      <input type="text" readonly value="${empEscapar(linkPronto)}" style="width:100%; margin-top:4px; font-size:0.78rem;" onclick="this.select()">
+    <div style="text-align:left; padding:12px; margin-top:10px; background:rgba(107,70,193,0.08); border:1px solid rgba(107,70,193,0.3); border-radius:12px; font-size:0.92rem; line-height:1.5;">
+      <strong>${empEscapar(nomeCaixa)}</strong><br>
+      🔑 Código de acesso do caixa: <strong style="font-size:1.1rem; letter-spacing:1px;">${empEscapar(codigo)}</strong><br>
+      🏢 Código da empresa (ID): <span style="font-size:0.78rem; word-break:break-all;">${empEscapar(empEmpresaAtual)}</span><br><br>
+      <b>Jeito mais fácil:</b> no celular/computador que vai ser esse caixa, abre o link pronto — ele já preenche os dois códigos sozinho (só precisa uma vez por aparelho).
+      <input type="text" readonly value="${empEscapar(linkPronto)}" style="width:100%; margin-top:6px; font-size:0.78rem;" onclick="this.select()">
+      <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+        <button type="button" class="emp-btn" style="flex:1;" onclick="navigator.clipboard.writeText('${linkPronto}').then(() => { this.textContent = '✓ Link copiado'; }).catch(() => {})">📋 Copiar link</button>
+        <a class="emp-btn" style="flex:1; text-align:center; text-decoration:none;" href="${linkPronto}">🖥️ Abrir o PDV neste aparelho</a>
+      </div>
     </div>`;
+  document.getElementById('emp-codigo-acesso-resultado').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  if(typeof falarModoVozGerenciamento === 'function'){
+    falarModoVozGerenciamento(nomeCaixa + ' pronto. O código de acesso é ' + String(codigo).split('').join(' ') + '. Pra usar, abre o link pronto no aparelho que vai ser o caixa, ou fala "abrir o PDV neste aparelho". Esse código só deixa vender, não entra no gerenciamento.');
+  }
 }
 
 // ============ VALIDADE E DESCARTE DE PERECÍVEIS ============
@@ -2286,7 +2324,7 @@ async function empDescartarProduto(produtoId, nomeProduto, quantidadeAtual, prec
   const motivo = prompt('Motivo do descarte (ex: vencido, estragado, quebrado):', 'vencido');
   if(motivo === null) return;
 
-  const precoBase = parseFloat(String(precoUnitario || '').replace(/[^\d,.-]/g,'').replace(',','.')) || 0;
+  const precoBase = parseFloat(String(precoUnitario || '').replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',','.')) || 0;
   const valorPerdaTexto = prompt('Valor perdido nesse descarte (R$):', precoBase ? (precoBase * quantidade).toFixed(2) : '');
   const valorPerda = empParseValor(valorPerdaTexto) || 0;
 
@@ -2369,7 +2407,10 @@ async function empSalvarConfigNotaFiscal(){
 
 async function empCarregarOferta(){
   document.getElementById('emp-oferta-produtos').innerHTML = '<div class="emp-vazio">Carregando produtos...</div>';
-  const { data } = await supabaseClientEmp.from('produtos').select('id, nome, preco').eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome');
+  let { data, error } = await supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate').eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome');
+  // Coluna oferta_ate ainda não criada no banco (falta rodar o SQL): funciona sem a faixa
+  empOfertaSemColuna = !!error;
+  if(error) ({ data } = await supabaseClientEmp.from('produtos').select('id, nome, preco').eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome'));
   const produtos = data || [];
   const container = document.getElementById('emp-oferta-produtos');
   if(!produtos.length){
@@ -2377,10 +2418,34 @@ async function empCarregarOferta(){
     return;
   }
   container.innerHTML = produtos.map(p => `<label class="emp-item" style="cursor:pointer;">
-    <input type="checkbox" class="emp-oferta-check" value="${p.id}" data-nome="${empEscapar(p.nome)}" data-preco="${p.preco || ''}" style="width:20px; height:20px; flex-shrink:0;">
-    <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div></div>
+    <input type="checkbox" class="emp-oferta-check" value="${p.id}" data-nome="${empEscapar(p.nome)}" data-preco="${p.preco || ''}" ${empEmOferta(p) ? 'checked' : ''} onchange="empMarcarOfertaVitrine(this)" style="width:20px; height:20px; flex-shrink:0;">
+    <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div><div class="emp-item-meta" id="emp-oferta-ate-${p.id}">${empEmOferta(p) ? '🔥 Na vitrine em oferta até ' + new Date(p.oferta_ate).toLocaleDateString('pt-BR') : ''}</div></div>
     <div class="emp-item-valor">${p.preco ? 'R$ ' + empEscapar(String(p.preco)) : ''}</div>
   </label>`).join('');
+}
+
+let empOfertaSemColuna = false;
+function empEmOferta(p){ return !!(p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now()); }
+
+// Marcar/desmarcar já coloca/tira a faixa "Oferta da semana" na Vitrine (7 dias)
+async function empMarcarOfertaVitrine(chk){
+  const aviso = document.getElementById('emp-oferta-ate-' + chk.value);
+  if(empOfertaSemColuna){
+    if(aviso) aviso.textContent = 'Só vai na mensagem do Papo — a faixa na Vitrine precisa do SQL sql/ofertas-vitrine.sql rodado no Supabase.';
+    return;
+  }
+  const ate = chk.checked ? new Date(Date.now() + 7 * 24 * 3600 * 1000) : null;
+  const { error } = await supabaseClientEmp.from('produtos').update({ oferta_ate: ate ? ate.toISOString() : null }).eq('id', chk.value).eq('profissional_id', empEmpresaAtual);
+  if(error){
+    if(aviso) aviso.textContent = 'Não consegui marcar na Vitrine: ' + error.message;
+    chk.checked = !chk.checked;
+    return;
+  }
+  const txt = ate ? '🔥 Na vitrine em oferta até ' + ate.toLocaleDateString('pt-BR') : '';
+  if(aviso) aviso.textContent = txt;
+  if(typeof window.falarModoVozGerenciamento === 'function'){
+    window.falarModoVozGerenciamento(chk.dataset.nome + (ate ? ' está em oferta na vitrine até ' + ate.toLocaleDateString('pt-BR') + '.' : ' saiu da oferta.'));
+  }
 }
 
 function empGerarTextoOferta(){
@@ -2948,9 +3013,10 @@ async function empCarregarVisaoMatriz(periodo){
 }
 
 initEmpresa();
+if(window.ligarCategoriaAutomatica) ligarCategoriaAutomatica({ descricao: 'emp-caixa-descricao', categoria: 'emp-caixa-categoria', tipo: 'emp-caixa-tipo', contexto: 'empresa' });
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130d"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'empresa.html', nome: 'Gerenciar empresa' });
 </script>

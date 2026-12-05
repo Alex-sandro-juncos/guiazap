@@ -144,7 +144,8 @@ Regras importantes:
 - Nunca invente um valor que você não consegue ler com certeza — nesse caso, use null nesse campo específico.
 - "valor" é o valor TOTAL pago/recebido, não um item avulso.
 - Se receber MAIS DE UMA foto, elas podem ser: (a) partes DIFERENTES da mesma nota — ex: uma foto do topo com CNPJ/data/cabeçalho, outra do meio com a lista de itens, outra do rodapé com o valor total — porque a nota inteira não coube legível numa foto só; ou (b) a mesma parte vista mais de perto, pra letra pequena ficar legível. Em qualquer um dos casos, é a MESMA nota: junte o que aparecer em CADA foto (um campo pode estar visível só numa delas) e devolva um único JSON combinado com tudo que conseguir ler somando as fotos — nunca devolva mais de um resultado nem ignore uma foto por ela não ter o valor total, por exemplo.
-- Se a imagem não for claramente uma nota fiscal/recibo/comprovante de compra ou venda, devolva {"erro": "não parece ser uma nota fiscal ou comprovante"} no lugar do JSON acima.`;
+- EXCEÇÃO — LISTA DE VÁRIOS LANÇAMENTOS: se o arquivo for uma planilha, tabela, extrato bancário, relatório de gastos ou anotação com VÁRIOS lançamentos diferentes (várias linhas, cada uma com descrição e valor próprios), NÃO junte tudo numa nota só. Devolva no lugar: {"lista": [{"data": "YYYY-MM-DD ou null", "tipo": "receita" ou "despesa", "categoria": "categoria curta", "descricao": "descrição da linha", "valor": "valor da linha no formato brasileiro, ex: 1.250,50"}, ...]} com uma entrada por linha (no máximo 100). Use a coluna/indicação de tipo quando existir (receita/entrada/crédito = "receita"; resto = "despesa"). Ignore linhas de total/subtotal/saldo.
+- Se a imagem não for nota fiscal/recibo/comprovante NEM uma lista de lançamentos, devolva {"erro": "não parece ser uma nota fiscal ou comprovante"} no lugar do JSON acima.`;
 
     const blocosImagem = listaImagens.map(img =>
       img.mediaType === 'application/pdf'
@@ -164,7 +165,7 @@ Regras importantes:
       },
       body: JSON.stringify({
         model: 'claude-sonnet-5',
-        max_tokens: 1024,
+        max_tokens: 6000,
         system: promptSistema,
         messages: [
           {

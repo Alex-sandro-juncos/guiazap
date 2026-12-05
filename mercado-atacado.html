@@ -17,7 +17,7 @@
   * { box-sizing: border-box; }
   .emp-select { padding: 9px 12px; border-radius: 10px; border: 1px solid #e5e0d5; background: white; font-size: 0.86rem; }
   .emp-topo-linha { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
-  .emp-abas { display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; padding-bottom: 2px; }
+  .emp-abas { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; padding-bottom: 2px; }
   .emp-aba { flex-shrink: 0; padding: 9px 14px; border-radius: 20px; border: 1px solid #e5e0d5; background: white; font-size: 0.82rem; font-weight: 700; color: #555; cursor: pointer; }
   .emp-aba.ativa { background: #6a3fb5; color: white; border-color: #6a3fb5; }
   .emp-card { background: white; border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 16px; }
@@ -398,6 +398,35 @@ async function mercApagar(tabela, id, callbackRecarregar){
 
 initMercado();
 </script>
-
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
+<script>
+iniciarModoVozGerenciamento({
+  pagina: 'mercado-atacado.html',
+  nome: 'Mercado Atacado',
+  boasVindas: 'Comando de voz ligado no Mercado Atacado. Aqui sua empresa acha outras empresas pra comprar ou vender por atacado. O GuiaZap só ajuda a achar: o combinado e o pagamento você fecha direto com a outra empresa. Tem quatro abas: "minhas ofertas", o que você tem pra vender; "minhas demandas", o que você quer comprar; "buscar ofertas"; e "buscar demandas". Fala o nome de uma aba, "preencher" pra publicar, "ler a tela", ou "ajuda".',
+  lerTela: () => {
+    const abas = { 'minhas-ofertas': 'Minhas ofertas', 'minhas-demandas': 'Minhas demandas', 'buscar-ofertas': 'Buscar ofertas', 'buscar-demandas': 'Buscar demandas' };
+    const secao = document.getElementById('merc-secao-' + mercAbaAtual);
+    if(!secao) return '';
+    const todos = Array.from(secao.querySelectorAll('.emp-item'));
+    const itens = todos.slice(0, 5).map(it => {
+      const nome = (it.querySelector('.emp-item-nome') || {}).innerText || '';
+      const meta = (it.querySelector('.emp-item-meta') || {}).innerText || '';
+      return (nome + ', ' + meta).replace(/\s+/g, ' ').replace(/·/g, ',').trim();
+    });
+    let txt = 'Você está na aba ' + (abas[mercAbaAtual] || mercAbaAtual) + '. ';
+    if(!todos.length){
+      const vazio = secao.querySelector('.emp-vazio');
+      txt += (vazio ? vazio.innerText : 'Nada aqui ainda.') + ' ';
+    } else {
+      txt += todos.length + (todos.length === 1 ? ' item. ' : ' itens. ') + itens.join('. ') + '. ';
+      if(todos.length > 5) txt += 'E mais ' + (todos.length - 5) + '. ';
+      if(/buscar/.test(mercAbaAtual)) txt += 'Pra falar com uma empresa, fala "chamar no WhatsApp" e o nome do produto. ';
+    }
+    return txt + 'Pra publicar, fala "preencher".';
+  }
+});
+</script>
 </body>
 </html>

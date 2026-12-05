@@ -435,6 +435,14 @@ function acharConversaPorNome(fala){
   });
   if(candidatos.length === 1) return candidatos[0];
 
+  // 3) Pelo som: "irmãos bocozão" x "Irmãos bocosao", "mercearia peixes
+  // bar" x "Merceariapexesbar" — só se uma ficar bem na frente das outras
+  if(typeof _similaridadeNomePapo === 'function'){
+    const notas = lista.map(c => ({ c, p: _similaridadeNomePapo(t.replace(/[^a-z0-9 ]/g, ' ').trim(), normalizarVozPapo(c.nomeExibido || '').replace(/[^a-z0-9 ]/g, ' ').trim()) }))
+      .sort((a, b) => b.p - a.p);
+    if(notas.length && notas[0].p >= 0.75 && (notas.length === 1 || notas[0].p - notas[1].p >= 0.08 || normalizarVozPapo(notas[0].c.nomeExibido) === normalizarVozPapo(notas[1].c.nomeExibido))) return notas[0].c;
+  }
+
   // Ainda ambíguo (nenhum bateu todas as palavras, ou bateu mais de um) —
   // melhor não adivinhar errado do que abrir a conversa errada
   return null;
@@ -463,7 +471,8 @@ function _falarOpcoesCompartilharPapo(tentativa){
   if(!itens.length && tentativa < 10){ setTimeout(() => _falarOpcoesCompartilharPapo(tentativa + 1), 500); return; }
   if(!itens.length){ falarVozPapo('Você ainda não tem conversas pra mandar ' + titulo + '. Toca em adicionar novo contato por código.'); return; }
   const nomes = [...new Set(itens.map(i => i.nome))];
-  falarVozPapo('Pra quem você quer mandar ' + titulo + '? ' + (nomes.length <= 10 ? nomes.join(', ') : nomes.slice(0, 10).join(', ') + ', e mais ' + (nomes.length - 10)) + '. Fala o nome, ou "cancelar".');
+  const lista = nomes.slice(0, 12).map((n, i) => (i + 1) + ', ' + n).join('; ');
+  falarVozPapo('Pra quem você quer mandar ' + titulo + '? ' + lista + (nomes.length > 12 ? '; e mais ' + (nomes.length - 12) : '') + '. Fala o nome ou o número, ou "cancelar".');
 }
 
 // Devolve true se tratou a fala (só quando a janela está aberta)
@@ -480,11 +489,29 @@ function tratarFalaCompartilharPapo(transcricao){
   if(!fala) return true;
   const itens = _itensCompartilharPapo();
   const norm = x => normalizarVozPapo(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  // Escolha pelo número da lista ("3", "número três", "o terceiro")
+  const nomesLista = [...new Set(itens.map(i => i.nome))];
+  const numero = _numeroEscolhaPapo(fala);
+  if(numero && numero <= nomesLista.length){
+    const alvo = itens.find(i => i.nome === nomesLista[numero - 1]);
+    falarVozPapo('Mandando pra ' + alvo.nome + '...');
+    alvo.el.click();
+    return true;
+  }
   let achados = itens.filter(i => norm(i.nome) === fala);
   if(!achados.length) achados = itens.filter(i => norm(i.nome).includes(fala) || fala.includes(norm(i.nome)));
   if(!achados.length){
     const palavras = fala.split(' ').filter(w => w.length > 2);
     achados = itens.filter(i => palavras.length && palavras.every(w => norm(i.nome).includes(w)));
+  }
+  // Parecido no som: o reconhecimento escreve "Gladstone" pra "Gladistone",
+  // "Cláudio" pra "Claudir", "Antônio" sem acento... compara pelo som
+  if(!achados.length){
+    const pont = itens.map(i => ({ i, p: _similaridadeNomePapo(fala, norm(i.nome)) })).sort((a, b) => b.p - a.p);
+    if(pont.length && pont[0].p >= 0.7){
+      const melhorNome = norm(pont[0].i.nome);
+      achados = pont.filter(x => x.p >= pont[0].p - 0.06 || norm(x.i.nome) === melhorNome).map(x => x.i);
+    }
   }
   // nomes repetidos (ex: duas conversas com a mesma pessoa) contam como um
   const nomesUnicos = [...new Set(achados.map(a => norm(a.nome)))];
@@ -497,8 +524,39 @@ function tratarFalaCompartilharPapo(transcricao){
     falarVozPapo('Tem mais de um: ' + [...new Set(achados.map(a => a.nome))].join(', ') + '. Fala o nome completo.');
     return true;
   }
-  falarVozPapo('Não achei ' + fala + ' nas suas conversas. Fala o nome de novo, ou "cancelar".');
+  falarVozPapo('Não achei ' + fala + ' nas suas conversas. Fala o número da pessoa na lista, ou "quem" pra eu repetir os nomes, ou "cancelar".');
   return true;
+}
+
+function _numeroEscolhaPapo(t){
+  const m = t.match(/^(?:numero |opcao |o |a )?(\d{1,2})(?:o|a)?$/);
+  if(m) return parseInt(m[1], 10);
+  const palavras = { um: 1, uma: 1, primeiro: 1, primeira: 1, dois: 2, duas: 2, segundo: 2, segunda: 2, tres: 3, terceiro: 3, terceira: 3, quatro: 4, quarto: 4, quarta: 4, cinco: 5, quinto: 5, quinta: 5, seis: 6, sexto: 6, sexta: 6, sete: 7, setimo: 7, setima: 7, oito: 8, oitavo: 8, oitava: 8, nove: 9, nono: 9, nona: 9, dez: 10, decimo: 10, decima: 10, onze: 11, doze: 12 };
+  const w = t.replace(/^(numero|opcao|o|a) /, '').trim();
+  return palavras[w] || null;
+}
+function _somNomePapo(w){
+  return w.replace(/ph/g, 'f').replace(/ch/g, 'x').replace(/lh/g, 'li').replace(/nh/g, 'ni').replace(/h/g, '')
+    .replace(/y/g, 'i').replace(/w/g, 'v').replace(/k/g, 'c').replace(/qu/g, 'c').replace(/[sz]/g, 's')
+    .replace(/(.)\1+/g, '$1').replace(/e/g, 'i').replace(/o/g, 'u');
+}
+function _distanciaPapo(a, b){
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for(let j = 1; j <= b.length; j++) d[0][j] = j;
+  for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function _similaridadeNomePapo(fala, nome){
+  const fw = fala.split(' ').filter(w => w.length > 1).map(_somNomePapo);
+  const nw = nome.split(' ').filter(w => w.length > 1).map(_somNomePapo);
+  if(!fw.length || !nw.length) return 0;
+  const notas = fw.map(f => Math.max(...nw.map(n => 1 - _distanciaPapo(f, n) / Math.max(f.length, n.length))));
+  const porPalavra = notas.reduce((s, x) => s + x, 0) / notas.length;
+  // nome grudado ("Merceariapexesbar") x falado separado ("mercearia pexes bar")
+  const fj = fw.join(''), nj = nw.join('');
+  const junto = 1 - _distanciaPapo(fj, nj) / Math.max(fj.length, nj.length);
+  return Math.max(porPalavra, junto);
 }
 
 async function processarComandoVozPapo(transcricao){
@@ -520,14 +578,49 @@ async function processarComandoVozPapo(transcricao){
     return;
   }
 
-  const _emChamadaAtiva = typeof peerConnectionAtual !== 'undefined' && peerConnectionAtual !== null;
+  // Tela de ligação aberta — inclusive enquanto ainda está chamando
+  // ("Ligando..."), quando a conexão ainda não existe. Antes só contava a
+  // conexão pronta, e "desligar" chamando não fazia nada.
+  const _overlayChamadaP = document.getElementById('overlay-chamada');
+  const _telaLigacaoAberta = !!(_overlayChamadaP && _overlayChamadaP.classList.contains('aberto'));
+  const _ativaVisivel = _telaLigacaoAberta && (document.getElementById('chamada-ativa-view') || {}).style && document.getElementById('chamada-ativa-view').style.display !== 'none';
+  const _recebendoLigacao = _telaLigacaoAberta && !_ativaVisivel;
+  const _emChamadaAtiva = (typeof peerConnectionAtual !== 'undefined' && peerConnectionAtual !== null) || _ativaVisivel;
+  const _pedeDesligarP = /^(desliga|desligar|desligue|desligo|encerra|encerrar|encerre|cancela|cancelar|cancele|para de ligar|parar a ligacao|tchau|finalizar|finaliza|corta|cortar|nao quero mais)\b|\b(desligar|encerrar|cancelar|finalizar|cortar) a (ligacao|chamada)\b|\bdesliga (a )?(ligacao|chamada)\b/.test(t);
+
+  // Ligação chegando: atender ou recusar falando
+  if(_recebendoLigacao){
+    if(/^(atender|atende|atendo|aceitar|aceita|sim|pode|alo|oi)\b/.test(t)){
+      if(typeof aceitarChamada === 'function') aceitarChamada();
+      return;
+    }
+    if(_pedeDesligarP || /^(recusar|recusa|nao|nao atender|agora nao)\b/.test(t)){
+      falarVozPapo('Recusei a ligação.');
+      if(typeof recusarChamada === 'function') recusarChamada();
+      return;
+    }
+  }
 
   // Se tem uma ligação rolando agora, "desligar"/"encerrar" tem que
   // encerrar a CHAMADA, não desligar o modo voz — são dois sentidos
   // diferentes da mesma palavra, e a ligação sempre tem prioridade aqui.
-  if(_emChamadaAtiva && (t === 'desligar' || t.includes('encerrar') || t.includes('desligar a ligacao') || t.includes('desligar a chamada') || t.includes('encerrar a ligacao') || t.includes('encerrar a chamada'))){
+  if(_emChamadaAtiva && _pedeDesligarP){
     falarVozPapo('Encerrando a ligação.');
     if(typeof encerrarChamada === 'function') encerrarChamada(true);
+    return;
+  }
+  // O reconhecimento às vezes ouve só "ligar" quando a pessoa falou
+  // "desligar" — numa ligação que já está acontecendo, "ligar" não faz sentido
+  if(_emChamadaAtiva && /^(ligar|liga|ligue)$/.test(t)){
+    falarVozPapo('A ligação já está acontecendo. Pra encerrar, fala "encerrar".');
+    return;
+  }
+  if(_emChamadaAtiva && /^(mudo|mutar|ficar mudo|desligar (o )?microfone|ligar (o )?microfone|tirar (o )?mudo)\b/.test(t)){
+    if(typeof alternarMudo === 'function') alternarMudo();
+    return;
+  }
+  if(_emChamadaAtiva && /^(viva voz|alto falante|auto falante)\b/.test(t)){
+    if(typeof toggleVivaVoz === 'function') toggleVivaVoz();
     return;
   }
 
@@ -598,12 +691,12 @@ async function processarComandoVozPapo(transcricao){
     }
   }
 
-  const _ehPararP = t === 'parar' || (!_emChamadaAtiva && t === 'desligar') || t === 'sair do modo voz' || t === 'desativar' || t.includes('desativar modo voz') || t.includes('desativar o modo voz') || t.includes('cala boca') || t.includes('fica quieto') || t.includes('fique quieto');
+  const _ehPararP = /\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(t) || t === 'parar' || (!_emChamadaAtiva && t === 'desligar') || t === 'sair do modo voz' || t === 'desativar' || t.includes('desativar modo voz') || t.includes('desativar o modo voz') || t.includes('cala boca') || t.includes('fica quieto') || t.includes('fique quieto');
   if(!_ehPararP && typeof comandoDeVozAutorizado === 'function' && !comandoDeVozAutorizado()){
     return;
   }
 
-  if((!_emChamadaAtiva && t === 'desligar') || t === 'sair do modo voz' || t === 'desativar' || t.includes('desativar modo voz') || t.includes('desativar o modo voz') || t.includes('cala boca') || t.includes('fica quieto') || t.includes('fique quieto')){
+  if(/\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(t) || (!_emChamadaAtiva && t === 'desligar') || t === 'sair do modo voz' || t === 'desativar' || t.includes('desativar modo voz') || t.includes('desativar o modo voz') || t.includes('cala boca') || t.includes('fica quieto') || t.includes('fique quieto')){
     falarVozPapo('Modo voz desligado.');
     setTimeout(pararModoVozPapo, 1200);
     return;
@@ -813,7 +906,7 @@ async function processarComandoVozPapo(transcricao){
       return;
     }
     if(typeof enviarQualquerMensagem === 'function' && conversaAtual){
-      const textoParaEnviar = converterEscolhaFaladaEmNumeros(transcricao) || transcricao.trim();
+      const textoParaEnviar = converterEscolhaFaladaEmNumeros(transcricao) || _escolhaDoMenuRoboPapo(transcricao) || transcricao.trim();
       await enviarQualquerMensagem({ tipo: 'texto', texto: textoParaEnviar });
       window._ultimaMensagemFoiDitadaLivre = true;
       // Não fala nada aqui de propósito — a resposta da empresa (bot ou
@@ -949,7 +1042,17 @@ async function processarComandoVozPapo(transcricao){
     return;
   }
 
-  if(t === 'menu' || t.includes('fazer pedido') || t.includes('quero pedir')){
+  if(t === 'menu' || t.includes('fazer pedido') || t.includes('fazer o pedido') || t.includes('quero pedir')){
+    // Já está dentro da conversa de uma empresa: pede o menu DELA, sem
+    // perguntar de novo "qual empresa"
+    if(conversaAtual && typeof enviarQualquerMensagem === 'function'){
+      _estadoVozPapo.etapa = 'atendimento';
+      const op = window._ultimoMenuRoboPapo;
+      const opPedido = op && op.find(o => /pedido/i.test(o.rotulo) && /fazer/i.test(o.rotulo));
+      await enviarQualquerMensagem({ tipo: 'texto', texto: (t !== 'menu' && opPedido) ? opPedido.numero : 'menu' });
+      window._ultimaMensagemFoiDitadaLivre = false;
+      return;
+    }
     _estadoVozPapo.etapa = 'aguardando_empresa_para_pedido';
     falarVozPapo('Qual empresa você quer fazer pedido?');
     return;
@@ -961,7 +1064,7 @@ async function processarComandoVozPapo(transcricao){
       falarVozPapo('Ok, cancelado.');
       return;
     }
-    const achadaEmpresa = acharConversaPorNome(t);
+    const achadaEmpresa = acharConversaPorNome(t.replace(/^(na |no |a |o |com |pra |para )/, ''));
     if(!achadaEmpresa){
       falarVozPapo('Não achei essa empresa nas suas conversas. Fala o nome de novo, ou "cancelar".');
       return;
@@ -1049,6 +1152,32 @@ async function processarComandoVozPapo(transcricao){
 // pra marcar itens do cardápio. Só converte quando a fala PARECE mesmo uma
 // escolha de número (senão devolve null e manda o texto original, pra não
 // atrapalhar respostas de texto livre como "quero pagar com pix").
+// "fazer o pedido", "opção um", "a primeira", "falar com atendente" →
+// número da opção do último menu do robô
+function _escolhaDoMenuRoboPapo(transcricao){
+  const op = window._ultimoMenuRoboPapo;
+  if(!op || !op.length) return null;
+  const t = normalizarVozPapo(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const ordinais = { primeira: 1, primeiro: 1, segunda: 2, segundo: 2, terceira: 3, terceiro: 3, quarta: 4, quarto: 4, quinta: 5, quinto: 5, sexta: 6, sexto: 6 };
+  const nums = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+  const m = t.match(/^(?:a |o )?(?:opcao|numero|item)? ?(?:a |o )?(\d|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|primeira|primeiro|segunda|segundo|terceira|terceiro|quarta|quarto|quinta|quinto|sexta|sexto)(?: opcao)?$/);
+  if(m){
+    const n = /^\d$/.test(m[1]) ? Number(m[1]) : (ordinais[m[1]] || nums[m[1]]);
+    if(op.some(o => Number(o.numero) === n)) return String(n);
+  }
+  const ignorar = new Set(['o', 'a', 'os', 'as', 'um', 'uma', 'de', 'do', 'da', 'meu', 'minha', 'quero', 'queria', 'pra', 'para', 'com', 'e', 'eu', 'por', 'favor', 'gostaria']);
+  const palavras = t.split(' ').filter(w => w.length > 2 && !ignorar.has(w));
+  if(!palavras.length || palavras.length > 6) return null;
+  let melhor = null, melhorNota = 0;
+  op.forEach(o => {
+    const r = normalizarVozPapo(o.rotulo).replace(/[^a-z0-9 ]/g, ' ');
+    const acertos = palavras.filter(w => r.includes(w.slice(0, Math.max(4, w.length - 2)))).length;
+    const nota = acertos / palavras.length + (acertos ? 0.01 * (10 - Number(o.numero)) : 0);
+    if(nota > melhorNota){ melhorNota = nota; melhor = o; }
+  });
+  return melhor && melhorNota >= 0.5 ? melhor.numero : null;
+}
+
 function converterEscolhaFaladaEmNumeros(transcricao){
   const mapaNumeros = { zero:'0', um:'1', uma:'1', dois:'2', duas:'2', tres:'3', três:'3', quatro:'4', cinco:'5', seis:'6', sete:'7', oito:'8', nove:'9', dez:'10' };
   const t = normalizarVozPapo(transcricao).replace(/[.,;!?]/g, ' ');

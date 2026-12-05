@@ -101,8 +101,200 @@ async function initAuthV(){
   }
 }
 
+// Produto marcado como "Oferta da semana" no Gerenciar empresa (aba Oferta)
+// — vale até a data em oferta_ate (7 dias a partir de quando marcou)
+function produtoEmOfertaV(p){
+  return !!(p && p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now());
+}
+
 let empresaFiltroId = null;
 let produtoFiltroId = null;
+
+// ---------- CIDADE: busca mostra o que tem NA CIDADE da pessoa ----------
+// (js/minha-cidade.js guarda a cidade no aparelho; aqui só filtra)
+let _verTodasCidadesV = false;
+let _estadoCidadeVozV = null; // { pendente: 'fala da busca' } | { viagem: {cidade, estado} }
+function _cidadeAtivaV(){
+  if(typeof GZCidade === 'undefined' || _verTodasCidadesV) return null;
+  if(produtoFiltroId || empresaFiltroId || modoGerenciarVitrineAtivo) return null;
+  return GZCidade.get();
+}
+function cidadesComProdutosV(){
+  const mapa = {};
+  (produtos || []).forEach(p => {
+    const c = p.profissionais && p.profissionais.cidade;
+    if(c && c.trim()){ const k = GZCidade.norm(c); mapa[k] = mapa[k] || { cidade: c.trim(), estado: (p.profissionais.estado || '').trim(), qtd: 0 }; mapa[k].qtd++; }
+  });
+  return Object.values(mapa).sort((a, b) => b.qtd - a.qtd);
+}
+function produtosDaCidadeV(){
+  const c = _cidadeAtivaV();
+  if(!c) return produtos || [];
+  const locais = (produtos || []).filter(p => p.profissionais && GZCidade.mesma(p.profissionais.cidade, c.cidade));
+  // Cidade ainda sem nenhuma empresa no GuiaZap: mostra tudo (e a barra avisa)
+  return locais.length ? locais : (produtos || []);
+}
+function _cidadeSemProdutosV(){
+  const c = _cidadeAtivaV();
+  return !!c && !(produtos || []).some(p => p.profissionais && GZCidade.mesma(p.profissionais.cidade, c.cidade));
+}
+function _precisaPerguntarCidadeV(){
+  return typeof GZCidade !== 'undefined' && !GZCidade.get() && !_verTodasCidadesV && !produtoFiltroId && !empresaFiltroId && !modoGerenciarVitrineAtivo && cidadesComProdutosV().length > 1;
+}
+function renderBarraCidadeV(viagem){
+  const barra = document.getElementById('v-cidade-barra');
+  if(!barra || typeof GZCidade === 'undefined') return;
+  if(modoGerenciarVitrineAtivo || produtoFiltroId || empresaFiltroId){ barra.style.display = 'none'; return; }
+  const c = GZCidade.get();
+  const cidades = cidadesComProdutosV();
+  const opcoes = cidades.map(x => `<option value="${escapeHtmlV(x.cidade)}|${escapeHtmlV(x.estado)}">${escapeHtmlV(x.cidade)}${x.estado ? ' – ' + escapeHtmlV(x.estado) : ''}</option>`).join('');
+  const seletor = `<select onchange="escolherCidadeV(this.value)" aria-label="Escolher cidade" style="padding:6px 8px; border-radius:8px; border:1px solid #ccc; font-size:0.85rem; max-width:180px;">
+      <option value="">Escolher cidade…</option>${opcoes}<option value="__todas">🇧🇷 Todas as cidades</option></select>`;
+  barra.style.display = 'block';
+  if(viagem){
+    barra.innerHTML = `<div style="background:#fff8e1; border:1px solid #ffd54f; border-radius:12px; padding:10px 12px;">
+      📍 Parece que você está em <b>${escapeHtmlV(viagem.cidade)}</b> agora.
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+        <button type="button" class="btn-add-produto" data-v="${escapeHtmlV(viagem.cidade + '|' + (viagem.estado || ''))}" onclick="escolherCidadeV(this.dataset.v)">Ver o que tem aqui</button>
+        <button type="button" class="btn-add-produto" style="background:#777;" onclick="renderBarraCidadeV()">Continuar em ${escapeHtmlV(c ? c.cidade : '')}</button>
+      </div></div>`;
+    return;
+  }
+  if(_verTodasCidadesV){
+    barra.innerHTML = `📍 Mostrando <b>todas as cidades</b> · ${seletor}`;
+    return;
+  }
+  if(!c){
+    if(cidades.length <= 1){ barra.style.display = 'none'; return; }
+    barra.innerHTML = `<div style="background:#e8f5e9; border-radius:12px; padding:10px 12px;">📍 <b>Em qual cidade você está?</b> Assim a busca mostra o que tem perto de você.
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">
+        <button type="button" class="btn-add-produto" onclick="usarGpsCidadeV()">📍 Usar minha localização</button> ${seletor}
+      </div></div>`;
+    return;
+  }
+  barra.innerHTML = `📍 <b>${escapeHtmlV(GZCidade.rotulo(c))}</b>${_cidadeSemProdutosV() ? ' <span style="color:#a4402f;">(ainda sem lojas aqui — mostrando de outras cidades)</span>' : ''} · ${seletor}
+    <button type="button" onclick="usarGpsCidadeV()" style="border:none; background:none; color:#0a7a5a; font-weight:700; cursor:pointer;">usar GPS</button>`;
+}
+function escolherCidadeV(valor){
+  if(!valor) return;
+  if(valor === '__todas'){ _verTodasCidadesV = true; }
+  else {
+    const [cidade, estado] = valor.split('|');
+    GZCidade.set(cidade, estado, 'manual');
+    _verTodasCidadesV = false;
+  }
+  renderBarraCidadeV();
+  renderProdutos();
+}
+async function usarGpsCidadeV(){
+  const barra = document.getElementById('v-cidade-barra');
+  if(barra) barra.innerHTML = '📍 Procurando sua cidade pelo GPS...';
+  try{
+    const c = await GZCidade.peloGps();
+    _verTodasCidadesV = false;
+    renderBarraCidadeV();
+    renderProdutos();
+    return c;
+  } catch(e){
+    renderBarraCidadeV();
+    alert('Não consegui pegar sua localização. Confere se o GPS está ligado e liberado pro navegador, ou escolhe a cidade na lista.');
+    return null;
+  }
+}
+// Voz: "trocar de cidade", "procurar em Pato Branco", "todas as cidades",
+// resposta à pergunta "em qual cidade você está?" e ao aviso de viagem
+async function tratarCidadePorVozV(transcricao){
+  if(typeof GZCidade === 'undefined') return false;
+  const t = normalizarTextoV(transcricao).replace(/[.,!?]/g, '').trim();
+  const est = _estadoCidadeVozV;
+  const falarCidadeAtual = () => {
+    const c = GZCidade.get();
+    return _verTodasCidadesV ? 'Estou mostrando todas as cidades.' : (c ? 'Estou mostrando o que tem em ' + c.cidade + '.' : 'Ainda não sei sua cidade.');
+  };
+  const continuar = async (pendente) => {
+    renderBarraCidadeV();
+    renderProdutos();
+    if(pendente){ await _processarComandoVozVitrineInterno(pendente); }
+  };
+  if(est && est.viagem){
+    _estadoCidadeVozV = null;
+    if(/^(sim|pode|quero|isso|ok|ver|ver aqui|mostra)\b/.test(t)){
+      GZCidade.set(est.viagem.cidade, est.viagem.estado, 'gps');
+      _verTodasCidadesV = false;
+      await continuar(null);
+      falarVozVitrine('Pronto, agora mostro o que tem em ' + est.viagem.cidade + '. O que você procura?');
+      return true;
+    }
+    if(/^(nao|continuar|continua|deixa|fica)\b/.test(t)){
+      renderBarraCidadeV();
+      falarVozVitrine('Tá bom, continuo em ' + (GZCidade.get() || {}).cidade + '.');
+      return true;
+    }
+    // falou outra coisa: segue como comando normal
+  }
+  if(est && 'pendente' in est){
+    if(/^(cancelar|cancela|deixa)$/.test(t)){ _estadoCidadeVozV = null; falarVozVitrine('Ok.'); return true; }
+    if(/\b(localizacao|gps|aqui|onde (eu )?estou|minha posicao)\b/.test(t)){
+      _estadoCidadeVozV = null;
+      falarVozVitrine('Pegando sua localização...');
+      try{
+        const c = await GZCidade.peloGps();
+        falarVozVitrine('Você está em ' + c.cidade + '.');
+      } catch(e){
+        _estadoCidadeVozV = est;
+        falarVozVitrine('Não consegui pelo GPS. Fala o nome da sua cidade.');
+        return true;
+      }
+      await continuar(est.pendente);
+      return true;
+    }
+    if(/\b(todas|todo o brasil|qualquer (cidade|lugar)|tanto faz)\b/.test(t)){
+      _estadoCidadeVozV = null;
+      _verTodasCidadesV = true;
+      await continuar(est.pendente);
+      return true;
+    }
+    const achada = GZCidade.acharCidade(t, cidadesComProdutosV());
+    if(!achada){ falarVozVitrine('Não entendi a cidade. Fala o nome da cidade, ou "localização" pra eu usar o GPS.'); return true; }
+    _estadoCidadeVozV = null;
+    GZCidade.set(achada.cidade, achada.estado, 'manual');
+    _verTodasCidadesV = false;
+    if(_cidadeSemProdutosV()){
+      const outras = cidadesComProdutosV().slice(0, 3).map(x => x.cidade).join(', ');
+      falarVozVitrine('Guardei ' + achada.cidade + '. Ainda não tem lojas daí no GuiaZap, então vou mostrar de ' + outras + '.');
+    }
+    await continuar(est.pendente);
+    return true;
+  }
+  if(/^(trocar|mudar|escolher) (de |a )?cidade\b|^outra cidade$/.test(t)){
+    _estadoCidadeVozV = { pendente: null };
+    const cs = cidadesComProdutosV().slice(0, 5).map(x => x.cidade).join(', ');
+    falarVozVitrine('Em qual cidade você quer procurar? Tem lojas em ' + cs + '. Ou fala "localização" pra eu usar o GPS, ou "todas as cidades".');
+    return true;
+  }
+  if(/^(qual|que) cidade|^em que cidade|^onde (voce|vc) (ta|esta) procurando/.test(t)){
+    falarVozVitrine(falarCidadeAtual() + ' Pra mudar, fala "trocar de cidade".');
+    return true;
+  }
+  if(/^(procurar|buscar|ver|mostrar|mostra) (em|de) (todas as cidades|todo o brasil|qualquer cidade)$|^todas as cidades$/.test(t)){
+    _verTodasCidadesV = true;
+    renderBarraCidadeV(); renderProdutos();
+    falarVozVitrine('Pronto, agora mostro de todas as cidades. ' + (normalizarTextoV(document.getElementById('v-search').value) ? lerResultadosBuscaVitrine() : 'O que você procura?'));
+    return true;
+  }
+  const m = t.match(/^(?:procurar|buscar|ver|mostrar|mostra|quero ver) (?:o que tem )?(?:em|no|na) (.+)$/);
+  if(m){
+    const conhecida = cidadesComProdutosV().find(x => GZCidade.norm(x.cidade) === m[1] || m[1].includes(GZCidade.norm(x.cidade)));
+    if(conhecida){
+      GZCidade.set(conhecida.cidade, conhecida.estado, 'manual');
+      _verTodasCidadesV = false;
+      renderBarraCidadeV(); renderProdutos();
+      falarVozVitrine('Pronto, agora mostro o que tem em ' + conhecida.cidade + '. ' + (normalizarTextoV(document.getElementById('v-search').value) ? lerResultadosBuscaVitrine() : 'O que você procura?'));
+      return true;
+    }
+  }
+  return false;
+}
 
 async function loadProdutos(){
   const { data, error } = await supabaseClientV
@@ -121,6 +313,15 @@ async function loadProdutos(){
 
   loadAvaliacoesProdutos().then(renderProdutos);
   popularFiltrosProduto();
+  // Viajou? Se o GPS já foi liberado antes, confere se mudou de cidade
+  if(typeof GZCidade !== 'undefined') GZCidade.verificarViagem().then(nova => {
+    if(!nova) return;
+    renderBarraCidadeV(nova);
+    if(typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva){
+      _estadoCidadeVozV = { viagem: nova };
+      falarVozVitrine('Parece que você está em ' + nova.cidade + ' agora. Quer ver o que tem aqui? Fala "sim", ou "continuar" pra seguir em ' + (GZCidade.get() || {}).cidade + '.');
+    }
+  });
 
   const params = new URLSearchParams(window.location.search);
   empresaFiltroId = params.get('empresa');
@@ -265,7 +466,8 @@ function renderProdutos(){
   const categoriaFiltro = document.getElementById('v-filter-categoria').value;
   const precoFiltro = document.getElementById('v-filter-preco').value;
   const linkDireto = produtoFiltroId || empresaFiltroId;
-  const filtradosBase = produtos
+  renderBarraCidadeV();
+  const filtradosBase = produtosDaCidadeV()
     .filter(p => !empresaFiltroId || (p.profissionais && p.profissionais.id === empresaFiltroId))
     .filter(p => !modoGerenciarVitrineAtivo || (p.profissionais && p.profissionais.user_id === currentUserV.id))
     // Produto marcado como "só no gerenciamento" (visivel_guiazap: false) não
@@ -282,6 +484,7 @@ function renderProdutos(){
       return precoNumerico >= min && precoNumerico <= max;
     })
     .filter(p =>
+      (/^(oferta|ofertas|promocao|promocoes|em oferta)$/.test(query) && produtoEmOfertaV(p)) ||
       normalizarTextoV(p.nome).includes(query) ||
       normalizarTextoV(p.marca).includes(query) ||
       normalizarTextoV(p.descricao).includes(query) ||
@@ -301,6 +504,8 @@ function renderProdutos(){
   // 2) empresas que a pessoa segue
   // 3) empresas Premium (que não sejam seguidas)
   // 4) todo o resto
+  // Dentro de cada grupo, produto em oferta vem primeiro
+  const ordemComOfertaV = (a, b) => (produtoEmOfertaV(b) - produtoEmOfertaV(a)) || (a._ordemAleatoria - b._ordemAleatoria);
   const grupoLink = [];
   const grupoSeguindo = [];
   const grupoPremium = [];
@@ -315,9 +520,9 @@ function renderProdutos(){
 
   const filtrados = [
     ...grupoLink.sort((a, b) => a._ordemAleatoria - b._ordemAleatoria),
-    ...grupoSeguindo.sort((a, b) => a._ordemAleatoria - b._ordemAleatoria),
-    ...grupoPremium.sort((a, b) => a._ordemAleatoria - b._ordemAleatoria),
-    ...grupoResto.sort((a, b) => a._ordemAleatoria - b._ordemAleatoria)
+    ...grupoSeguindo.sort(ordemComOfertaV),
+    ...grupoPremium.sort(ordemComOfertaV),
+    ...grupoResto.sort(ordemComOfertaV)
   ];
 
   document.getElementById('v-count').innerHTML = modoGerenciarVitrineAtivo
@@ -326,6 +531,12 @@ function renderProdutos(){
 
   const grid = document.getElementById('v-grid');
   if(filtrados.length === 0){
+    const cidadeV = _cidadeAtivaV();
+    if(cidadeV && query && !modoGerenciarVitrineAtivo){
+      const fora = _outrasCidadesComBuscaV(query);
+      grid.innerHTML = `<div class="vazio-vitrine">Não achei "${escapeHtmlV(document.getElementById('v-search').value)}" em ${escapeHtmlV(cidadeV.cidade)}.${fora.length ? `<br>Tem em ${escapeHtmlV(fora.slice(0, 4).map(x => x.cidade).join(', '))}.<br><button type="button" class="btn-add-produto" style="margin-top:10px;" onclick="escolherCidadeV('__todas')">Ver em outras cidades</button>` : ''}</div>`;
+      return;
+    }
     const mensagem = (currentUserV && !linkDireto)
       ? 'Você ainda não tem produtos cadastrados. Clique em "+ Anunciar produto" para começar.'
       : 'Nenhum produto encontrado ainda.';
@@ -339,7 +550,7 @@ function renderProdutos(){
     const isCompartilhado = produtoFiltroId && p.id === produtoFiltroId;
     const precisaConfirmarIdade = p.produto_18_mais && !idadeConfirmada18;
     return `
-    <div class="card-produto${isCompartilhado ? ' card-produto-destaque' : ''}${precisaConfirmarIdade ? ' card-produto-18mais' : ''}">
+    <div class="card-produto${isCompartilhado ? ' card-produto-destaque' : ''}${produtoEmOfertaV(p) ? ' card-produto-oferta' : ''}${precisaConfirmarIdade ? ' card-produto-18mais' : ''}">
       ${isCompartilhado ? '<div class="selo-compartilhado">⭐ Produto compartilhado</div>' : ''}
       ${precisaConfirmarIdade ? `
         <div class="overlay-18mais">
@@ -352,7 +563,8 @@ function renderProdutos(){
       ` : ''}
       <div class="foto-produto-area" onclick="abrirGaleriaProduto('${p.id}')" style="cursor:pointer; position:relative;">
         <img src="${p.foto ? escapeHtmlV(p.foto) : 'https://api.dicebear.com/7.x/shapes/svg?seed=' + encodeURIComponent(p.nome)}" alt="${escapeHtmlV(p.nome)}" loading="lazy">
-        ${p.midias_extra && p.midias_extra.length > 0 ? `<span style="position:absolute; bottom:6px; right:6px; background:rgba(0,0,0,0.6); color:white; font-size:0.7rem; font-weight:700; padding:2px 8px; border-radius:50px;">📷 +${p.midias_extra.length}</span>` : ''}
+        ${produtoEmOfertaV(p) ? '<div class="faixa-oferta-foto">🔥 Oferta da semana</div>' : ''}
+        ${p.midias_extra && p.midias_extra.length > 0 ? `<span style="position:absolute; bottom:${produtoEmOfertaV(p) ? '34' : '6'}px; right:6px; background:rgba(0,0,0,0.6); color:white; font-size:0.7rem; font-weight:700; padding:2px 8px; border-radius:50px;">📷 +${p.midias_extra.length}</span>` : ''}
         <button class="icon-btn-favorito" title="Favoritar" onclick="toggleFavoritoProduto('${p.id}', event)">${favoritosProdutos.has(p.id) ? '❤️' : '🤍'}</button>
         ${isDono ? `<span class="owner-actions">
           <button class="icon-btn" title="Editar" onclick="event.stopPropagation(); editarProduto('${p.id}')">✎</button>
@@ -3047,6 +3259,16 @@ let _vozVitrineAtiva = false;
 let _vozVitrineFalando = false;
 const _vozVitrineSynth = window.speechSynthesis;
 
+// O ✕ do painel SEMPRE fecha. Antes ele alternava: se o modo voz estava
+// "em espera" (esperando falar "ativar"), o ✕ religava em vez de fechar.
+function fecharModoVozVitrineX(){
+  _aguardandoAtivacaoVitrine = false;
+  try{ pararModoVozVitrine(); } catch(e){ console.warn(e); }
+  const painel = document.getElementById('painel-modo-voz-vitrine');
+  if(painel) painel.style.display = 'none';
+  try{ _vozVitrineSynth.cancel(); } catch(e){}
+}
+
 function toggleModoVozVitrine(){
   if(_vozVitrineAtiva){
     pararModoVozVitrine();
@@ -3547,7 +3769,7 @@ function tratarNumeroZapV(transcricao){
   falarVozVitrine(numero
     ? 'Abrindo a conversa com ' + numero.split('').join(' ') + ' no WhatsApp, com a mensagem já escrita. Lá é só tocar em enviar, no canto de baixo à direita.'
     : 'Abrindo a lista do WhatsApp. Escolhe o contato e toca em enviar.');
-  setTimeout(() => { window.location.href = url; }, numero ? 4500 : 2500);
+  setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(url); }, numero ? 4500 : 2500);
   return true;
 }
 
@@ -3571,7 +3793,7 @@ async function _executarCompartilharV(p, destino){
   if(url){
     const nomes = { whatsapp: 'WhatsApp', facebook: 'Facebook', telegram: 'Telegram', twitter: 'X' };
     falarVozVitrine('Abrindo o ' + nomes[destino] + ' pra mandar ' + p.nome + '. Lá é só escolher pra quem.');
-    setTimeout(() => { window.location.href = url; }, 2500);
+    setTimeout(() => { if(destino === 'whatsapp' && typeof abrirWhatsappGuiaZap === 'function') abrirWhatsappGuiaZap(url); else window.location.href = url; }, 2500);
     return;
   }
   if(destino === 'chat'){
@@ -4016,8 +4238,9 @@ async function tratarAcaoProdutoEmFocoV(transcricao){
     const zap = p.profissionais && (p.profissionais.whatsapp || '').replace(/\D/g, '');
     if(!zap){ falarVozVitrine('Essa empresa não tem WhatsApp cadastrado. Dá pra falar pelo chat do Papo.'); return true; }
     falarVozVitrine('Abrindo o WhatsApp da ' + (p.profissionais.name || 'empresa') + '...');
-    const url = 'https://wa.me/55' + zap + '?text=' + encodeURIComponent('Olá! Vi o produto "' + p.nome + '" na Vitrine do GuiaZap e tenho interesse.');
-    setTimeout(() => { window.location.href = url; }, 2000);
+    const _msgZap = 'Olá! Vi o produto "' + p.nome + '" na Vitrine do GuiaZap e tenho interesse.';
+    const url = typeof urlWhatsappConversa === 'function' ? urlWhatsappConversa('55' + zap, _msgZap) : 'https://wa.me/55' + zap + '?text=' + encodeURIComponent(_msgZap);
+    setTimeout(() => { (typeof abrirWhatsappGuiaZap === 'function' ? abrirWhatsappGuiaZap : (u => { window.location.href = u; }))(url); }, 2000);
     return true;
   }
   if(/^(compartilhar|compartilha|divulgar)\b/.test(t)){
@@ -4283,7 +4506,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
   // justamente a saída de emergência seria pior do que não ter proteção
   // nenhuma
   const _textoBiometriaV = normalizarTextoV(transcricao);
-  const _ehPararV = _textoBiometriaV.includes('parar') || _textoBiometriaV.includes('desativar modo voz') || _textoBiometriaV.includes('desligar') || _textoBiometriaV === 'sair' || _textoBiometriaV.includes('cala boca') || _textoBiometriaV.includes('fica quieto') || _textoBiometriaV.includes('fique quieto');
+  const _ehPararV = /\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(_textoBiometriaV) || _textoBiometriaV.includes('parar') || _textoBiometriaV.includes('desativar modo voz') || _textoBiometriaV.includes('desligar') || _textoBiometriaV === 'sair' || _textoBiometriaV.includes('cala boca') || _textoBiometriaV.includes('fica quieto') || _textoBiometriaV.includes('fique quieto');
   if(!_ehPararV && typeof comandoDeVozAutorizado === 'function' && !comandoDeVozAutorizado()){
     return; // a função de biometria já avisa em voz alta que não reconheceu
   }
@@ -4295,9 +4518,14 @@ async function _processarComandoVozVitrineInterno(transcricao){
     if(tratou) return;
   }
 
+  // Tirar do carrinho vale até no meio do fechamento ("me arrependi, tira a coca")
+  if(!_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && tratarExcluirCarrinhoPorVozV(transcricao)) return;
+
   const _semEtapaAbertaV = !_estadoFinalizacaoVoz && !_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && !_aguardandoPinParaDestravarVitrine;
   if(_semEtapaAbertaV){
     const _tV = normalizarTextoV(transcricao);
+    // Cidade (qual cidade, trocar de cidade, viajou...)
+    if(await tratarCidadePorVozV(transcricao)) return;
     // Número do WhatsApp pra mandar o produto
     if(tratarNumeroZapV(transcricao)) return;
     // Escolhendo qual loja do carrinho fechar primeiro
@@ -4428,6 +4656,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
     }
   }
 
+  if(/\b(mais barat|mais car|o mais em conta)/.test(normalizarTextoV(transcricao))) _recuperarOpcoesV();
   if(_ultimaBuscaVozVitrineComOpcoes){
     const t = normalizarTextoV(transcricao);
     const opcoes = _ultimaBuscaVozVitrineComOpcoes;
@@ -4456,6 +4685,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
 
     if(escolhido){
       _ultimaBuscaVozVitrineComOpcoes = null;
+      _opcoesGuardadasV = null;
       _produtoEmFocoVozV = escolhido;
       adicionarAoCarrinho(escolhido.id);
       empresaFiltroId = escolhido.profissionais ? escolhido.profissionais.id : null;
@@ -4468,7 +4698,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
     }
     // Não conseguiu identificar a escolha — deixa cair pro processamento
     // normal, sem travar (pode ser que a pessoa tenha mudado de assunto)
-    _ultimaBuscaVozVitrineComOpcoes = null;
+    // (mantém as opções: pode ter sido eco ou uma fala solta — "mais barato" ainda vale depois)
   }
 
   // Prioridade máxima: se acabamos de sugerir empresas pra um pedido com
@@ -4668,7 +4898,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
     dispararFinalizarPorVoz();
     return;
   }
-  if(textoNormalizado.includes('desativar modo voz') || textoNormalizado.includes('desligar') || textoNormalizado === 'sair' || textoNormalizado.includes('cala boca') || textoNormalizado.includes('fica quieto') || textoNormalizado.includes('fique quieto')){
+  if(/\b(fechar|fecha|desligar|desliga|desativar|desativa|sair d[oa]|encerrar|encerra|parar|para|terminar)( o| a)? (comando|modo|funcao|microfone) (de |por |do )?voz\b/.test(textoNormalizado) || textoNormalizado.includes('desativar modo voz') || textoNormalizado.includes('desligar') || textoNormalizado === 'sair' || textoNormalizado.includes('cala boca') || textoNormalizado.includes('fica quieto') || textoNormalizado.includes('fique quieto')){
     falarVozVitrine('Modo voz desativado.');
     setTimeout(pararModoVozVitrine, 1500);
     return;
@@ -4722,6 +4952,20 @@ async function _processarComandoVozVitrineInterno(transcricao){
 
   const termoLimpo = palavrasBusca.join(' ');
 
+  // "sim", "ok", "pode" sozinhos NÃO são busca (antes "sim" achava o
+  // "Dog Simples"). Sem nada pendente: se tem carrinho, é pra fechar o
+  // pedido; se não, pergunta o que a pessoa quer.
+  if(/^(sim|ok|okay|pode|isso|claro|beleza|certo|uhum|aham|pode ser|quero sim|sim quero|nao|não)$/.test(textoNormalizado.replace(/[.,!?]/g, '').trim())){
+    const ehNao = /^(nao|não)$/.test(textoNormalizado.replace(/[.,!?]/g, '').trim());
+    if(!ehNao && carrinhoV.length){
+      falarVozVitrine('Ainda tem produto no carrinho. Vou fechar o pedido.');
+      setTimeout(dispararFinalizarPorVoz, 1800);
+      return;
+    }
+    falarVozVitrine(ehNao ? 'Tudo bem. O que você quer fazer agora? Pode falar o nome de um produto, ou "carrinho".' : 'Sim pra quê? Fala o nome do produto que você procura, "carrinho" pra ouvir o que tem nele, ou "finalizar".');
+    return;
+  }
+
   function acharEmpresaPorNomeVoz(nome){
     const n = normalizarTextoV(nome);
     if(!n) return null;
@@ -4752,7 +4996,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
   function descreverProdutoVoz(p){
     const preco = p.preco ? (' por ' + String(p.preco).replace('.', ',') + ' reais') : ' sem preço';
     const empresa = (p.profissionais && p.profissionais.name) ? (', na ' + p.profissionais.name) : '';
-    return (p.nome || 'produto') + preco + empresa;
+    return (p.nome || 'produto') + preco + empresa + (produtoEmOfertaV(p) ? ', em oferta' : '');
   }
 
   // Empresa citada: "comprar pastel do alex" → menu do Alex
@@ -4809,7 +5053,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
       const palavras = _palavrasDoSegmentoVoz(segmento);
       const porEmpresa = {};
       if(palavras.length){
-        (produtos || []).forEach(p => {
+        produtosDaCidadeV().forEach(p => {
           if(!p.profissionais || !p.profissionais.id) return;
           const nome = normalizarTextoV(p.nome);
           if(!palavras.every(w => nome.includes(w))) return;
@@ -4890,8 +5134,15 @@ async function _processarComandoVozVitrineInterno(transcricao){
     return pts;
   }
 
+  if(termoLimpo.length >= 2 && _precisaPerguntarCidadeV()){
+    _estadoCidadeVozV = { pendente: transcricao };
+    const cs = cidadesComProdutosV().slice(0, 4).map(x => x.cidade).join(', ');
+    falarVozVitrine('Antes, em qual cidade você está? Assim eu mostro o que tem perto. Tem lojas em ' + cs + '. Fala o nome da cidade, "localização" pra eu usar o GPS, ou "todas as cidades".');
+    return;
+  }
+
   if(termoLimpo.length >= 2){
-    const ranqueados = (produtos || [])
+    const ranqueados = produtosDaCidadeV()
       .map(p => ({ p, pts: pontuarProdutoVoz(p) }))
       .filter(x => x.pts > 0)
       .sort((a, b) => b.pts - a.pts);
@@ -4950,7 +5201,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
         const porPreco = ranqueados.slice().sort((a, b) => (parseFloat(a.p.preco) || 0) - (parseFloat(b.p.preco) || 0));
         const maisBarato = porPreco[0];
         const maisCaro = porPreco[porPreco.length - 1];
-        _ultimaBuscaVozVitrineComOpcoes = { maisBarato: maisBarato.p, maisCaro: maisCaro.p, ranqueados };
+        _ultimaBuscaVozVitrineComOpcoes = _guardarOpcoesV({ maisBarato: maisBarato.p, maisCaro: maisCaro.p, ranqueados });
         if(maisBarato.p.id !== maisCaro.p.id){
           fala += '. O mais barato é ' + descreverProdutoVoz(maisBarato.p) + ', e o mais caro é ' + descreverProdutoVoz(maisCaro.p) + '. Fala "mais barato", "mais caro", "o primeiro", "o segundo", o valor (tipo "um de 10 reais" ou "só tenho 20"), o nome da loja, ou "todos".';
         } else {
@@ -4961,7 +5212,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
         // as opções, pra "mais barato"/"mais caro"/nome da empresa
         // funcionarem se a pessoa decidir depois
         const porPreco = ranqueados.slice().sort((a, b) => (parseFloat(a.p.preco) || 0) - (parseFloat(b.p.preco) || 0));
-        _ultimaBuscaVozVitrineComOpcoes = { maisBarato: porPreco[0].p, maisCaro: porPreco[porPreco.length - 1].p, ranqueados };
+        _ultimaBuscaVozVitrineComOpcoes = _guardarOpcoesV({ maisBarato: porPreco[0].p, maisCaro: porPreco[porPreco.length - 1].p, ranqueados });
       }
       falarVozVitrine(fala);
       return;
@@ -4988,7 +5239,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
 
   try{
     const { data: { session } } = await supabaseClientV.auth.getSession();
-    const produtosVisiveis = produtos.slice(0, 40).map(p => ({
+    const produtosVisiveis = produtosDaCidadeV().slice(0, 40).map(p => ({
       id: p.id, nome: p.nome, marca: p.marca, preco: p.preco,
       temOpcoes: (p.variacoes && p.variacoes.length > 0) || (p.adicionais && p.adicionais.length > 0)
     }));
@@ -5065,8 +5316,31 @@ async function _processarComandoVozVitrineInterno(transcricao){
   }
 }
 
+// Em quais outras cidades tem o que a pessoa buscou
+function _outrasCidadesComBuscaV(query){
+  const q = normalizarTextoV(query);
+  const c = GZCidade.get();
+  const mapa = {};
+  (produtos || []).forEach(p => {
+    if(!p.profissionais || !p.profissionais.cidade || (c && GZCidade.mesma(p.profissionais.cidade, c.cidade))) return;
+    const blob = normalizarTextoV([p.nome, p.marca, p.descricao, p.categoria, p.categorias_extra].join(' '));
+    if(!q.split(' ').every(w => blob.includes(w))) return;
+    const k = GZCidade.norm(p.profissionais.cidade);
+    mapa[k] = mapa[k] || { cidade: p.profissionais.cidade, qtd: 0 };
+    mapa[k].qtd++;
+  });
+  return Object.values(mapa).sort((a, b) => b.qtd - a.qtd);
+}
+
 function lerResultadosBuscaVitrine(){
   const todosCards = document.querySelectorAll('.card-produto');
+  const cidadeLer = _cidadeAtivaV();
+  if(!todosCards.length && cidadeLer){
+    const termo = document.getElementById('v-search').value;
+    const fora = termo ? _outrasCidadesComBuscaV(termo) : [];
+    if(fora.length) return 'Não achei ' + termo + ' em ' + cidadeLer.cidade + '. Tem em ' + fora.slice(0, 3).map(x => x.cidade).join(', ') + '. Fala "procurar em ' + fora[0].cidade + '", ou "todas as cidades".';
+    return 'Não achei ' + (termo || 'nada') + ' em ' + cidadeLer.cidade + ', nem em outras cidades.';
+  }
 
   const itensFalados = Array.from(todosCards).slice(0, 5).map(card => {
     const nome = card.querySelector('.nome');
@@ -5119,13 +5393,13 @@ function executarAcaoVozVitrine(resultado){
     setTimeout(dispararFinalizarPorVoz, 1800);
     return;
   } else if(action === 'MAIS_BARATO' || action === 'MAIS_CARO'){
-    const opcoes = _ultimaBuscaVozVitrineComOpcoes;
+    const opcoes = _recuperarOpcoesV();
     const escolhido = opcoes ? (action === 'MAIS_BARATO' ? opcoes.maisBarato : opcoes.maisCaro) : null;
     if(escolhido){
       adicionarAoCarrinho(escolhido.id);
       falarVozVitrine(voice_response || (descreverProdutoVoz(escolhido) + '. Coloquei no carrinho.'));
     } else {
-      falarVozVitrine('Não tenho uma lista de opções pra comparar agora. Faz uma busca primeiro.');
+      falarVozVitrine('Não tenho uma lista de opções pra comparar agora. Fala o produto que você quer, tipo "refrigerante", que eu procuro e digo o mais barato.');
     }
     return;
   } else if(action === 'VOLTAR_INICIO'){
@@ -5165,7 +5439,8 @@ function _totalCarrinhoTextoV(){
 
 // Retorna null se a fala NÃO é um ajuste de quantidade; senão aplica e
 // retorna { ok, fala } (fala = o que responder pra pessoa).
-function ajustarQuantidadePorVozV(textoNormalizado){
+// profissionalId: fechando o pedido de UMA loja, só mexe nos itens dela
+function ajustarQuantidadePorVozV(textoNormalizado, profissionalId){
   const t = textoNormalizado.replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
 
   let modo = null; // 'definir' ou 'tirar'
@@ -5190,15 +5465,17 @@ function ajustarQuantidadePorVozV(textoNormalizado){
   if(carrinhoV.length === 0) return { ok: false, fala: 'Seu carrinho está vazio.' };
 
   let alvos = _itensDoCarrinhoPorNomeV(nomeFalado);
+  if(alvos && profissionalId) alvos = alvos.filter(i => i.profissionalId === profissionalId);
   if(alvos === null){
     // Não falou o nome: só dá pra adivinhar se tiver UM produto só no
-    // carrinho, ou um só com mais de uma unidade
-    if(carrinhoV.length === 1) alvos = carrinhoV.slice();
+    // carrinho (ou na loja que está fechando), ou um só com mais de uma unidade
+    const base = profissionalId ? carrinhoV.filter(i => i.profissionalId === profissionalId) : carrinhoV;
+    if(base.length === 1) alvos = base.slice();
     else {
-      const comMaisDeUm = carrinhoV.filter(i => i.quantidade > 1);
+      const comMaisDeUm = base.filter(i => i.quantidade > 1);
       alvos = comMaisDeUm.length === 1 ? comMaisDeUm : [];
       if(alvos.length === 0){
-        return { ok: false, fala: 'De qual produto? Fala, por exemplo: só um ' + normalizarTextoV(carrinhoV[0].nome).split(' ')[0] + '.' };
+        return { ok: false, fala: 'De qual produto? Fala, por exemplo: só um ' + normalizarTextoV((base[0] || carrinhoV[0]).nome).split(' ')[0] + '.' };
       }
     }
   }
@@ -5301,6 +5578,15 @@ function juntarDigitosFaladosV(transcricao, contexto, minimo){
 
 let _opcoesEmpresasPedidoMultiplo = null;
 let _ultimaBuscaVozVitrineComOpcoes = null;
+// Cópia das últimas opções: se algo limpou a lista antes da pessoa
+// responder (ex: o microfone ouviu a própria leitura da lista), "mais
+// barato" / "mais caro" ainda funcionam por 10 minutos
+let _opcoesGuardadasV = null;
+function _guardarOpcoesV(o){ if(o) _opcoesGuardadasV = { o, em: Date.now() }; return o; }
+function _recuperarOpcoesV(){
+  if(!_ultimaBuscaVozVitrineComOpcoes && _opcoesGuardadasV && Date.now() - _opcoesGuardadasV.em < 10 * 60 * 1000) _ultimaBuscaVozVitrineComOpcoes = _opcoesGuardadasV.o;
+  return _ultimaBuscaVozVitrineComOpcoes;
+}
 
 // Resposta à lista de opções parecidas ("Encontrei 4 opções... o mais barato
 // é X, o mais caro é Y"): entende "todos", "os dois", "o primeiro",
@@ -5377,7 +5663,7 @@ function tratarRespostaOpcoesBuscaV(transcricao){
       .sort((a, b) => precoDe(b) - precoDe(a));
     if(cabem.length === 1 && !ehOrcamento){
       // Pediu um valor que não tem: oferece o que cabe, sem colocar sozinho
-      _ultimaBuscaVozVitrineComOpcoes = Object.assign({}, opcoes, { ranqueados: [{ p: cabem[0] }] });
+      _ultimaBuscaVozVitrineComOpcoes = _guardarOpcoesV(Object.assign({}, opcoes, { ranqueados: [{ p: cabem[0] }] }));
       falarVozVitrine('De ' + fmt(valor) + ' reais exatamente não tem. O mais perto é ' + descreverProdutoVozExterno(cabem[0]) + '. Quer esse? Fala "sim" ou "não".');
       return true;
     }
@@ -5390,7 +5676,7 @@ function tratarRespostaOpcoesBuscaV(transcricao){
     }
     if(cabem.length > 1){
       // Deixa só as que cabem como opções, pra a pessoa escolher entre elas
-      _ultimaBuscaVozVitrineComOpcoes = Object.assign({}, opcoes, { ranqueados: cabem.map(p => ({ p })) });
+      _ultimaBuscaVozVitrineComOpcoes = _guardarOpcoesV(Object.assign({}, opcoes, { ranqueados: cabem.map(p => ({ p })) }));
       const lista = cabem.slice(0, 6).map((p, i) => (i + 1) + ': ' + descreverProdutoVozExterno(p));
       falarVozVitrine('Até ' + fmt(valor) + ' reais tem ' + cabem.length + ': ' + lista.join('; ') + '. Fala "o primeiro", "o segundo", ou "todos".');
       return true;
@@ -5433,7 +5719,7 @@ function tratarRespostaOpcoesBuscaV(transcricao){
 function descreverProdutoVozExterno(p){
   const preco = precoTextoParaNumeroV(p.preco);
   const loja = p.profissionais && p.profissionais.name ? ', da ' + p.profissionais.name : '';
-  return p.nome + (preco ? ', ' + preco.toFixed(2).replace('.', ',') + ' reais' : '') + loja;
+  return p.nome + (preco ? ', ' + preco.toFixed(2).replace('.', ',') + ' reais' : '') + loja + (produtoEmOfertaV(p) ? ', em oferta' : '');
 }
 let _ultimoVencedorClaroVozVitrine = null;
 
@@ -6019,6 +6305,132 @@ function _empresasDoCarrinhoV(){
   });
   return Object.values(mapa);
 }
+// ---------- TIRAR DO CARRINHO POR VOZ ----------
+// "tira o bolo", "não quero mais a coca", "tira tudo da Irmãos Bocozão",
+// "limpar o carrinho", "excluir produtos do carrinho" (aí ele lista e pergunta)
+let _estadoExcluirCarrinhoV = null;
+function _parecidoV(a, b){
+  const som = w => w.replace(/h/g, '').replace(/[sz]/g, 's').replace(/(.)\1+/g, '$1').replace(/e/g, 'i').replace(/o/g, 'u');
+  a = som(a.replace(/ /g, '')); b = som(b.replace(/ /g, ''));
+  if(!a || !b) return 0;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for(let j = 1; j <= b.length; j++) d[0][j] = j;
+  for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return 1 - d[a.length][b.length] / Math.max(a.length, b.length);
+}
+function _lojaDoCarrinhoNaFalaV(t){
+  const lojas = _empresasDoCarrinhoV();
+  const m = t.match(/\b(?:da|do|de) (?:loja |empresa )?(.+)$/);
+  const trecho = m ? m[1] : t;
+  let melhor = null, nota = 0;
+  lojas.forEach(l => {
+    const n = _limparFalaV(l.nome);
+    const p = trecho.includes(n) ? 1 : _parecidoV(trecho, n);
+    if(p > nota){ nota = p; melhor = l; }
+  });
+  return nota >= 0.72 ? melhor : null;
+}
+function _resumoCarrinhoFaladoV(){
+  if(!carrinhoV.length) return 'O carrinho ficou vazio.';
+  const lojas = _empresasDoCarrinhoV();
+  return 'Ficou no carrinho: ' + carrinhoV.map(i => i.quantidade + ' ' + i.nome).join(', ') + (lojas.length > 1 ? ', de ' + lojas.length + ' lojas' : '') + '. Total ' + _totalCarrinhoTextoV() + ' reais.';
+}
+function _depoisDeTirarDoCarrinhoV(fala){
+  salvarCarrinhoV();
+  renderCarrinho();
+  if(typeof atualizarBadgeCarrinho === 'function') atualizarBadgeCarrinho();
+  // Estava fechando o pedido de uma loja que mudou: recomeça o fechamento
+  let extra = '';
+  if(_estadoFinalizacaoVoz){
+    const loja = _estadoFinalizacaoVoz.profissionalId;
+    _estadoFinalizacaoVoz = null;
+    extra = carrinhoV.some(i => i.profissionalId === loja) ? ' Pra fechar o pedido de novo, fala "finalizar".' : '';
+  }
+  _escolhendoEmpresaFinalizarV = null;
+  falarVozVitrine(fala + ' ' + _resumoCarrinhoFaladoV() + extra);
+}
+function tratarExcluirCarrinhoPorVozV(transcricao){
+  const t = _limparFalaV(transcricao);
+  const est = _estadoExcluirCarrinhoV;
+  if(est){
+    if(/^(nao|cancelar|cancela|deixa|deixa pra la|esquece)\b/.test(t)){ _estadoExcluirCarrinhoV = null; falarVozVitrine('Tá bom, não tirei nada.'); return true; }
+    if(est.tipo === 'tudo' && /^(sim|pode|isso|ok|confirmo|tira|quero)\b/.test(t)){
+      _estadoExcluirCarrinhoV = null;
+      const n = carrinhoV.length;
+      carrinhoV = [];
+      _depoisDeTirarDoCarrinhoV('Pronto, tirei os ' + n + ' produtos.');
+      return true;
+    }
+    if(est.tipo === 'loja' && /^(sim|pode|isso|ok|confirmo|tira|quero)\b/.test(t)){
+      _estadoExcluirCarrinhoV = null;
+      carrinhoV = carrinhoV.filter(i => i.profissionalId !== est.loja.id);
+      _depoisDeTirarDoCarrinhoV('Pronto, tirei tudo da ' + est.loja.nome + '.');
+      return true;
+    }
+    if(est.tipo === 'escolher'){
+      const ord = { um: 1, uma: 1, primeiro: 1, primeira: 1, dois: 2, duas: 2, segundo: 2, segunda: 2, tres: 3, terceiro: 3, terceira: 3, quatro: 4, quarto: 4, quarta: 4, cinco: 5, quinto: 5, quinta: 5, seis: 6, sexto: 6, sete: 7, oito: 8, nove: 9, dez: 10 };
+      const mNum = t.match(/^(?:o |a |numero |item )?(\d{1,2}|\w+)$/);
+      const n = mNum ? (/^\d+$/.test(mNum[1]) ? Number(mNum[1]) : ord[mNum[1]]) : null;
+      if(n && est.itens[n - 1]){
+        _estadoExcluirCarrinhoV = null;
+        const alvo = est.itens[n - 1];
+        carrinhoV = carrinhoV.filter(i => i.chaveItem !== alvo.chaveItem);
+        _depoisDeTirarDoCarrinhoV('Tirei ' + alvo.nome + '.');
+        return true;
+      }
+      if(/^(tudo|todos|tira tudo|limpar|esvaziar)/.test(t)){
+        _estadoExcluirCarrinhoV = { tipo: 'tudo' };
+        falarVozVitrine('Tirar todos os ' + carrinhoV.length + ' produtos do carrinho? Fala "sim" ou "não".');
+        return true;
+      }
+      _estadoExcluirCarrinhoV = null; // falou um nome: segue abaixo como pedido novo
+      return tratarExcluirCarrinhoPorVozV('tirar ' + t);
+    }
+    _estadoExcluirCarrinhoV = null;
+  }
+
+  const pedeTirar = /\b(excluir|exclui|exclua|remover|remove|remova|tirar|tira|tire|apagar|apaga|retirar|retira|deletar|cancelar o|cancela o|cancela a|cancelar a)\b/.test(t)
+    || /\b(nao quero mais|me arrependi|arrependi|desisti d)/.test(t)
+    || /\b(limpar|limpa|esvaziar|esvazia|zerar|zera) (o |meu )?carrinho\b/.test(t);
+  if(!pedeTirar) return false;
+  // "tira um bolo" = diminuir uma unidade (já tratado no ajuste de quantidade)
+  if(/\b(tira|tirar|tire|remove|remover) (um|uma|1) (?!da\b|do\b|de\b)/.test(t) && !/\b(todo|tudo|carrinho)\b/.test(t)) return false;
+  const falaCarrinho = /\bcarrinho\b/.test(t);
+  if(!carrinhoV.length){
+    if(falaCarrinho){ falarVozVitrine('Seu carrinho já está vazio.'); return true; }
+    return false;
+  }
+  // Tudo
+  if(/\b(limpar|limpa|esvaziar|esvazia|zerar|zera)\b/.test(t) || /\b(tudo|todos os produtos|todo o carrinho|todas as coisas)\b/.test(t) && !/\b(da|do|de) (loja|empresa)\b/.test(t) && !_lojaDoCarrinhoNaFalaV(t)){
+    _estadoExcluirCarrinhoV = { tipo: 'tudo' };
+    falarVozVitrine('Tirar todos os ' + carrinhoV.length + ' produtos do carrinho' + (_empresasDoCarrinhoV().length > 1 ? ', de ' + _empresasDoCarrinhoV().length + ' lojas' : '') + '? Fala "sim" ou "não".');
+    return true;
+  }
+  // Tudo de uma loja
+  const loja = _lojaDoCarrinhoNaFalaV(t);
+  if(loja && (/\b(tudo|todos|os produtos|as coisas|pedido)\b/.test(t) || /\b(da|do|de) (loja|empresa)\b/.test(t))){
+    _estadoExcluirCarrinhoV = { tipo: 'loja', loja };
+    falarVozVitrine('Tirar ' + (loja.itens === 1 ? 'o item' : 'os ' + loja.itens + ' itens') + ' da ' + loja.nome + ', de ' + loja.total.toFixed(2).replace('.', ',') + ' reais? Fala "sim" ou "não".');
+    return true;
+  }
+  // Um produto pelo nome
+  const resto = t.replace(/\b(excluir|exclui|exclua|remover|remove|remova|tirar|tira|tire|apagar|apaga|retirar|retira|deletar|cancelar|cancela|nao quero mais|me arrependi|arrependi|desisti|quero|eu|o|a|os|as|do|da|dos|das|de|carrinho|meu|produto|produtos|esse|essa|isso|por favor|todo|toda)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const achados = resto ? (_itensDoCarrinhoPorNomeV(resto) || []) : [];
+  if(achados.length === 1){
+    carrinhoV = carrinhoV.filter(i => i.chaveItem !== achados[0].chaveItem);
+    _depoisDeTirarDoCarrinhoV('Tirei ' + achados[0].nome + (achados[0].empresaNome ? ', da ' + achados[0].empresaNome : '') + '.');
+    return true;
+  }
+  if(achados.length > 1 || (!resto && falaCarrinho) || (resto && !achados.length && falaCarrinho)){
+    const itens = achados.length > 1 ? achados : carrinhoV.slice();
+    _estadoExcluirCarrinhoV = { tipo: 'escolher', itens };
+    falarVozVitrine((achados.length > 1 ? 'Tem mais de um: ' : 'O que você quer tirar? No carrinho tem: ') + itens.slice(0, 8).map((i, n) => (n + 1) + ', ' + i.quantidade + ' ' + i.nome + (i.empresaNome && _empresasDoCarrinhoV().length > 1 ? ' da ' + i.empresaNome : '')).join('; ') + '. Fala o número, o nome' + (_empresasDoCarrinhoV().length > 1 ? ', "tudo da" e o nome da loja,' : '') + ' ou "tudo".');
+    return true;
+  }
+  return false; // "tirar foto", "tira a dúvida"... não é do carrinho
+}
+
 function tratarEscolhaEmpresaFinalizarV(transcricao){
   const lista = _escolhendoEmpresaFinalizarV;
   if(!lista) return false;
@@ -6238,13 +6650,17 @@ async function _processarEtapaFinalizacaoVozInterno(transcricao){
   const textoNorm = normalizarTextoV(transcricao);
 
   if(estado.etapa === 'confirmar_itens'){
-    const ajuste = ajustarQuantidadePorVozV(textoNorm);
+    // Continua na MESMA loja depois de mudar a quantidade — antes voltava pra
+    // pergunta "qual loja?", e o "dois" da quantidade escolhia a loja 2
+    const lojaAtualV = estado.profissionalId;
+    const voltarMesmaLojaV = () => { if(carrinhoV.some(i => i.profissionalId === lojaAtualV)) setTimeout(() => dispararFinalizarPorVoz(lojaAtualV), 2500); };
+    const ajuste = ajustarQuantidadePorVozV(textoNorm, lojaAtualV);
     if(ajuste){
       if(!ajuste.ok){ falarVozVitrine(ajuste.fala); return; }
       _estadoFinalizacaoVoz = null;
       if(carrinhoV.length === 0){ falarVozVitrine(ajuste.fala); return; }
       falarVozVitrine(ajuste.fala);
-      setTimeout(dispararFinalizarPorVoz, 2500); // confirma de novo, já com a quantidade nova
+      voltarMesmaLojaV(); // confirma de novo, já com a quantidade nova
       return;
     }
     if(textoNorm.includes('cancelar') || textoNorm === 'nao' || textoNorm.includes('deixa pra la') || textoNorm.includes('esquece')){
@@ -6262,12 +6678,12 @@ async function _processarEtapaFinalizacaoVozInterno(transcricao){
       .replace(/^(?:(?:eu|quero|queria|vou querer|coloca|colocar|bota|botar|poe|pode ser|manda|mandar|sao|e|fica|ficar|deixa|deixar|com|na verdade|nao)\s+)+/, '');
     const mNum = tNum.match(/^(\S+)(?:\s+(.*))?$/);
     if(mNum && _numeroFaladoV(mNum[1])){
-      const ajusteNum = ajustarQuantidadePorVozV('so ' + tNum);
+      const ajusteNum = ajustarQuantidadePorVozV('so ' + tNum, lojaAtualV);
       if(ajusteNum){
         if(!ajusteNum.ok){ falarVozVitrine(ajusteNum.fala); return; }
         _estadoFinalizacaoVoz = null;
         falarVozVitrine(ajusteNum.fala);
-        if(carrinhoV.length) setTimeout(dispararFinalizarPorVoz, 2500);
+        voltarMesmaLojaV();
         return;
       }
     }

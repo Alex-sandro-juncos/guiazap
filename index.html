@@ -52,7 +52,7 @@
       <div style="color:white; font-weight:700; font-size:0.85rem;" id="voz-index-status" aria-live="polite" role="status">🎙️ Modo voz ativado — pode falar</div>
       <div style="color:#aaa; font-size:0.75rem; margin-top:2px;" id="voz-index-transcricao"></div>
     </div>
-    <button type="button" onclick="toggleModoVozIndex()" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;">✕</button>
+    <button type="button" onclick="pararModoVozIndex()" aria-label="Fechar o comando de voz" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;">✕</button>
   </div>
   <button type="button" id="btn-toggle-somente-voz-index" onclick="ativarModoSomenteVozIndex()" aria-label="Ativar modo somente voz, bloqueia toque na tela" style="width:100%; margin-top:10px; padding:8px; border-radius:8px; border:1px solid rgba(255,255,255,0.25); background:none; color:#ccc; font-size:0.75rem; cursor:pointer;">🔒 Ativar modo somente voz (bloqueia toque)</button>
 </div>
@@ -720,9 +720,9 @@
 <script src="js/notificacoes.js?v=20261204"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="js/story-video.js?v=20261204"></script>
-<script src="js/app.js?v=20261204v"></script>
+<script src="js/app.js?v=20261205f"></script>
 <script src="js/busca-por-imagem.js?v=20261204"></script>
 <script>
 if(typeof instalarBuscaPorImagem === 'function'){

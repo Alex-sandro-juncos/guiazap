@@ -49,6 +49,23 @@
   <div class="enviar-form">
     <h2>✍️ Escreva um artigo</h2>
     <p style="font-size:0.8rem; color:#666; margin-bottom:10px;">Tem uma dica boa sobre um serviço, um bairro ou um assunto local? Envie seu artigo — ele passa por uma revisão antes de ser publicado.</p>
+    <details id="blog-regras" style="background:rgba(37,211,102,0.08); border:1px solid rgba(37,211,102,0.35); border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:0.85rem; line-height:1.45;">
+      <summary style="font-weight:700; cursor:pointer;">📋 Regras pra escrever (toque pra ver)</summary>
+      <div style="margin-top:8px;">
+        <b>Tamanho:</b> no mínimo <b>200 caracteres</b> no texto (uns 3 ou 4 frases).<br><br>
+        <b>✅ Temas aceitos:</b> negócios e comércio da região, dicas pra contratar ou oferecer um serviço, empreendedorismo, vida no bairro e na cidade, novidades locais.<br><br>
+        <b>🚫 Não é publicado:</b>
+        <ul style="margin:4px 0 0 18px; padding:0;">
+          <li>propaganda, spam ou links disfarçados de artigo;</li>
+          <li>assunto sem relação com negócios, serviços ou a vida local;</li>
+          <li>texto sem sentido ou só de teste (palavras ou números soltos);</li>
+          <li>ofensa ou preconceito (raça, religião, orientação sexual, gênero, origem), mesmo em piada ou duplo sentido;</li>
+          <li>conteúdo sexual;</li>
+          <li>política partidária citando partido ou político pelo nome. Reclamar de um problema da cidade, sem citar nomes, pode.</li>
+        </ul>
+        <div style="margin-top:6px; opacity:.85;">A revisão é automática. Se o artigo não passar, aparece o motivo.</div>
+      </div>
+    </details>
 
     <button type="button" id="btn-modo-voz-blog" onclick="toggleModoVozBlog()" aria-hidden="true" tabindex="-1" style="display:none; background:#6b46c1; border:none; color:white; padding:10px 16px; border-radius:10px; font-size:0.85rem; font-weight:700; cursor:pointer; margin-bottom:12px; width:100%;">🎙️ Redigir artigo por voz</button>
 
@@ -59,7 +76,7 @@
           <div style="color:white; font-weight:700; font-size:0.85rem;" id="voz-blog-status" aria-live="polite" role="status">🎙️ Modo voz ativado — pode falar</div>
           <div style="color:#aaa; font-size:0.75rem; margin-top:2px;" id="voz-blog-transcricao"></div>
         </div>
-        <button type="button" onclick="toggleModoVozBlog()" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;" aria-label="Fechar modo voz">✕</button>
+        <button type="button" onclick="pararModoVozBlog()" aria-label="Fechar o comando de voz" style="background:#a4402f; border:none; color:white; width:32px; height:32px; border-radius:50%; font-size:0.9rem; cursor:pointer; flex-shrink:0;" aria-label="Fechar modo voz">✕</button>
       </div>
     </div>
 
@@ -82,7 +99,8 @@
     </div>
     <div class="field">
       <label for="blog-conteudo">Conteúdo</label>
-      <textarea id="blog-conteudo" rows="8" placeholder="Escreva seu artigo aqui..."></textarea>
+      <textarea id="blog-conteudo" rows="8" placeholder="Escreva seu artigo aqui... (mínimo 200 caracteres)"></textarea>
+      <div id="blog-contador" style="font-size:0.8rem; margin-top:4px; color:#a4402f;">0 de 200 caracteres no mínimo</div>
     </div>
     <button type="button" class="btn-salvar" onclick="enviarArtigo()">Enviar pra revisão</button>
     <span id="blog-msg" style="display:block; margin-top:8px; font-size:0.85rem;"></span>
@@ -97,7 +115,7 @@
   <a href="index.html">Início</a> · <a href="chat.html">Papo</a> · <a href="vitrine.html">Vitrine</a> · <a href="vagas.html">Contrata-se</a> · <a href="curriculo.html">Montar Currículo</a> · <a href="talentos.html">Banco de Talentos</a> · <a href="mapa.html">Mapa</a> · <a href="banco-entregadores.html">Entregadores</a> · <a href="agenda.html">Minha Agenda</a> · <a href="meus-pedidos.html">Minhas Compras</a> · <a href="feed.html">Novidades que sigo</a>
 </div>
 
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="config.js"></script>
 <script src="js/captura-erros.js"></script>
 <script>
@@ -120,6 +138,100 @@ function gerarSlug(titulo){
     .slice(0, 60);
 }
 
+// ---------- RASCUNHO DO ARTIGO ----------
+// Tudo o que é escrito (pela tela ou por voz) fica guardado neste
+// aparelho. Se a pessoa sair pra fazer outra coisa e voltar depois, o
+// artigo está lá, e o "escrever" por voz pergunta se quer continuar de
+// onde parou.
+const _CAMPOS_RASCUNHO_BLOG = ['blog-autor', 'blog-email', 'blog-titulo', 'blog-tema', 'blog-conteudo'];
+const _CHAVE_RASCUNHO_BLOG = 'rascunho_blog_v1';
+
+function salvarRascunhoBlog(){
+  try{
+    const r = {};
+    _CAMPOS_RASCUNHO_BLOG.forEach(id => { const el = document.getElementById(id); if(el) r[id] = el.value; });
+    const temAlgo = ['blog-titulo', 'blog-tema', 'blog-conteudo'].some(id => (r[id] || '').trim());
+    if(temAlgo) localStorage.setItem(_CHAVE_RASCUNHO_BLOG, JSON.stringify(r));
+    else localStorage.removeItem(_CHAVE_RASCUNHO_BLOG);
+  } catch(_){}
+}
+
+function apagarRascunhoBlog(){
+  try{ localStorage.removeItem(_CHAVE_RASCUNHO_BLOG); } catch(_){}
+}
+
+function _restaurarRascunhoBlog(){
+  try{
+    const r = JSON.parse(localStorage.getItem(_CHAVE_RASCUNHO_BLOG) || 'null');
+    if(!r) return;
+    _CAMPOS_RASCUNHO_BLOG.forEach(id => { const el = document.getElementById(id); if(el && !el.value && r[id]) el.value = r[id]; });
+  } catch(_){}
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  _restaurarRascunhoBlog();
+  _CAMPOS_RASCUNHO_BLOG.forEach(id => { const el = document.getElementById(id); if(el) el.addEventListener('input', salvarRascunhoBlog); });
+});
+if(document.readyState !== 'loading') setTimeout(_restaurarRascunhoBlog, 0);
+
+function atualizarContadorBlog(){
+  const c = document.getElementById('blog-conteudo');
+  const el = document.getElementById('blog-contador');
+  if(!c || !el) return;
+  const n = c.value.trim().length;
+  el.textContent = n >= 200 ? '✓ ' + n + ' caracteres' : n + ' de 200 caracteres no mínimo (faltam ' + (200 - n) + ')';
+  el.style.color = n >= 200 ? '#1a9e5c' : '#a4402f';
+}
+document.addEventListener('input', e => { if(e.target && e.target.id === 'blog-conteudo') atualizarContadorBlog(); });
+setInterval(atualizarContadorBlog, 1500); // pega também o texto colocado por voz
+
+const _REGRAS_FALADAS_BLOG = 'As regras são: o texto precisa ter no mínimo duzentos caracteres, umas três ou quatro frases. Os temas aceitos são negócios e comércio da região, dicas pra contratar ou oferecer serviço, empreendedorismo, vida no bairro e na cidade, e novidades locais. Não é publicado: propaganda ou spam, assunto sem relação com negócios ou vida local, texto sem sentido ou só de teste, ofensa ou preconceito, conteúdo sexual, e política citando partido ou político pelo nome. A revisão é automática, e se não passar eu falo o motivo.';
+
+function _pedeRegrasBlog(textoNorm){
+  return /\b(regra|regras|o que (eu )?posso escrever|o que pode|o que nao pode|quais temas|que temas|tamanho minimo|quantos caracteres)\b/.test(textoNorm);
+}
+
+function _valorCampoBlog(id){ const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+
+function _temArtigoComecadoBlog(){
+  return !!(_valorCampoBlog('blog-titulo') || _valorCampoBlog('blog-conteudo'));
+}
+
+// "Escrever" por voz: se já tem artigo começado, pergunta se continua
+function comecarEscritaPorVozBlog(estado){
+  if(_temArtigoComecadoBlog()){
+    estado.etapa = 'retomar_ou_novo';
+    const titulo = _valorCampoBlog('blog-titulo');
+    const conteudo = _valorCampoBlog('blog-conteudo');
+    const ultimas = conteudo ? conteudo.split(/\s+/).slice(-10).join(' ') : '';
+    falarVozBlog('Você tem um artigo começado' + (titulo ? ', com o título "' + titulo + '"' : '') + (conteudo ? ', e ' + conteudo.length + ' caracteres de texto. Ele termina assim: ' + ultimas + '.' : ', ainda sem texto.') + ' Quer continuar de onde parou, ou começar um novo?');
+    return;
+  }
+  if(_valorCampoBlog('blog-autor')){
+    estado.etapa = 'titulo';
+    falarVozBlog('Vamos escrever um artigo novo, no nome de ' + _valorCampoBlog('blog-autor') + '. Lembrando: precisa ter no mínimo duzentos caracteres e ser sobre negócios, serviços ou a vida local. Pra ouvir todas as regras, fala "regras". Se quiser outro nome, fala "mudar nome". Qual o título do artigo?');
+    return;
+  }
+  estado.etapa = 'nome';
+  falarVozBlog('Vamos escrever um artigo novo. Lembrando: precisa ter no mínimo duzentos caracteres e ser sobre negócios, serviços ou a vida local. Pra ouvir todas as regras, fala "regras". Qual o seu nome de autor?');
+}
+
+// Continua na primeira parte que ainda falta
+function _continuarArtigoBlog(estado){
+  if(!_valorCampoBlog('blog-autor')){ estado.etapa = 'nome'; falarVozBlog('Continuando. Falta o seu nome de autor. Qual é?'); return; }
+  if(!_valorCampoBlog('blog-titulo')){ estado.etapa = 'titulo'; falarVozBlog('Continuando. Falta o título do artigo. Qual é?'); return; }
+  const conteudo = _valorCampoBlog('blog-conteudo');
+  estado.etapa = 'conteudo';
+  const status = document.getElementById('voz-blog-status');
+  if(status) status.textContent = '📝 ' + conteudo.length + ' caracteres — continue, diga "pronto" pra enviar ou "parar"';
+  if(!conteudo){
+    falarVozBlog('Continuando. Agora dite o texto do artigo. Quando terminar, fala "pronto".');
+    return;
+  }
+  const ultimas = conteudo.split(/\s+/).slice(-12).join(' ');
+  falarVozBlog('Continuando de onde parou. A última parte é: ' + ultimas + '. Pode seguir ditando. Quando terminar, fala "pronto". Pra ouvir tudo o que já escreveu, fala "ler o que escrevi".');
+}
+
 async function enviarArtigo(){
   const autor = document.getElementById('blog-autor').value.trim();
   const email = document.getElementById('blog-email').value.trim();
@@ -132,20 +244,35 @@ async function enviarArtigo(){
   if(conteudo.length < 200){ msg.textContent = 'O artigo precisa ter pelo menos 200 caracteres.'; msg.style.color = '#a4402f'; return; }
 
   msg.textContent = 'enviando...';
-  const slugBase = gerarSlug(titulo);
-  const slugFinal = `${slugBase}-${Date.now().toString().slice(-5)}`;
-
-  const { data, error } = await supabaseClientBlog.from('blog_posts').insert({
-    titulo, conteudo, autor_nome: autor, autor_email: email || null, tema: tema || null, slug: slugFinal
-  }).select('id').single();
-
-  if(error){ console.error(error); msg.textContent = 'Erro ao enviar. Tente de novo.'; msg.style.color = '#a4402f'; return; }
+  msg.style.color = '';
+  // Grava pelo servidor: gravando direto daqui, o banco recusava devolver o
+  // artigo (ainda não aprovado) e aparecia "Erro ao enviar" sem motivo
+  let data = null;
+  try{
+    const resp = await fetch('/.netlify/functions/enviar-artigo-blog', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ autor, email, titulo, tema, conteudo })
+    });
+    data = await resp.json().catch(() => ({}));
+    if(!resp.ok || !data.id){
+      msg.textContent = '⚠️ ' + (data.error || 'Erro ao enviar. Tente de novo.');
+      msg.style.color = '#a4402f';
+      return;
+    }
+  } catch(e){
+    console.error(e);
+    msg.textContent = '⚠️ Sem conexão pra enviar agora. O artigo continua guardado — tenta de novo.';
+    msg.style.color = '#a4402f';
+    return;
+  }
 
   document.getElementById('blog-autor').value = '';
   document.getElementById('blog-email').value = '';
   document.getElementById('blog-titulo').value = '';
   document.getElementById('blog-tema').value = '';
   document.getElementById('blog-conteudo').value = '';
+  apagarRascunhoBlog();
 
   // Manda pra revisão automática por IA — aprova ou exclui sozinha, sem
   // precisar de ninguém lendo manualmente. Se der algum erro na revisão,
@@ -285,7 +412,7 @@ function iniciarModoVozBlog(retomandoAutomaticamente){
   if(_aguardandoAtivacaoBlog){
     falarVozBlog('Modo voz em espera. Fala "ativar" pra ler ou escrever um artigo.');
   } else {
-    falarVozBlog('Modo voz ativado. Você quer ler um artigo ou escrever um novo? Fala "ler" ou "escrever".');
+    falarVozBlog('Modo voz ativado. ' + (_temArtigoComecadoBlog() ? 'Você tem um artigo começado. Fala "continuar" pra seguir escrevendo, "ler" pra ouvir artigos, ou "escrever" pra ver as opções.' : 'Você quer ler um artigo ou escrever um novo? Fala "ler" ou "escrever".'));
   }
 }
 
@@ -588,8 +715,7 @@ async function _tentarNavegacaoPorIABlog(textoOriginal, textoPadraoSeNaoEntender
         return;
       }
       if(resultadoIA.action === 'IR_ESCREVER'){
-        _estadoRedacaoBlog.etapa = 'nome';
-        falarVozBlog(resultadoIA.voice_response || 'Vamos escrever um artigo novo. Qual o seu nome de autor?');
+        comecarEscritaPorVozBlog(_estadoRedacaoBlog);
         return;
       }
       if(resultadoIA.action === 'BUSCAR_TEMA'){
@@ -792,6 +918,22 @@ function _terminarDitadoBlog(estado){
 }
 
 async function processarComandoVozBlog(transcricao){
+  try{ await _processarComandoVozBlogInterno(transcricao); }
+  finally{ salvarRascunhoBlog(); }
+}
+
+async function _processarComandoVozBlogInterno(transcricao){
+  {
+    const _tR = normalizarTextoBlog(String(transcricao || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if(_pedeRegrasBlog(_tR) && _tR.split(' ').length <= 6){
+      const det = document.getElementById('blog-regras');
+      if(det){ det.open = true; det.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+      const e = _estadoRedacaoBlog && _estadoRedacaoBlog.etapa;
+      const volta = e === 'conteudo' ? ' Pode continuar ditando.' : (e === 'nome' ? ' Qual o seu nome de autor?' : (e === 'titulo' ? ' Qual o título?' : (e === 'tema' ? ' Qual o tema?' : '')));
+      falarVozBlog(_REGRAS_FALADAS_BLOG + volta);
+      return;
+    }
+  }
   if(_vozBlogSynth) try{ _vozBlogSynth.cancel(); } catch(e){}
   _vozBlogFalando = false;
   if(!_estadoRedacaoBlog || _vozBlogFalando) return;
@@ -854,9 +996,8 @@ async function processarComandoVozBlog(transcricao){
       falarVozBlog('Quer buscar por tema, título ou autor?');
       return;
     }
-    if(textoNorm.includes('escrever') || textoNorm.includes('escrita') || textoNorm.includes('novo artigo')){
-      estado.etapa = 'nome';
-      falarVozBlog('Vamos escrever um artigo novo. Qual o seu nome de autor?');
+    if(textoNorm.includes('escrever') || textoNorm.includes('escrita') || textoNorm.includes('novo artigo') || textoNorm.includes('continuar') || textoNorm.includes('rascunho')){
+      comecarEscritaPorVozBlog(estado);
       return;
     }
     await _tentarNavegacaoPorIABlog(transcricao, 'Não entendi. Fala "ler" pra ouvir um artigo, ou "escrever" pra criar um novo.');
@@ -900,8 +1041,7 @@ async function processarComandoVozBlog(transcricao){
 
   if(estado.etapa === 'ler_oferecer_escrever_primeiro'){
     if(textoNorm.includes('sim')){
-      estado.etapa = 'nome';
-      falarVozBlog('Vamos escrever! Qual o seu nome de autor?');
+      comecarEscritaPorVozBlog(estado);
     } else {
       estado.etapa = 'escolher_ler_ou_escrever';
       falarVozBlog('Tudo bem. Modo voz continua ativo — pode pedir outra coisa quando quiser.');
@@ -942,13 +1082,43 @@ async function processarComandoVozBlog(transcricao){
       estado.etapa = 'ler_escolher_busca';
       falarVozBlog('Quer buscar por tema, título ou autor?');
     } else if(textoNorm.includes('escrever')){
-      estado.etapa = 'nome';
-      falarVozBlog('Vamos escrever um artigo novo. Qual o seu nome de autor?');
+      comecarEscritaPorVozBlog(estado);
     } else {
       // Não entendeu de cara — mas antes de desistir, tenta a IA (talvez
       // seja um pedido pra ir pra outra página)
       await _tentarNavegacaoPorIABlog(transcricao, 'Não entendi. Fala "ler outro", "escrever", ou pede outra coisa, tipo ir pra vitrine.');
     }
+    return;
+  }
+
+  if(estado.etapa === 'retomar_ou_novo'){
+    if(/continu|onde parei|onde parou|seguir|esse mesmo|retomar|sim/.test(textoNorm)){
+      _continuarArtigoBlog(estado);
+      return;
+    }
+    if(/novo|nova|outro|outra|comecar|do zero|apaga|descart|limpa/.test(textoNorm)){
+      ['blog-titulo', 'blog-tema', 'blog-conteudo'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+      apagarRascunhoBlog();
+      comecarEscritaPorVozBlog(estado);
+      return;
+    }
+    if(/\bler\b|ouvir|o que escrevi/.test(textoNorm)){
+      falarVozBlog('O que já está escrito: ' + (_valorCampoBlog('blog-conteudo') || 'ainda nada no texto') + '. Quer continuar, ou começar um novo?');
+      return;
+    }
+    falarVozBlog('Fala "continuar" pra seguir de onde parou, ou "novo" pra começar outro artigo.');
+    return;
+  }
+
+  if(estado.etapa === 'titulo' && /^(mudar|trocar|outro) (o )?nome/.test(textoNorm)){
+    estado.etapa = 'nome';
+    falarVozBlog('Certo. Qual o nome de autor?');
+    return;
+  }
+
+  // "Ler o que escrevi" no meio do ditado: lê sem colocar no texto
+  if(estado.etapa === 'conteudo' && /^(ler|le|leia|repete|repetir) (o que (eu )?(escrevi|ditei)|o texto|tudo)$/.test(textoNorm)){
+    falarVozBlog('Até agora: ' + (_valorCampoBlog('blog-conteudo') || 'nada ainda') + '. Pode continuar ditando.');
     return;
   }
 
@@ -989,7 +1159,6 @@ async function processarComandoVozBlog(transcricao){
       document.getElementById('blog-tema').value = transcricao.trim();
     }
     estado.etapa = 'conteudo';
-    document.getElementById('blog-conteudo').value = '';
     falarVozBlog('Tema anotado. Agora dite o conteúdo do artigo. Quando terminar, fala "pronto". Se quiser parar, fala "parar". Se precisar escrever a própria palavra, fala "palavra" antes, tipo "palavra parar".');
     return;
   }
@@ -1039,6 +1208,7 @@ async function processarComandoVozBlog(transcricao){
     }
     if(textoNorm.includes('apag') || textoNorm.includes('descart') || textoNorm.includes('jogar fora') || textoNorm.includes('limpar') || textoNorm.includes('cancel') || textoNorm.includes('desist')){
       ['blog-titulo', 'blog-tema', 'blog-conteudo'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+      apagarRascunhoBlog();
       estado.etapa = 'escolher_ler_ou_escrever';
       document.getElementById('voz-blog-status').textContent = '';
       falarVozBlog('Apaguei o artigo. O modo voz continua ativo: fala "ler", "escrever", ou pede outra coisa, tipo ir pra vitrine.');
@@ -1069,7 +1239,7 @@ async function processarComandoVozBlog(transcricao){
       } else if(msg.includes('revisado em breve') || msg.includes('✓')){
         falarVozBlog('Artigo enviado! Ele aparece no blog assim que for aprovado. Modo voz continua ativo, pode pedir outra coisa.');
       } else {
-        falarVozBlog('Houve um problema ao enviar. Você pode tentar de novo pelo formulário.');
+        falarVozBlog('Não deu pra enviar: ' + msg.replace(/^⚠️\s*/, '') + ' O artigo continua guardado. Fala "enviar" pra tentar de novo.');
       }
       estado.etapa = 'escolher_ler_ou_escrever';
     } else if(textoNorm.includes('nao') || textoNorm.includes('não') || textoNorm.includes('cancelar')){

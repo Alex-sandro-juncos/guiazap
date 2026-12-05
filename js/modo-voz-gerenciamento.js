@@ -86,9 +86,11 @@
   }
 
   // ---------- FALA ----------
+  let ultimaFalaEm = 0;
   function falar(texto){
     if(!texto) return;
     ultimoTextoFalado = texto;
+    ultimaFalaEm = Date.now();
     status('🔊 ' + texto);
     const synth = window.speechSynthesis;
     if(!synth){ status('🎙️ Pode falar'); return; }
@@ -237,7 +239,29 @@
       localStorage.setItem('retomarModoVozAoCarregar', '1');
     }
     setTimeout(() => {
+      const clicouEm = Date.now();
+      const novidades = [];
+      // Depois de apertar um botão por voz, fala o RESULTADO que apareceu
+      // na tela (ex: "Caixa 2 — código: ..."), em vez de ficar calado
+      let obs = null;
+      try{
+        obs = new MutationObserver(lista => {
+          lista.forEach(m => {
+            const alvo = m.target && m.target.nodeType === 1 ? m.target : (m.target && m.target.parentElement);
+            if(!alvo || alvo.closest('#mvg-painel, #mvg-botao, script, style')) return;
+            const caixa = alvo.closest('[id*="msg"], [id*="resultado"], [id*="status"], [id*="aviso"], [class*="msg"], [class*="resultado"], [class*="aviso"]');
+            if(caixa && !novidades.includes(caixa)) novidades.push(caixa);
+          });
+        });
+        obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+      } catch(e){}
       try{ el.click(); } catch(e){ console.error(e); }
+      setTimeout(() => {
+        try{ obs && obs.disconnect(); } catch(e){}
+        if(!ativo || ultimaFalaEm > clicouEm) return; // a página já falou alguma coisa
+        const texto = novidades.map(n => (n.innerText || '').trim()).filter(t => t && t.length < 700).join('. ');
+        if(texto) falar(texto.replace(/https?:\/\/\S+/g, 'o link') );
+      }, 2500);
     }, 250);
   }
 
@@ -266,6 +290,28 @@
     return null;
   }
 
+  // Campo de DINHEIRO (valor, preço, R$) — não quantidade, área, peso
+  function ehCampoDinheiro(el){
+    if(!el || el.tagName !== 'INPUT' || el.type === 'number') return false;
+    const r = (rotuloDe(el) || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '');
+    if(/quantidade|qtd|area|área|hectare|peso|estoque|telefone|whats|cpf|cnpj|cep|codigo|código/i.test(r)) return false;
+    return /valor|preco|preço|r\$|custo|salario|salário|total/i.test(r);
+  }
+  function formatarDinheiroBR(texto){
+    const limpo = String(texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+    if(!limpo || isNaN(parseFloat(limpo))) return null;
+    return parseFloat(limpo).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  window.formatarDinheiroBR = formatarDinheiroBR;
+  // Ao sair de um campo de dinheiro (digitado ou falado), arruma o número:
+  // 10000 -> 10.000,00 ; 80,5 -> 80,50
+  document.addEventListener('focusout', e => {
+    const el = e.target;
+    if(!ehCampoDinheiro(el) || !el.value.trim()) return;
+    const f = formatarDinheiroBR(el.value);
+    if(f && f !== el.value) el.value = f;
+  }, true);
+
   function preencher(el, valor){
     destacar(el);
     let v = String(valor == null ? '' : valor);
@@ -274,6 +320,7 @@
       const m = v.replace(/r\$\s*/i, '').replace(/\.(?=\d{3}\b)/g, '').replace(',', '.').match(/-?\d+(\.\d+)?/);
       if(m && el.type === 'number') v = m[0];
       else if(m && el.type !== 'number') v = m[0].replace('.', ',');
+      if(m && ehCampoDinheiro(el)) v = formatarDinheiroBR(m[0].replace('.', ',')) || v;
     }
     if(el.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v) === false){
       v = dataFaladaParaISO(v) || v;
@@ -375,6 +422,21 @@
     falar(nome + '?' + (atual ? ' Agora está ' + atual + '. Fala outra data, ou "pular" pra manter.'.replace('outra data', el.type === 'date' ? 'outra data' : 'o novo') : ''));
   }
 
+  function explicacaoDoQuadro(el){
+    try{
+      const quadro = el && el.closest('.emp-card, .lar-card, .agro-card, .fin-card, .card, section, form, [class*="card"]');
+      if(!quadro) return '';
+      const titulo = quadro.querySelector('h1, h2, h3, h4');
+      const textos = Array.from(quadro.querySelectorAll('p, [class*="vazio"], .descricao, small'))
+        .filter(n => !n.querySelector('input, select, textarea, button') && n.offsetParent !== null)
+        .map(n => (n.innerText || '').trim()).filter(t => t.length > 15);
+      let txt = (titulo ? nomeLimpo(titulo.innerText) + '. ' : '') + textos.join(' ');
+      txt = txt.replace(/\s+/g, ' ').trim();
+      if(txt.length > 450) txt = txt.slice(0, 450).replace(/[^.!?]*$/, '');
+      return txt;
+    } catch(e){ return ''; }
+  }
+
   function comecarGuiado(){
     const achado = camposDoFormulario();
     if(!achado){
@@ -382,8 +444,12 @@
       return;
     }
     guiado = { campos: achado.campos, i: 0, botao: achado.botao, preenchidos: [] };
-    falar('Vamos preencher. Em qualquer campo pode falar "pular", "voltar" ou "cancelar".');
-    setTimeout(() => { if(guiado) perguntarCampoGuiado(); }, 3800);
+    // Antes de perguntar, explica o que é esse formulário (o texto do quadro
+    // onde ele está) — antes só saía preenchendo sem dizer pra que servia
+    const explicacao = explicacaoDoQuadro(achado.campos[0]);
+    const abertura = (explicacao ? explicacao + ' ' : '') + 'Vamos preencher. Em qualquer campo pode falar "pular", "voltar" ou "cancelar".';
+    falar(abertura);
+    setTimeout(() => { if(guiado) perguntarCampoGuiado(); }, Math.max(3800, abertura.length * 60));
   }
 
   function respostaParaData(t){
@@ -532,8 +598,14 @@
     if(['sobe', 'subir', 'rola pra cima', 'pra cima', 'mais pra cima'].includes(t)){ window.scrollBy({ top: -window.innerHeight * 0.7, behavior: 'smooth' }); return; }
     if(t === 'voltar' || t === 'volta'){ localStorage.setItem('retomarModoVozAoCarregar', '1'); falar('Voltando.'); setTimeout(() => history.back(), 900); return; }
 
+    // Uma aba/botão DESTA tela com exatamente esse nome tem prioridade sobre
+    // ir pra outra página (ex: "pedidos" no Gerenciar empresa é a aba Pedidos,
+    // não a tela de pedidos recebidos da vitrine)
+    const temNaTela = !pediuLeitura && coletarTela().some(e => (e.tipo === 'botao' || e.tipo === 'link') &&
+      normalizar(e.rotulo).replace(/[^a-z0-9 ]/g, '').trim() === t);
+
     // Ir pra outra página (lista local, sem IA)
-    if(typeof verificarNavegacaoUniversalPorVoz === 'function'){
+    if(!temNaTela && typeof verificarNavegacaoUniversalPorVoz === 'function'){
       const destino = verificarNavegacaoUniversalPorVoz(t, cfg.pagina);
       if(destino && destino.url){
         localStorage.setItem('retomarModoVozAoCarregar', '1');
@@ -777,6 +849,9 @@
     const p = document.getElementById('mvg-painel');
     if(p) p.style.display = 'none';
   }
+
+  // A página pode falar um resultado do jeito certo (ex: código soletrado)
+  window.falarModoVozGerenciamento = function(texto){ if(ativo){ falar(texto); return true; } return false; };
 
   window.iniciarModoVozGerenciamento = function(config){
     cfg = config || {};

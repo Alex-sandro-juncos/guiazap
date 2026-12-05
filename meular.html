@@ -38,7 +38,7 @@
   }
   .lar-secao-btn.ativa { background: #3b6ea5; color: white; border-color: #3b6ea5; }
 
-  .lar-abas { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
+  .lar-abas { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
   .lar-aba {
     flex-shrink: 0;
     padding: 8px 14px;
@@ -278,6 +278,7 @@
   <div class="lar-zeca-dica">💬 Também dá pra lançar e consultar falando com o <a href="zeca.html">Zeca</a> — "gastei 80 reais no mercado".</div>
 </div>
 
+<script src="js/categorias-auto.js?v=20261204a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientLar = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -404,8 +405,9 @@ async function larCarregarAlertaGastos(){
 function larRenderCategorias(){
   const card = document.getElementById('lar-card-categorias');
   const somaPorCategoria = {};
-  larLancamentos.filter(l => l.tipo === 'despesa' && l.categoria).forEach(l => {
-    somaPorCategoria[l.categoria] = (somaPorCategoria[l.categoria] || 0) + Number(l.valor);
+  larLancamentos.filter(l => l.tipo === 'despesa').forEach(l => {
+    const cat = l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'lar', l.tipo) : null) || 'Outras despesas';
+    somaPorCategoria[cat] = (somaPorCategoria[cat] || 0) + Number(l.valor);
   });
   const ranking = Object.entries(somaPorCategoria).sort((a, b) => b[1] - a[1]);
   if(!ranking.length){ card.style.display = 'none'; return; }
@@ -561,6 +563,29 @@ async function larAnalisarFotosNota(){
       return;
     }
 
+
+    // PDF/foto com VÁRIOS lançamentos (planilha, extrato, caderno): mostra a
+    // lista pra conferir e importar de uma vez, igual a importação de planilha
+    if(Array.isArray(dados.lista) && dados.lista.length){
+      larLancamentosDaPlanilha = dados.lista.map(l => ({
+        data: /^\d{4}-\d{2}-\d{2}$/.test(l.data || '') ? l.data : dataDeHojeLocal(),
+        tipo: l.tipo === 'receita' ? 'receita' : 'despesa',
+        categoria: String(l.categoria || '').trim(),
+        descricao: String(l.descricao || '').trim(),
+        valor: larParseValorPlanilha(String(l.valor || '')),
+        selecionado: true
+      })).filter(l => l.descricao && l.valor && l.valor > 0);
+      larNotaFotosFila = [];
+      larRenderFilaFotosNota();
+      if(larLancamentosDaPlanilha.length){
+        status.innerHTML = `<div style="padding:10px; background:#e8f5e9; border-radius:10px; font-size:0.8rem; color:#2a7a2a; margin-bottom:4px;">✅ Esse arquivo tem ${larLancamentosDaPlanilha.length} lançamentos. Coloquei todos em "Importar lançamentos de planilha" — confere e toca em Importar.</div>`;
+        larRenderPlanilhaLancamentos();
+        const _r = document.getElementById('lar-planilha-resultado');
+        if(_r) _r.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+
     if(dados.tipo) document.getElementById('lar-novo-tipo').value = dados.tipo;
     if(dados.categoria) document.getElementById('lar-novo-categoria').value = dados.categoria;
     if(dados.data && /^\d{4}-\d{2}-\d{2}$/.test(dados.data) && document.getElementById('lar-novo-data')) document.getElementById('lar-novo-data').value = dados.data;
@@ -590,7 +615,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 async function larAdicionarLancamento(){
   const tipo = document.getElementById('lar-novo-tipo').value;
-  const valorTexto = document.getElementById('lar-novo-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const valorTexto = document.getElementById('lar-novo-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
   const descricao = document.getElementById('lar-novo-descricao').value.trim();
   const categoria = document.getElementById('lar-novo-categoria').value.trim();
@@ -605,7 +630,7 @@ async function larAdicionarLancamento(){
 
   const { error } = await supabaseClientLar.from('lar_lancamentos').insert({
     tipo, descricao, valor,
-    categoria: categoria || null,
+    categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'lar', tipo) : null),
     // Data da negociação (pode ser de outro dia); vazio = hoje
     ...(dataNegociacao ? { data: dataNegociacao } : {})
   });
@@ -658,7 +683,7 @@ function larParseDataPlanilha(valor){
 }
 
 function larParseValorPlanilha(texto){
-  const limpo = String(texto || '').replace('R$', '').replace(/[^\d,.-]/g, '').replace(',', '.');
+  const limpo = String(texto || '').replace('R$', '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const n = parseFloat(limpo);
   return !isNaN(n) ? n : null;
 }
@@ -718,7 +743,7 @@ function larRenderPlanilhaLancamentos(){
     <div style="max-height:280px; overflow-y:auto; margin-bottom:10px;">
       ${larLancamentosDaPlanilha.map((l, i) => `<label style="display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid #f0f0f0; cursor:pointer; font-size:0.82rem;">
         <input type="checkbox" ${l.selecionado ? 'checked' : ''} onchange="larLancamentosDaPlanilha[${i}].selecionado = this.checked; larRenderPlanilhaLancamentos();" style="width:auto; flex-shrink:0;">
-        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${larEscapar(l.descricao)} <span style="color:#999;">— ${larEscapar(l.categoria || 'sem categoria')} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
+        <span style="flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${larEscapar(l.descricao)} <span style="color:#999;">— ${larEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'lar', l.tipo) : null) || 'sem categoria')} · ${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')}</span></span>
         <b style="color:${l.tipo === 'receita' ? '#2a7a2a' : '#a4402f'};">${l.tipo === 'receita' ? '+' : '-'}R$ ${l.valor.toFixed(2).replace('.', ',')}</b>
       </label>`).join('')}
     </div>
@@ -734,7 +759,7 @@ async function larImportarLancamentosDaPlanilha(){
 
   msg.textContent = 'Importando...';
   const { error } = await supabaseClientLar.from('lar_lancamentos').insert(selecionados.map(l => ({
-    tipo: l.tipo, descricao: l.descricao, valor: l.valor, categoria: l.categoria || null, data: l.data
+    tipo: l.tipo, descricao: l.descricao, valor: l.valor, categoria: l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'lar', l.tipo) : null), data: l.data
   })));
 
   if(error){ msg.textContent = 'Erro ao importar: ' + error.message; return; }
@@ -777,7 +802,7 @@ async function larApagarBem(id){
 async function larAdicionarBem(){
   const tipo = document.getElementById('lar-bem-tipo').value;
   const descricao = document.getElementById('lar-bem-descricao').value.trim();
-  const valorTexto = document.getElementById('lar-bem-valor').value.replace(/[^\d,.-]/g, '').replace(',', '.');
+  const valorTexto = document.getElementById('lar-bem-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
 
   if(!descricao){ alert('Digita uma descrição do bem.'); return; }
@@ -932,9 +957,10 @@ async function larPrepararIR(){
 }
 
 initLar();
+if(window.ligarCategoriaAutomatica) ligarCategoriaAutomatica({ descricao: 'lar-novo-descricao', categoria: 'lar-novo-categoria', tipo: 'lar-novo-tipo', contexto: 'lar' });
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
-<script src="js/modo-voz-gerenciamento.js?v=20261130d"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/modo-voz-gerenciamento.js?v=20261204u"></script>
 <script>
 iniciarModoVozGerenciamento({ pagina: 'meular.html', nome: 'Meu Lar' });
 </script>

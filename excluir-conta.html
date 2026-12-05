@@ -51,6 +51,7 @@
 
 <p>Esta página é o canal oficial para pedir a exclusão da sua conta no GuiaZap e dos dados pessoais associados a ela, em conformidade com a LGPD e com as regras da Google Play.</p>
 
+<button type="button" onclick="iniciarVozExcluirConta()" style="display:block; width:100%; padding:12px; margin:0 0 12px; border-radius:12px; border:none; background:#6b46c1; color:#fff; font-weight:800; font-size:1rem;">🎙️ Pedir a exclusão por voz</button>
 <div class="aviso">A exclusão é permanente. Depois de concluída, você precisará se cadastrar de novo para voltar a usar a plataforma.</div>
 
 <h2>1. Como excluir pelo próprio app ou site</h2>
@@ -114,9 +115,11 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <script>
-const supabaseExclusao = window.supabase && window.SUPABASE_URL
+window.supabaseExclusao = window.supabase && window.SUPABASE_URL
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
+
+const supabaseExclusao = window.supabaseExclusao;
 
 async function enviarPedidoExclusao(){
   const nome = document.getElementById('exc-nome').value.trim();
@@ -167,5 +170,7 @@ async function enviarPedidoExclusao(){
 }
 </script>
 <script src="js/modo-escuro.js"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/excluir-conta-voz.js?v=20261204"></script>
 </body>
 </html>

@@ -210,7 +210,26 @@
     };
     reconhecimento.onend = () => { ultimoSinal = Date.now(); if(ativo){ try{ reconhecimento.start(); } catch(e){} } };
     reconhecimento.onerror = (ev) => {
-      if(ev.error === 'not-allowed'){ status('Sem permissão de microfone. Dá pra ouvir, mas não comandar por voz.'); }
+      // O celular às vezes só libera o microfone depois de um toque na
+      // tela (quando a página abriu sozinha, vinda de outra por voz). Em
+      // vez de desistir, deixa a tela inteira como botão pra liberar.
+      if(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'){
+        status('Toque em qualquer lugar da tela pra eu ouvir seus comandos.');
+        if(!document.getElementById('leitor-voz-liberar-mic')){
+          const cobre = document.createElement('div');
+          cobre.id = 'leitor-voz-liberar-mic';
+          cobre.setAttribute('role', 'button');
+          cobre.setAttribute('aria-label', 'Toque pra ligar o microfone');
+          cobre.style.cssText = 'position:fixed; inset:0; z-index:2147483000; background:rgba(0,0,0,0.01);';
+          cobre.addEventListener('click', () => {
+            cobre.remove();
+            try{ reconhecimento.start(); } catch(e){}
+            status('Pode falar.');
+          }, { once: true });
+          document.body.appendChild(cobre);
+          falarSistema('Pra eu ouvir seus comandos, toca uma vez em qualquer lugar da tela.');
+        }
+      }
     };
     try{ reconhecimento.start(); } catch(e){}
     ultimoSinal = Date.now();

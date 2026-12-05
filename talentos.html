@@ -108,6 +108,7 @@ async function initTalentos(){
   }
 
   meuProfissionalIdTalentos = perfis[0].id;
+  window._meuUserIdTalentos = session.user.id;
 
   const { data, error } = await supabaseClientTalentos
     .from('banco_curriculos')
@@ -241,7 +242,7 @@ function iniciarModoVozTalentos(){
     }
   }, 4000);
 
-  falarVozTalentos('Modo voz ativado. Fala um cargo, habilidade, ou cidade que você procura, ou o nome de um candidato pra chamar direto.');
+  falarVozTalentos('Modo voz ativado. Fala "ver todos" pra ouvir a lista, um cargo, habilidade ou cidade que você procura, ou o nome de um candidato.');
 }
 
 function _criarReconhecimentoTalentos(Api){
@@ -320,6 +321,32 @@ function lerResultadosTalentosEmVoz(){
   return `Encontrei ${cards.length} currículo${cards.length !== 1 ? 's' : ''}: ${nomes.join(', ')}${sobrando > 0 ? ', e mais ' + sobrando : ''}.`;
 }
 
+let _candidatoVozTalentos = null;
+let _paginaVozTalentos = 0;
+
+// Lê 5 currículos por vez da lista que está na tela
+function _lerPaginaTalentos(){
+  const cards = Array.from(document.querySelectorAll('#t-grid .nome-talento')).map(el => el.textContent.trim());
+  if(!cards.length) return 'Ainda não tem nenhum currículo no Banco de Talentos.';
+  const ini = _paginaVozTalentos * 5;
+  if(ini >= cards.length){ _paginaVozTalentos = 0; return 'Acabou a lista. São ' + cards.length + ' no total. Fala o nome de um pra saber mais.'; }
+  const pedaco = cards.slice(ini, ini + 5);
+  const resto = cards.length - (ini + pedaco.length);
+  return (ini === 0 ? 'Tem ' + cards.length + (cards.length === 1 ? ' currículo: ' : ' currículos: ') : '') + pedaco.join(', ') + '.' + (resto > 0 ? ' Fala "mais" pra ouvir os próximos ' + Math.min(5, resto) + ',' : '') + ' Fala o nome de um pra saber mais' + (resto > 0 ? '.' : ', ou um cargo ou cidade pra filtrar.');
+}
+
+function _descreverCandidatoTalentos(c, completo){
+  const partes = [c.nome];
+  if(c.cidade) partes.push('de ' + c.cidade);
+  if(c.objetivo) partes.push('objetivo: ' + c.objetivo);
+  if(completo){
+    if(c.experiencia) partes.push('experiência: ' + c.experiencia);
+    if(c.formacao) partes.push('formação: ' + c.formacao);
+    if(c.habilidades) partes.push('habilidades: ' + c.habilidades);
+  }
+  return partes.join('. ') + '.';
+}
+
 async function processarComandoVozTalentos(transcricao){
   const t = normalizarTextoTalentos(transcricao);
 
@@ -343,20 +370,101 @@ async function processarComandoVozTalentos(transcricao){
     return;
   }
 
-  // Tenta achar um candidato pelo NOME direto
-  const achado = curriculosTodos.find(c => normalizarTextoTalentos(c.nome).includes(t) || t.includes(normalizarTextoTalentos(c.nome).split(' ')[0]));
-  if(achado && t.length > 2){
-    falarVozTalentos('Abrindo o Papo com ' + achado.nome + '.');
-    localStorage.setItem('retomarModoVozAoCarregar', '1');
-    setTimeout(() => { window.location.href = 'chat.html?pessoa=' + achado.user_id; }, 1200);
+  // Candidato escolhido: o que fazer com ele (antes abria o Papo direto,
+  // sem perguntar)
+  if(_candidatoVozTalentos){
+    const c = _candidatoVozTalentos;
+    if(/\b(papo|chamar|conversar|mensagem|falar com|contato|contratar)\b/.test(t)){
+      _candidatoVozTalentos = null;
+      if(c.user_id && c.user_id === window._meuUserIdTalentos){ falarVozTalentos('Esse é o seu próprio currículo, não dá pra conversar com você mesmo. Fala outro nome, cargo ou cidade.'); return; }
+      if(!c.user_id){ falarVozTalentos('Esse currículo não tem conta ligada pra conversar pelo Papo.' + (c.telefone ? ' O telefone é ' + String(c.telefone).replace(/\D/g, '').split('').join(' ') + '.' : '')); return; }
+      falarVozTalentos('Abrindo o Papo com ' + c.nome + '.');
+      localStorage.setItem('retomarModoVozAoCarregar', '1');
+      setTimeout(() => { window.location.href = 'chat.html?pessoa=' + c.user_id; }, 1200);
+      return;
+    }
+    if(/\b(ouvir|ler|curriculo|detalhes|mais|repete)\b/.test(t)){
+      falarVozTalentos(_descreverCandidatoTalentos(c, true) + ' Quer chamar no Papo, ou procurar outro?');
+      return;
+    }
+    if(/\b(outro|outra|procurar|voltar|nao|cancelar)\b/.test(t)){
+      _candidatoVozTalentos = null;
+      falarVozTalentos('Tudo bem. Fala um nome, cargo, habilidade ou cidade.');
+      return;
+    }
+    _candidatoVozTalentos = null; // falou outra coisa: vira busca nova
+  }
+
+  // "ver candidatos", "ver todos", "listar": mostra e lê TODOS (antes virava
+  // texto de busca, não achava nada e o Zeca respondia outra coisa)
+  if(/^(ver|mostrar|mostra|listar|lista|quais|quem|ler)?\s*(os |as |todos os |todas as |todos |todas )?(candidatos?|curriculos?|talentos|pessoas|todos|todas|lista)( disponiveis| que tem| cadastrados)?$/.test(t) || /^(ver|mostrar|listar) (todos|tudo)$/.test(t) || t === 'listar'){
+    document.getElementById('t-search').value = '';
+    document.getElementById('t-filter-cidade').value = '';
+    renderTalentos();
+    _paginaVozTalentos = 0;
+    falarVozTalentos(_lerPaginaTalentos());
     return;
+  }
+  // "mais", "próximos": continua lendo a lista
+  if(/^(mais|proximos?|proximas?|continua|continuar|ler mais|outros)$/.test(t)){
+    _paginaVozTalentos++;
+    falarVozTalentos(_lerPaginaTalentos());
+    return;
+  }
+  // "cidade Mangueirinha", "de Pato Branco": filtra pela cidade
+  {
+    const mCid = t.match(/^(cidade|da cidade|de|em|na cidade de|candidatos de|quem e de|quem mora em)\s+(.+)$/);
+    const sel = document.getElementById('t-filter-cidade');
+    if(mCid && sel){
+      const op = Array.from(sel.options).find(o => o.value && normalizarTextoTalentos(o.value) === mCid[2]) || Array.from(sel.options).find(o => o.value && normalizarTextoTalentos(o.value).includes(mCid[2]));
+      if(op){
+        sel.value = op.value;
+        document.getElementById('t-search').value = '';
+        renderTalentos();
+        _paginaVozTalentos = 0;
+        falarVozTalentos('Em ' + op.value + '. ' + _lerPaginaTalentos());
+        return;
+      }
+    }
+  }
+
+  // "nome", "por nome", "cargo", "cidade": a pessoa está escolhendo COMO
+  // procurar — pergunta o que procurar (antes "nome" achava um candidato
+  // qualquer e abria o Papo)
+  const modoBusca = t.match(/^(buscar |procurar |pesquisar )?(por |pelo |pela )?(nome|cargo|habilidade|habilidades|cidade|profissao|funcao)$/);
+  if(modoBusca){
+    const qual = modoBusca[3];
+    falarVozTalentos(qual === 'nome' ? 'Fala o nome do candidato.' : qual === 'cidade' ? 'Fala a cidade.' : 'Fala o cargo ou a habilidade que você procura.');
+    return;
+  }
+
+  // Candidato pelo NOME (nome inteiro, ou uma palavra do nome com 3+ letras)
+  if(t.length > 2){
+    const palavrasFala = t.split(' ').filter(w => w.length >= 3);
+    const porNome = curriculosTodos.filter(c => {
+      const n = normalizarTextoTalentos(c.nome || '');
+      if(!n) return false;
+      if(n === t || n.includes(t)) return true;
+      const pn = n.split(' ').filter(w => w.length >= 3);
+      return palavrasFala.length > 0 && palavrasFala.every(w => pn.includes(w));
+    });
+    if(porNome.length === 1){
+      _candidatoVozTalentos = porNome[0];
+      falarVozTalentos(_descreverCandidatoTalentos(porNome[0]) + ' Quer chamar no Papo, ouvir o currículo, ou procurar outro?');
+      return;
+    }
+    if(porNome.length > 1){
+      falarVozTalentos('Achei ' + porNome.length + ' com esse nome: ' + porNome.slice(0, 5).map(c => c.nome + (c.cidade ? ', de ' + c.cidade : '')).join('; ') + '. Fala o nome completo.');
+      return;
+    }
   }
 
   document.getElementById('t-search').value = transcricao.trim();
   renderTalentos();
   const cardsAgora = document.querySelectorAll('#t-grid .card-talento');
   if(cardsAgora.length > 0){
-    falarVozTalentos(lerResultadosTalentosEmVoz());
+    _paginaVozTalentos = 0;
+    falarVozTalentos(_lerPaginaTalentos());
     return;
   }
 
@@ -379,20 +487,15 @@ async function processarComandoVozTalentos(transcricao){
         setTimeout(() => { window.location.href = 'chat.html?pessoa=' + resultadoIA.params.userId; }, 1200);
         return;
       }
-      if(resultadoIA.voice_response){ falarVozTalentos(resultadoIA.voice_response); return; }
+      if(resultadoIA.voice_response && resultadoIA.action === 'BUSCAR'){ falarVozTalentos(String(resultadoIA.voice_response).replace(/[*_#`]/g, '')); return; }
     }
   }
 
-  try{
-    const respZeca = await fetch('/.netlify/functions/zeca-chat', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mensagem: transcricao })
-    });
-    const dadosZeca = await respZeca.json();
-    if(respZeca.ok && dadosZeca.resposta){ falarVozTalentos(dadosZeca.resposta); return; }
-  } catch(eZeca){ console.warn('Zeca nao respondeu no modo voz', eZeca); }
-
-  falarVozTalentos('Nenhum currículo encontrado com isso. Fala outro cargo, habilidade ou cidade.');
+  // Não achou: volta a lista completa (a tela não fica vazia) e explica
+  document.getElementById('t-search').value = '';
+  renderTalentos();
+  const total = document.querySelectorAll('#t-grid .card-talento').length;
+  falarVozTalentos('Não achei ninguém com "' + transcricao.trim() + '". ' + (total ? 'Tem ' + total + ' currículos no total. Fala "ver todos" pra ouvir a lista, ou outro cargo, habilidade ou cidade.' : 'Ainda não tem currículo no Banco de Talentos.'));
 }
 
 if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPermanenteAtivo === 'function' && modoVozPermanenteAtivo())){
@@ -400,7 +503,7 @@ if(localStorage.getItem('retomarModoVozAoCarregar') === '1' || (typeof modoVozPe
   setTimeout(() => iniciarModoVozTalentos(), 1000);
 }
 </script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
 <script src="js/captura-erros.js"></script>
 <script src="js/debug-console.js"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Chat">💬</a>

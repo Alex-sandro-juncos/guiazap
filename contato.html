@@ -123,6 +123,74 @@ async function enviarFeedbackSite(){
   </div>
 
 <script src="js/zeca.js?v=20261204"></script>
-<script src="js/comandos-navegacao-voz.js?v=20261204"></script>
+<script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/voz-pagina-simples.js?v=20261204"></script>
+<script>
+// Fale conosco por voz: lê as opções e faz cada uma falando
+(function(){
+  if(typeof criarVozPaginaSimples !== 'function') return;
+  const EMAIL_FALADO = 'contato arroba guiazap ponto shop';
+  criarVozPaginaSimples({
+    pagina: 'contato.html',
+    botaoAntesDe: '.contato-card',
+    abertura: 'Fale conosco. Dá pra fazer quatro coisas aqui. Um: "falar pelo Papo", o chat com a equipe do GuiaZap. Dois: "excluir minha conta" e os dados. Três: o e-mail, que é ' + EMAIL_FALADO + '; fala "copiar e-mail" se quiser copiar. Quatro: mandar uma "sugestão" ou uma "reclamação" sobre o site. O que você quer fazer?',
+    ajudaCurta: 'Fala "Papo", "excluir conta", "e-mail", "sugestão" ou "reclamação". Ou "voltar".',
+    async processar(t, original, api){
+      const e = api.estado;
+
+      // Ditando a sugestão / reclamação
+      if(e.etapa === 'mensagem'){
+        if(/^(cancelar|cancela|desisto|deixa pra la)$/.test(t)){ e.etapa = null; e.ocupado = false; api.falar('Tudo bem, não mandei nada. O que mais quer fazer?'); return true; }
+        const campo = document.getElementById('feedback-mensagem');
+        campo.value = (campo.value ? campo.value.trim() + ' ' : '') + original.trim();
+        e.etapa = 'confirmar_msg';
+        api.falar('Anotei: ' + campo.value + '. Quer enviar? Fala "enviar", "continuar" pra falar mais, "apagar" pra começar de novo, ou "cancelar".');
+        return true;
+      }
+      if(e.etapa === 'confirmar_msg'){
+        const campo = document.getElementById('feedback-mensagem');
+        if(/\b(enviar|envia|manda|mandar|sim|pode)\b/.test(t)){
+          await enviarFeedbackSite();
+          const m = (document.getElementById('feedback-msg') || {}).textContent || '';
+          e.etapa = null; e.ocupado = false;
+          api.falar((/obrigado|enviada/i.test(m) ? 'Enviado! Obrigado pela mensagem.' : 'Não consegui enviar: ' + (m || 'deu erro') + '.') + ' Mais alguma coisa? Fala "opções", ou "voltar".');
+          return true;
+        }
+        if(/\b(continuar|mais|falar mais|acrescentar)\b/.test(t)){ e.etapa = 'mensagem'; api.falar('Pode falar.'); return true; }
+        if(/\b(apagar|apaga|de novo|recomecar)\b/.test(t)){ campo.value = ''; e.etapa = 'mensagem'; api.falar('Apaguei. Fala a mensagem de novo.'); return true; }
+        if(/\b(cancelar|cancela|desisto)\b/.test(t)){ campo.value = ''; e.etapa = null; e.ocupado = false; api.falar('Cancelado. O que mais quer fazer?'); return true; }
+        if(/\b(ler|repete|como ficou)\b/.test(t)){ api.falar('A mensagem é: ' + campo.value + '. Fala "enviar" ou "apagar".'); return true; }
+        api.falar('Fala "enviar", "continuar", "apagar" ou "cancelar".');
+        return true;
+      }
+
+      if(/\b(sugestao|sugerir|ideia|reclamacao|reclamar|problema|elogio|opiniao)\b/.test(t)){
+        const reclamacao = /\b(reclamacao|reclamar|problema)\b/.test(t);
+        document.getElementById('feedback-tipo').value = reclamacao ? 'reclamacao' : 'sugestao';
+        document.getElementById('feedback-mensagem').value = '';
+        document.getElementById('feedback-mensagem').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        e.etapa = 'mensagem'; e.ocupado = true;
+        api.falar((reclamacao ? 'Reclamação.' : 'Sugestão.') + ' Pode falar a sua mensagem. Quando terminar de falar, eu leio pra você conferir antes de enviar.');
+        return true;
+      }
+      if(/\b(excluir|apagar|deletar|remover|encerrar)\b.*\b(conta|dados|cadastro)\b|^(exclusao|excluir)$/.test(t)){
+        api.irPara('excluir-conta.html', 'Indo pra exclusão de conta...');
+        return true;
+      }
+      if(/\b(papo|chat|conversar|falar com a equipe|falar com alguem|atendimento|suporte)\b/.test(t)){
+        api.irPara('chat.html', 'Abrindo o Papo...');
+        return true;
+      }
+      if(/\b(e mail|email|copiar)\b/.test(t)){
+        let copiou = false;
+        try{ await navigator.clipboard.writeText('contato@guiazap.shop'); copiou = true; document.getElementById('copiar-msg').textContent = 'e-mail copiado!'; } catch(_){}
+        api.falar('O e-mail é ' + EMAIL_FALADO + '.' + (copiou ? ' Já copiei pra você.' : '') + ' Mais alguma coisa?');
+        return true;
+      }
+      return false;
+    }
+  });
+})();
+</script>
 </body>
 </html>
