@@ -2520,6 +2520,13 @@ function abrirComandoCardapio(){
   document.getElementById('comando-cardapio-texto').value = '';
   document.getElementById('comando-cardapio-resultado').innerHTML = '';
   document.getElementById('overlay-comando-cardapio').style.display = 'flex';
+  // Com o modo voz ligado, explica o que falar — antes só dizia "abrindo"
+  // e ficava parado, sem a pessoa saber o próximo passo
+  if(typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva){
+    _cardapioVozAguardandoV = false;
+    const nomes = meusCadastros.map(c => c.name);
+    setTimeout(() => falarVozVitrine('Editar cardápio' + (nomes.length > 1 ? ' de ' + nomes[0] + '. Pra trocar, fala "empresa" e o nome' : '') + '. Fala o que quer mudar, tipo "muda o preço do mel pra 35 reais", "remove o pastel doce" ou "adiciona coca 2 litros por 15 reais". Quando terminar, fala "fechar".'), 150);
+  }
 }
 
 function fecharComandoCardapio(){
