@@ -94,6 +94,7 @@ async function enviarDepoimento(){
   }
 }
 
+let _depoimentosCarregados = [];
 async function loadDepoimentos(){
   const container = document.getElementById('depoimentos-lista');
   const { data, error } = await supabaseClientDepo.from('depoimentos').select('*').eq('aprovado', true).order('created_at', { ascending: false });
@@ -103,6 +104,7 @@ async function loadDepoimentos(){
     return;
   }
 
+  _depoimentosCarregados = data;
   container.innerHTML = data.map(d => `
     <div class="card-depoimento">
       <div class="depo-nome">${escapeHtmlDepo(d.nome)}</div>
@@ -117,5 +119,97 @@ if(supabaseClientDepo) loadDepoimentos();
 <script src="js/modo-escuro.js"></script>
 <a href="chat.html" class="btn-chat-flutuante" title="Papo">💬<span class="btn-chat-flutuante-label">Papo</span></a>
 <script src="js/comandos-navegacao-voz.js?v=20261204wd"></script>
+<script src="js/voz-pagina-simples.js?v=20261204"></script>
+<script>
+// Depoimentos por voz: ouvir os publicados e deixar o seu (nome, quem é,
+// o depoimento, confere e envia)
+(function(){
+  if(typeof criarVozPaginaSimples !== 'function') return;
+  const $ = id => document.getElementById(id);
+  function abertura(){
+    const n = _depoimentosCarregados.length;
+    return 'Depoimentos do GuiaZap. ' + (n ? 'Tem ' + n + (n === 1 ? ' depoimento publicado' : ' depoimentos publicados') + '. Fala "ouvir" pra ouvir, ou ' : 'Ainda não tem nenhum publicado. Fala ') + '"deixar depoimento" pra deixar o seu.';
+  }
+  const vozDepo = criarVozPaginaSimples({
+    pagina: 'depoimentos.html',
+    botaoAntesDe: '.depo-form',
+    get abertura(){ return abertura(); },
+    ajudaCurta: 'Fala "ouvir", "deixar depoimento", ou "voltar".',
+    async processar(t, original, api){
+      const e = api.estado;
+      const cancelar = /^(cancelar|cancela|desisto|deixa pra la|esquece)$/.test(t);
+      if(e.etapa && cancelar){ e.etapa = null; e.ocupado = false; api.falar('Tudo bem, não mandei nada. Fala "ouvir" ou "deixar depoimento".'); return true; }
+
+      if(e.etapa === 'nome'){
+        const nome = original.trim().replace(/^(meu nome e|meu nome é|eu sou o|eu sou a|eu sou|e|é|sou)\s+/i, '').replace(/[.!?]+$/, '');
+        $('depo-nome').value = nome;
+        e.etapa = 'tipo';
+        api.falar('Nome: ' + nome + '. Você é usuário, que buscou um profissional, ou empresa cadastrada? Fala "usuário" ou "empresa".');
+        return true;
+      }
+      if(e.etapa === 'tipo'){
+        let tipo = null;
+        if(/\b(empresa|profissional|cadastrad[oa]|loja|negocio|comercio)\b/.test(t)) tipo = 'empresa';
+        else if(/\b(usuario|cliente|busquei|buscou|pessoa|comprador)\b/.test(t)) tipo = 'usuario';
+        if(!tipo){ api.falar('Fala "usuário" ou "empresa".'); return true; }
+        $('depo-tipo').value = tipo;
+        e.etapa = 'mensagem';
+        $('depo-mensagem').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        api.falar((tipo === 'empresa' ? 'Empresa.' : 'Usuário.') + ' Agora fala o seu depoimento, como foi sua experiência com o GuiaZap.');
+        return true;
+      }
+      if(e.etapa === 'mensagem'){
+        const campo = $('depo-mensagem');
+        let txt = original.trim();
+        if(txt) txt = txt.charAt(0).toUpperCase() + txt.slice(1);
+        campo.value = (campo.value ? campo.value.trim() + ' ' : '') + txt;
+        e.etapa = 'confirmar';
+        api.falar('Anotei: ' + campo.value + '. Quer enviar? Fala "enviar", "continuar" pra falar mais, "apagar" pra falar de novo, ou "cancelar".');
+        return true;
+      }
+      if(e.etapa === 'confirmar'){
+        const campo = $('depo-mensagem');
+        if(/\b(enviar|envia|manda|mandar|sim|pode|confirmo)\b/.test(t)){
+          await enviarDepoimento();
+          const m = ($('depo-msg') || {}).textContent || '';
+          const foi = /enviado/i.test(m);
+          e.etapa = foi ? null : 'confirmar';
+          e.ocupado = !foi;
+          api.falar(foi ? 'Enviado! Seu depoimento aparece aqui assim que for aprovado. Obrigado! Fala "ouvir", ou "voltar".' : 'Não consegui enviar: ' + (m || 'deu erro') + '. Fala "enviar" pra tentar de novo, ou "cancelar".');
+          return true;
+        }
+        if(/\b(continuar|mais|falar mais|acrescentar)\b/.test(t)){ e.etapa = 'mensagem'; api.falar('Pode falar.'); return true; }
+        if(/\b(apagar|apaga|de novo|recomecar)\b/.test(t)){ campo.value = ''; e.etapa = 'mensagem'; api.falar('Apaguei. Fala o depoimento de novo.'); return true; }
+        if(/\b(ler|como ficou)\b/.test(t)){ api.falar('Nome: ' + $('depo-nome').value + '. Depoimento: ' + campo.value + '. Fala "enviar" ou "apagar".'); return true; }
+        api.falar('Fala "enviar", "continuar", "apagar" ou "cancelar".');
+        return true;
+      }
+
+      if(/\b(deixar|escrever|mandar|dar|fazer|gravar|quero deixar)\b.*\bdepoimento\b|^(deixar|depoimento|meu depoimento|novo depoimento)$/.test(t)){
+        e.ocupado = true;
+        $('depo-nome').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        $('depo-mensagem').value = '';
+        const nomeJa = $('depo-nome').value.trim();
+        if(nomeJa){
+          e.etapa = 'tipo';
+          api.falar('Vou usar o nome ' + nomeJa + '. Você é usuário ou empresa cadastrada?');
+        } else {
+          e.etapa = 'nome';
+          api.falar('Qual nome quer que apareça no depoimento?');
+        }
+        return true;
+      }
+      if(/\b(ouvir|ler|escutar|o que estao dizendo|depoimentos|quais)\b/.test(t)){
+        const lista = _depoimentosCarregados || [];
+        if(!lista.length){ api.falar('Ainda não tem depoimento publicado. Fala "deixar depoimento" pra ser o primeiro.'); return true; }
+        const partes = lista.slice(0, 5).map(d => d.nome + ', ' + (d.tipo === 'empresa' ? 'empresa cadastrada' : 'usuário') + ', disse: ' + d.mensagem);
+        api.falar(partes.join('. ') + (lista.length > 5 ? '. E tem mais ' + (lista.length - 5) + '.' : '.') + ' Fala "deixar depoimento" pra deixar o seu.');
+        return true;
+      }
+      return false;
+    }
+  });
+})();
+</script>
 </body>
 </html>

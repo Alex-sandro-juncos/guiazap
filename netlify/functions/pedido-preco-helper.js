@@ -56,11 +56,15 @@ async function recalcularPedido({ SUPABASE_URL, headers, profissionalId, itens, 
     return { ok: false, erro: 'item do pedido sem produto válido' };
   }
 
-  const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/produtos?id=in.(${ids.join(',')})&profissional_id=eq.${profissionalId}&select=id,nome,preco,variacoes,adicionais,disponivel_venda`,
-    { headers }
-  );
+  const urlBase = `${SUPABASE_URL}/rest/v1/produtos?id=in.(${ids.join(',')})&profissional_id=eq.${profissionalId}&select=id,nome,preco,variacoes,adicionais,disponivel_venda`;
+  // Com os campos da oferta (preço/unidades); se o SQL da oferta ainda não
+  // rodou, a consulta falha e cai pra sem oferta (preço normal)
+  let resp = await fetch(urlBase + ',oferta_ate,preco_oferta,oferta_unidades,oferta_vendidas', { headers });
+  if (!resp.ok) resp = await fetch(urlBase, { headers });
   const produtos = resp.ok ? await resp.json() : [];
+  // Unidades da oferta já usadas NESTE pedido (o mesmo produto pode vir em
+  // mais de uma linha do carrinho)
+  const ofertaUsadaNoPedido = {};
   const porId = {};
   (produtos || []).forEach(p => { porId[p.id] = p; });
 
@@ -101,15 +105,47 @@ async function recalcularPedido({ SUPABASE_URL, headers, profissionalId, itens, 
     if (!Number.isFinite(quantidade) || quantidade < 1) quantidade = 1;
     if (quantidade > 99) quantidade = 99;
 
-    subtotal += precoUnitario * quantidade;
-    itensRecalculados.push({
-      id: produto.id,
-      nome,
-      preco: formatarPreco(precoUnitario),
-      quantidade,
-      variacao: variacao || null,
-      adicionais: nomesAdicionais
-    });
+    // Oferta da semana com preço próprio (só no produto sem variação — a
+    // variação tem preço dela). Com limite de unidades, só as que sobraram
+    // saem no preço da oferta; o resto vai numa linha no preço normal.
+    let qtdOferta = 0;
+    let precoOfertaUnit = 0;
+    const precoOferta = precoParaNumero(produto.preco_oferta);
+    const ofertaValendo = !variacao && precoOferta > 0 && produto.oferta_ate && new Date(produto.oferta_ate).getTime() > Date.now();
+    if (ofertaValendo) {
+      const jaUsada = ofertaUsadaNoPedido[produto.id] || 0;
+      const restante = produto.oferta_unidades
+        ? Math.max(0, Number(produto.oferta_unidades) - Number(produto.oferta_vendidas || 0) - jaUsada)
+        : Infinity;
+      qtdOferta = Math.min(quantidade, restante);
+      ofertaUsadaNoPedido[produto.id] = jaUsada + qtdOferta;
+      precoOfertaUnit = Math.round((precoOferta + somaAdicionais) * 100) / 100;
+    }
+
+    if (qtdOferta > 0) {
+      subtotal += precoOfertaUnit * qtdOferta;
+      itensRecalculados.push({
+        id: produto.id,
+        nome: nome + ' (oferta)',
+        preco: formatarPreco(precoOfertaUnit),
+        quantidade: qtdOferta,
+        variacao: variacao || null,
+        adicionais: nomesAdicionais,
+        oferta: true
+      });
+    }
+    const qtdNormal = quantidade - qtdOferta;
+    if (qtdNormal > 0) {
+      subtotal += precoUnitario * qtdNormal;
+      itensRecalculados.push({
+        id: produto.id,
+        nome,
+        preco: formatarPreco(precoUnitario),
+        quantidade: qtdNormal,
+        variacao: variacao || null,
+        adicionais: nomesAdicionais
+      });
+    }
   }
 
   subtotal = Math.round(subtotal * 100) / 100;

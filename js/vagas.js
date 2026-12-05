@@ -725,7 +725,9 @@ async function processarComandoVozVagas(transcricao){
   const _pareceIrPraOutroLugarVg = /^(eu )?(quero |queria |gostaria de )?(ir|vai|vamos|voltar|volta|abrir|abre|abra|montar|monta|monte|fazer meu|fazer um|me leva|leva|levar|entrar|ver meus|ver minhas)\b/.test(t);
   // Ouvindo uma vaga: "voltar" volta pra lista de vagas, não sai da página
   if(estado.etapa === 'vaga' && /^(voltar|volta|lista|outras)$/.test(t)){ lerVagasVoz(''); return; }
-  if((!_etapasDeDadosVg.includes(estado.etapa) || _pareceIrPraOutroLugarVg) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
+  // Falar com a empresa da vaga não é "ir pro Papo" vazio: trata abaixo
+  const _ehContatoVaga = /\b(conversar|interesse|candidatar|quero essa|quero a vaga|mandar mensagem)\b/.test(t) && !/^(ir|vai|abre|abrir|me leva)\b/.test(t);
+  if(!_ehContatoVaga && (!_etapasDeDadosVg.includes(estado.etapa) || _pareceIrPraOutroLugarVg) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destinoUniversal = verificarNavegacaoUniversalPorVoz(t, 'vagas.html');
     if(destinoUniversal){
       localStorage.setItem('retomarModoVozAoCarregar', '1');
@@ -733,6 +735,35 @@ async function processarComandoVozVagas(transcricao){
       setTimeout(() => { window.location.href = destinoUniversal.url; }, 1200);
       return;
     }
+  }
+
+  // "Conversar no Papo" / "tenho interesse" sem ter escolhido uma vaga
+  // antes (ex: filtrou e só ficou uma vaga na tela): antes não fazia nada,
+  // porque só valia depois de ouvir a vaga pelo número
+  if(estado.etapa !== 'vaga' && !_etapasDeDadosVg.includes(estado.etapa)
+    && /\b(papo|chat|conversar|interesse|candidatar|quero essa|quero a vaga|mandar mensagem)\b/.test(t)){
+    const visiveis = _vagasVisiveisVoz();
+    // Falou o nome da empresa ou o cargo junto? Usa pra escolher
+    const citada = visiveis.filter(v => {
+      const nomes = [v.titulo, v.profissionais && v.profissionais.name].map(x => normalizarVozVagas(x || '')).filter(x => x.length > 2);
+      return nomes.some(n => t.includes(n));
+    });
+    const escolhida = visiveis.length === 1 ? visiveis[0] : (citada.length === 1 ? citada[0] : null);
+    if(escolhida){
+      _estadoVozVagas = { etapa: 'vaga', vaga: escolhida, lista: visiveis.slice(0, 8) };
+      const minhaVaga = currentUserVagas && meusCadastrosVagas.some(c => c.id === escolhida.profissional_id);
+      if(minhaVaga){ falarVozVagas('Essa vaga de ' + escolhida.titulo + ' é sua, então não tem com quem conversar. Fala "próxima" ou "voltar".'); return; }
+      tratarMenuVozVagas(t, transcricao);
+      return;
+    }
+    if(visiveis.length > 1){
+      _estadoVozVagas = { etapa: 'vagas', lista: visiveis.slice(0, 8) };
+      const itens = visiveis.slice(0, 8).map((v, i) => (i + 1) + ': ' + _resumoVagaVoz(v));
+      falarVozVagas('Com qual empresa? ' + itens.join('. ') + '. Fala o número da vaga, e depois "conversar no Papo".');
+      return;
+    }
+    falarVozVagas('Não tem nenhuma vaga na tela agora. Fala "ouvir as vagas".');
+    return;
   }
 
   if(tratarMenuVozVagas(t, transcricao)) return;

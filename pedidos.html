@@ -314,7 +314,7 @@ function renderPedidos(){
   }
 
   container.innerHTML = lista.map(p => {
-    const itens = (p.itens || []).map(i => `${escapeHtmlPedidos(i.nome)} — R$ ${escapeHtmlPedidos(i.preco)}`).join('<br>');
+    const itens = (p.itens || []).map(i => `${Number(i.quantidade) > 1 ? escapeHtmlPedidos(String(i.quantidade)) + 'x ' : ''}${escapeHtmlPedidos(i.nome)} — R$ ${escapeHtmlPedidos(i.preco)}`).join('<br>');
     const nomeEmpresa = p.profissionais ? p.profissionais.name : '';
     const dataFormatada = new Date(p.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -811,9 +811,9 @@ function _criarReconhecimentoPedidos(SpeechRecognitionApi){
 
     if(_aguardandoAtivacaoPedidos){
       const t = normalizarTextoPedidos(transcricao);
-      if(t.includes('ativar') || t.includes('guiazap')){
+      if(t.includes('ativar') || t.includes('ativa') || t.includes('guiazap')){
         _aguardandoAtivacaoPedidos = false;
-        falarVozPedidos('Modo voz ativado.');
+        falarVozPedidos('Modo voz ativado. Fala "ler a tela" pra ouvir os pedidos, ou "pedidos novos".');
       } else {
         falarVozPedidos('Fala "ativar" pra começar.');
       }
@@ -892,18 +892,48 @@ function falarVozPedidos(texto){
   fala.lang = 'pt-BR';
   fala.rate = 1;
 
-  fala.onend = () => {
+  // Volta a ouvir quando termina de falar. Alguns celulares não avisam o
+  // fim da fala — aí o tempo de reserva faz o mesmo, e agora também volta
+  // o "Pode falar" na tela (antes ficava a última frase parada e parecia
+  // que o modo voz tinha desligado).
+  const minhaFala = (_vozPedidosFalaAtual = (_vozPedidosFalaAtual || 0) + 1);
+  const voltarAOuvir = () => {
+    if(minhaFala !== _vozPedidosFalaAtual) return; // já começou outra fala
+    _vozPedidosFalaAtual++;
+    _vozPedidosFalando = false;
+    _vozPedidosUltimoSinalDeVida = Date.now();
+    if(!_vozPedidosAtiva) return;
     document.getElementById('voz-pedidos-indicador').style.background = '#6b46c1';
     document.getElementById('voz-pedidos-status').textContent = '🎙️ Pode falar';
-    _vozPedidosFalando = false;
-    if(_vozPedidosAtiva){ try{ _vozPedidosReconhecimento.start(); } catch(e){} }
+    if(_vozPedidosReconhecimento){ try{ _vozPedidosReconhecimento.start(); } catch(e){} }
   };
+  fala.onend = voltarAOuvir;
+  fala.onerror = voltarAOuvir;
 
   _vozPedidosSynth.speak(fala);
-  setTimeout(function(){
-    _vozPedidosFalando = false;
-    if(_vozPedidosReconhecimento){ try{ _vozPedidosReconhecimento.start(); } catch(e){} }
-  }, Math.max(6000, (texto || '').length * 90));
+  setTimeout(voltarAOuvir, Math.max(6000, (texto || '').length * 90));
+}
+let _vozPedidosFalaAtual = 0;
+
+// "Ler a tela": fala os pedidos que estão aparecendo (com o filtro de
+// cima), não só os novos — antes respondia "nenhum pedido novo" mesmo com
+// pedido em entrega na tela.
+function lerTelaPedidosEmVoz(){
+  const NOMES = { aguardando_confirmacao: 'esperando você aceitar', aguardando_pagamento: 'esperando pagamento', aceito: 'aceito', preparando: 'em preparo', pronto: 'pronto', saiu_entrega: 'em entrega', concluido: 'concluído', recusado: 'recusado', cancelado: 'cancelado' };
+  // Mesmo filtro da tela (empresa escolhida + aba de status)
+  const empresaFiltro = (document.getElementById('filtro-empresa-pedidos') || {}).value;
+  const statusFiltro = abaStatusAtual ? abaStatusAtual.split(',') : null;
+  const lista = todosPedidos.filter(p => (!empresaFiltro || p.profissional_id === empresaFiltro) && (!statusFiltro || statusFiltro.includes(p.status)));
+  const ativos = lista.filter(p => !['concluido', 'recusado', 'cancelado'].includes(p.status));
+  if(!lista.length) return falarVozPedidos('Não tem nenhum pedido na tela.');
+  const partes = (ativos.length ? ativos : lista).slice(0, 6).map((p, i) => {
+    const itens = (p.itens || []).map(x => (Number(x.quantidade) > 1 ? x.quantidade + ' ' : '') + (x.nome || '')).filter(x => x.trim());
+    return 'Pedido ' + (i + 1) + ', ' + (NOMES[p.status] || p.status) + ': ' + (itens.slice(0, 3).join(', ') || 'sem itens') + (itens.length > 3 ? ' e mais ' + (itens.length - 3) : '') + ', total de ' + Number(p.total || 0).toFixed(2).replace('.', ',') + ' reais';
+  });
+  const finalizados = lista.length - ativos.length;
+  falarVozPedidos((ativos.length ? ativos.length + (ativos.length === 1 ? ' pedido em aberto. ' : ' pedidos em aberto. ') : 'Nenhum pedido em aberto, só finalizados. ')
+    + partes.join('. ') + (ativos.length > 6 ? '. E mais ' + (ativos.length - 6) : '')
+    + (ativos.length && finalizados ? '. Tem também ' + finalizados + ' finalizado' + (finalizados === 1 ? '' : 's') + '.' : '.'));
 }
 
 function lerPedidosNovosEmVoz(){
@@ -991,6 +1021,17 @@ async function processarComandoVozPedidos(transcricao){
       setTimeout(() => { window.location.href = destinoUniversal.url; }, 1200);
       return;
     }
+  }
+
+  // "Ativar" com o modo voz já ligado: antes ia pra IA e a resposta
+  // deixava a pessoa achando que tinha parado
+  if(/^(ativar|ativa|ativar modo voz|ativa o modo voz|ativar o modo voz|ligar|liga|ligar modo voz)$/.test(textoNorm)){
+    falarVozPedidos('O modo voz já está ligado. Fala "ler a tela", "pedidos novos", "aceitar", ou "chamar motoboy".');
+    return;
+  }
+  if(/^(ler|le|leia)( a| o)? (tela|pedidos|meus pedidos|todos os pedidos)$|^(o que tem na tela|resumo|ler tudo)$/.test(textoNorm)){
+    lerTelaPedidosEmVoz();
+    return;
   }
 
   if(textoNorm.includes('pedidos novos') || textoNorm.includes('pedido novo') || textoNorm.includes('o que tem')){

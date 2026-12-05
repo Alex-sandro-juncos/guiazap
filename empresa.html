@@ -501,7 +501,7 @@
   <div id="emp-secao-oferta" style="display:none;">
     <div class="emp-card">
       <h3>Lista da semana</h3>
-      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Marca os produtos que quer destacar essa semana. <b>Na hora que você marca</b>, o produto ganha a faixa <b>🔥 Oferta da semana</b> em cima da foto na Vitrine e passa na frente dos outros — por 7 dias, ou até desmarcar. Depois, se quiser, monta a mensagem e manda pra todo mundo que já falou com você no <a href="chat.html" style="color:#6a3fb5; font-weight:700;">GuiaPapo</a> de uma vez — cada contato pode parar de receber quando quiser, e só dá pra mandar 1x por dia.</div>
+      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Marca os produtos que quer destacar essa semana. <b>Na hora que você marca</b>, o produto ganha a faixa <b>🔥 Oferta da semana</b> em cima da foto na Vitrine e passa na frente dos outros — por 7 dias, ou até desmarcar. Ao marcar, dá pra pôr o <b>preço da oferta</b>, <b>por quantos dias</b> e <b>quantas unidades</b> nesse preço (acabou as unidades, volta pro preço normal sozinho). Depois, se quiser, monta a mensagem e manda pra todo mundo que já falou com você no <a href="chat.html" style="color:#6a3fb5; font-weight:700;">GuiaPapo</a> de uma vez — cada contato pode parar de receber quando quiser, e só dá pra mandar 1x por dia.</div>
       <div id="emp-oferta-produtos"></div>
       <button type="button" class="emp-btn secundario full" id="emp-oferta-gerar-btn" onclick="empGerarTextoOferta()" style="margin:10px 0;">📝 Montar mensagem com os marcados</button>
       <textarea id="emp-oferta-texto" rows="6" placeholder="A mensagem aparece aqui pra você revisar/editar antes de mandar (até 500 caracteres)." style="width:100%; padding:10px; border-radius:8px; border:1px solid #e5e0d5; font-size:16px; font-family:inherit; resize:vertical;"></textarea>
@@ -2407,51 +2407,175 @@ async function empSalvarConfigNotaFiscal(){
 
 async function empCarregarOferta(){
   document.getElementById('emp-oferta-produtos').innerHTML = '<div class="emp-vazio">Carregando produtos...</div>';
-  let { data, error } = await supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate').eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome');
+  const filtro = q => q.eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome');
+  // Tenta com as colunas novas (preço/unidades da oferta); se o SQL
+  // sql/oferta-preco-unidades.sql ainda não rodou, cai pro que já existia
+  let { data, error } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate, preco_oferta, oferta_unidades, oferta_vendidas'));
+  empOfertaSemDetalhes = !!error;
+  if(error) ({ data, error } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate')));
   // Coluna oferta_ate ainda não criada no banco (falta rodar o SQL): funciona sem a faixa
   empOfertaSemColuna = !!error;
-  if(error) ({ data } = await supabaseClientEmp.from('produtos').select('id, nome, preco').eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome'));
+  if(error) ({ data } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco')));
   const produtos = data || [];
+  empOfertaProdutos = {};
+  produtos.forEach(p => { empOfertaProdutos[p.id] = p; });
   const container = document.getElementById('emp-oferta-produtos');
   if(!produtos.length){
     container.innerHTML = '<div class="emp-vazio">Nenhum produto à venda cadastrado ainda — cadastra na Vitrine ou pelo Zeca primeiro.</div>';
     return;
   }
-  container.innerHTML = produtos.map(p => `<label class="emp-item" style="cursor:pointer;">
-    <input type="checkbox" class="emp-oferta-check" value="${p.id}" data-nome="${empEscapar(p.nome)}" data-preco="${p.preco || ''}" ${empEmOferta(p) ? 'checked' : ''} onchange="empMarcarOfertaVitrine(this)" style="width:20px; height:20px; flex-shrink:0;">
-    <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div><div class="emp-item-meta" id="emp-oferta-ate-${p.id}">${empEmOferta(p) ? '🔥 Na vitrine em oferta até ' + new Date(p.oferta_ate).toLocaleDateString('pt-BR') : ''}</div></div>
-    <div class="emp-item-valor">${p.preco ? 'R$ ' + empEscapar(String(p.preco)) : ''}</div>
-  </label>`).join('');
+  container.innerHTML = produtos.map(p => {
+    const emOferta = empEmOferta(p);
+    return `<div class="emp-oferta-item">
+    <label class="emp-item" style="cursor:pointer;">
+      <input type="checkbox" class="emp-oferta-check" id="emp-oferta-chk-${p.id}" value="${p.id}" data-nome="${empEscapar(p.nome)}" data-preco="${p.preco || ''}" ${emOferta ? 'checked' : ''} onchange="empMarcarOfertaVitrine(this)" style="width:20px; height:20px; flex-shrink:0;">
+      <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div><div class="emp-item-meta" id="emp-oferta-ate-${p.id}">${emOferta ? empTextoOferta(p) : ''}</div></div>
+      <div class="emp-item-valor" id="emp-oferta-valor-${p.id}">${empValorOfertaHtml(p)}</div>
+    </label>
+    <div class="emp-oferta-detalhes" id="emp-oferta-det-${p.id}" data-voz-detalhes-de="emp-oferta-chk-${p.id}" style="display:${emOferta && !empOfertaSemDetalhes ? '' : 'none'}; padding:8px 10px 12px; margin:-4px 0 8px; background:#fff7ed; border-radius:0 0 10px 10px;">
+      <div class="emp-linha"><input type="text" id="emp-oferta-preco-${p.id}" placeholder="Preço da oferta (vazio = preço normal)" inputmode="decimal" value="${p.preco_oferta ? empEscapar(empNumBR(p.preco_oferta)) : ''}"></div>
+      <div class="emp-linha"><input type="text" id="emp-oferta-dias-${p.id}" placeholder="Por quantos dias (padrão 7)" inputmode="numeric" value=""></div>
+      <div class="emp-linha"><input type="text" id="emp-oferta-unid-${p.id}" placeholder="Quantas unidades nesse preço (vazio = sem limite)" inputmode="numeric" value="${p.oferta_unidades ? p.oferta_unidades : ''}"></div>
+      <button type="button" class="emp-btn full" onclick="empSalvarDetalhesOferta('${p.id}')">💾 Salvar oferta</button>
+    </div>
+  </div>`;
+  }).join('');
 }
 
 let empOfertaSemColuna = false;
-function empEmOferta(p){ return !!(p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now()); }
+let empOfertaSemDetalhes = false;
+let empOfertaProdutos = {};
 
-// Marcar/desmarcar já coloca/tira a faixa "Oferta da semana" na Vitrine (7 dias)
+function empNumBR(n){ const v = Number(n); return isFinite(v) ? v.toFixed(2).replace('.', ',') : ''; }
+function empPrecoParaNumero(t){
+  if(t == null) return NaN;
+  if(typeof t === 'number') return t;
+  let l = String(t).replace(/[^\d,.]/g, '');
+  if(l.includes(',')) l = l.replace(/\./g, '').replace(',', '.');
+  return parseFloat(l);
+}
+function empOfertaRestante(p){
+  if(!p || !p.oferta_unidades) return null;
+  return Math.max(0, Number(p.oferta_unidades) - Number(p.oferta_vendidas || 0));
+}
+function empEmOferta(p){
+  if(!(p && p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now())) return false;
+  const r = empOfertaRestante(p);
+  return r === null || r > 0;
+}
+function empTextoOferta(p){
+  const r = empOfertaRestante(p);
+  return '🔥 Na vitrine em oferta até ' + new Date(p.oferta_ate).toLocaleDateString('pt-BR')
+    + (p.preco_oferta ? ' · por R$ ' + empNumBR(p.preco_oferta) : '')
+    + (r !== null ? ' · restam ' + r + ' de ' + p.oferta_unidades + ' unidades' : '');
+}
+function empValorOfertaHtml(p){
+  if(empEmOferta(p) && p.preco_oferta){
+    return `<s style="opacity:.55; font-weight:400; font-size:.85em;">R$ ${empEscapar(String(p.preco || ''))}</s><br>R$ ${empNumBR(p.preco_oferta)}`;
+  }
+  return p.preco ? 'R$ ' + empEscapar(String(p.preco)) : '';
+}
+function empAtualizarLinhaOferta(id){
+  const p = empOfertaProdutos[id];
+  if(!p) return;
+  const aviso = document.getElementById('emp-oferta-ate-' + id);
+  const valor = document.getElementById('emp-oferta-valor-' + id);
+  if(aviso) aviso.textContent = empEmOferta(p) ? empTextoOferta(p) : '';
+  if(valor) valor.innerHTML = empValorOfertaHtml(p);
+}
+
+// Marcar/desmarcar já coloca/tira a faixa "Oferta da semana" na Vitrine
+// (7 dias, preço normal). Os detalhes (preço, dias, unidades) aparecem logo
+// embaixo pra ajustar e salvar.
 async function empMarcarOfertaVitrine(chk){
-  const aviso = document.getElementById('emp-oferta-ate-' + chk.value);
+  const id = chk.value;
+  const aviso = document.getElementById('emp-oferta-ate-' + id);
+  const detalhes = document.getElementById('emp-oferta-det-' + id);
   if(empOfertaSemColuna){
     if(aviso) aviso.textContent = 'Só vai na mensagem do Papo — a faixa na Vitrine precisa do SQL sql/ofertas-vitrine.sql rodado no Supabase.';
     return;
   }
   const ate = chk.checked ? new Date(Date.now() + 7 * 24 * 3600 * 1000) : null;
-  const { error } = await supabaseClientEmp.from('produtos').update({ oferta_ate: ate ? ate.toISOString() : null }).eq('id', chk.value).eq('profissional_id', empEmpresaAtual);
+  const mudanca = { oferta_ate: ate ? ate.toISOString() : null };
+  if(!empOfertaSemDetalhes){ mudanca.preco_oferta = null; mudanca.oferta_unidades = null; mudanca.oferta_vendidas = 0; }
+  const { error } = await supabaseClientEmp.from('produtos').update(mudanca).eq('id', id).eq('profissional_id', empEmpresaAtual);
   if(error){
     if(aviso) aviso.textContent = 'Não consegui marcar na Vitrine: ' + error.message;
     chk.checked = !chk.checked;
     return;
   }
-  const txt = ate ? '🔥 Na vitrine em oferta até ' + ate.toLocaleDateString('pt-BR') : '';
-  if(aviso) aviso.textContent = txt;
-  if(typeof window.falarModoVozGerenciamento === 'function'){
-    window.falarModoVozGerenciamento(chk.dataset.nome + (ate ? ' está em oferta na vitrine até ' + ate.toLocaleDateString('pt-BR') + '.' : ' saiu da oferta.'));
+  const p = empOfertaProdutos[id] || (empOfertaProdutos[id] = { id, nome: chk.dataset.nome, preco: chk.dataset.preco });
+  Object.assign(p, mudanca);
+  empAtualizarLinhaOferta(id);
+  if(detalhes){
+    detalhes.style.display = (chk.checked && !empOfertaSemDetalhes) ? '' : 'none';
+    if(chk.checked){
+      ['preco', 'dias', 'unid'].forEach(c => { const el = document.getElementById('emp-oferta-' + c + '-' + id); if(el) el.value = ''; });
+    }
+  }
+  if(chk.checked && empOfertaSemDetalhes && aviso){
+    aviso.textContent += ' (pra pôr preço e unidades da oferta, roda o sql/oferta-preco-unidades.sql)';
+  }
+  // Quando foi marcado pela voz, o modo voz já vai perguntar os detalhes —
+  // não fala por cima dele
+  const marcadoPorVoz = window.__ofertaMarcadaPorVozGZ && Date.now() - window.__ofertaMarcadaPorVozGZ < 4000;
+  if(!marcadoPorVoz && typeof window.falarModoVozGerenciamento === 'function'){
+    window.falarModoVozGerenciamento(chk.dataset.nome + (ate ? ' está em oferta na vitrine até ' + ate.toLocaleDateString('pt-BR') + '. Se quiser mudar o preço, os dias ou as unidades, fala "preencher".' : ' saiu da oferta.'));
+  }
+}
+
+async function empSalvarDetalhesOferta(id){
+  const p = empOfertaProdutos[id];
+  const chk = document.getElementById('emp-oferta-chk-' + id);
+  if(!p || !chk) return;
+  const precoTxt = (document.getElementById('emp-oferta-preco-' + id).value || '').trim();
+  const diasTxt = (document.getElementById('emp-oferta-dias-' + id).value || '').trim();
+  const unidTxt = (document.getElementById('emp-oferta-unid-' + id).value || '').trim();
+
+  const precoNormal = empPrecoParaNumero(p.preco);
+  let precoOferta = precoTxt ? empPrecoParaNumero(precoTxt) : null;
+  if(precoTxt && !(precoOferta > 0)){ alert('O preço da oferta não ficou certo. Ex: 9,90'); return; }
+  if(precoOferta && precoNormal > 0 && precoOferta >= precoNormal){
+    if(!confirm('O preço da oferta (R$ ' + empNumBR(precoOferta) + ') não é menor que o normal (R$ ' + empNumBR(precoNormal) + '). Salvar assim mesmo?')) return;
+  }
+  const diasNum = diasTxt ? parseInt(diasTxt.replace(/\D/g, ''), 10) : 7;
+  if(!(diasNum >= 1 && diasNum <= 90)){ alert('Os dias têm que ser de 1 a 90.'); return; }
+  const unidNum = unidTxt ? parseInt(unidTxt.replace(/\D/g, ''), 10) : null;
+  if(unidTxt && !(unidNum >= 1)){ alert('As unidades têm que ser um número, tipo 10.'); return; }
+
+  const ate = new Date(Date.now() + diasNum * 24 * 3600 * 1000);
+  const mudanca = {
+    oferta_ate: ate.toISOString(),
+    preco_oferta: precoOferta ? Math.round(precoOferta * 100) / 100 : null,
+    oferta_unidades: unidNum || null,
+    oferta_vendidas: 0
+  };
+  const { error } = await supabaseClientEmp.from('produtos').update(mudanca).eq('id', id).eq('profissional_id', empEmpresaAtual);
+  if(error){ alert('Não consegui salvar a oferta: ' + error.message); return; }
+  Object.assign(p, mudanca);
+  chk.checked = true;
+  empAtualizarLinhaOferta(id);
+  const fala = chk.dataset.nome + ' em oferta'
+    + (mudanca.preco_oferta ? ' por ' + empNumBR(mudanca.preco_oferta) + ' reais' : '')
+    + ' até ' + ate.toLocaleDateString('pt-BR')
+    + (mudanca.oferta_unidades ? ', só ' + mudanca.oferta_unidades + ' unidade' + (mudanca.oferta_unidades === 1 ? '' : 's') + ' nesse preço' : '') + '.';
+  if(!(typeof window.falarModoVozGerenciamento === 'function' && window.falarModoVozGerenciamento(fala))){
+    const aviso = document.getElementById('emp-oferta-ate-' + id);
+    if(aviso){ aviso.textContent = '✅ ' + empTextoOferta(p); }
   }
 }
 
 function empGerarTextoOferta(){
   const marcados = Array.from(document.querySelectorAll('.emp-oferta-check:checked'));
   if(!marcados.length){ alert('Marca pelo menos um produto.'); return; }
-  const linhas = marcados.map(chk => `• ${chk.dataset.nome}${chk.dataset.preco ? ` — R$ ${chk.dataset.preco}` : ''}`);
+  const linhas = marcados.map(chk => {
+    const p = empOfertaProdutos[chk.value] || {};
+    if(empEmOferta(p) && p.preco_oferta){
+      const r = empOfertaRestante(p);
+      return `• ${chk.dataset.nome} — de R$ ${chk.dataset.preco} por R$ ${empNumBR(p.preco_oferta)}${r !== null ? ` (só ${r} unidade${r === 1 ? '' : 's'})` : ''}`;
+    }
+    return `• ${chk.dataset.nome}${chk.dataset.preco ? ` — R$ ${chk.dataset.preco}` : ''}`;
+  });
   const texto = `🔥 Oferta da semana:\n${linhas.join('\n')}\n\nChama aqui no Papo pra pedir!`;
   document.getElementById('emp-oferta-texto').value = texto.slice(0, 500);
 }

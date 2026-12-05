@@ -148,12 +148,22 @@ async function enviarPedidoExclusao(){
   msg.style.color = '#555';
 
   if(supabaseExclusao){
-    const { error } = await supabaseExclusao.from('feedback_site').insert({
+    let { error } = await supabaseExclusao.from('feedback_site').insert({
       tipo: 'exclusao_conta',
-      mensagem: corpo
+      mensagem: corpo,
+      remetente_email: email
     });
+    // Banco ainda sem o tipo "exclusao_conta" (falta o sql/exclusao-conta-feedback.sql):
+    // manda como reclamação mesmo, com o título deixando claro o pedido —
+    // antes caía no e-mail e a tela ficava parada em "enviando..."
     if(error){
       console.error(error);
+      ({ error } = await supabaseExclusao.from('feedback_site').insert({ tipo: 'reclamacao', mensagem: corpo, remetente_email: email }));
+    }
+    if(error){
+      console.error(error);
+      msg.textContent = 'Não deu pra registrar o pedido aqui. Abrindo seu e-mail com o pedido pronto — é só enviar pra contato@guiazap.shop.';
+      msg.style.color = '#a4402f';
       window.location.href = 'mailto:contato@guiazap.shop?subject=' + encodeURIComponent('Exclusão de conta GuiaZap') + '&body=' + encodeURIComponent(corpo);
       return;
     }

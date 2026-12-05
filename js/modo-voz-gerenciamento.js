@@ -419,6 +419,65 @@
     } catch(e){ return guiado.i + 1; }
   }
 
+  // ---------- MARCAR CAIXINHA PELO NOME ----------
+  function nomeDaCaixinha(el){
+    const bruto = el.dataset && el.dataset.nome ? el.dataset.nome : rotuloDe(el);
+    // tira preço ("R$ 12,99") e o aviso de oferta que ficam no mesmo rótulo
+    return normalizar(String(bruto || '').replace(/r\$\s*[\d.,]+/gi, ' ').replace(/🔥.*$/, ' ')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function tratarMarcarPorNome(t){
+    let m = t.match(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+(?:o |a |os |as |do |da )?(.+)$/);
+    let marcar, nome;
+    if(m){ marcar = !/^des/.test(m[1]); nome = m[2]; }
+    else if((m = t.match(/^(?:colocar|coloca|coloque|por|poe|bota|botar)\s+(?:o |a |os |as )?(.+?)\s+(?:em|na|de) (?:oferta|promocao)$/))){ marcar = true; nome = m[1]; }
+    else if((m = t.match(/^(?:tirar|tira|tire)\s+(?:o |a |os |as )?(.+?)\s+da (?:oferta|promocao)$/))){ marcar = false; nome = m[1]; }
+    else return false;
+    nome = nome.replace(/\b(em oferta|na oferta|da lista|na lista|por favor)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    if(!nome) return false;
+    const caixas = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(el => visivel(el) && !el.disabled);
+    if(!caixas.length) return false;
+    const palavras = nome.split(' ').filter(w => w.length > 1);
+    let melhor = null, melhorNota = 0;
+    caixas.forEach(el => {
+      const n = nomeDaCaixinha(el);
+      if(!n) return;
+      let nota = 0;
+      if(n === nome) nota = 100;
+      else if(n.includes(nome)) nota = 80 - Math.min(30, n.length - nome.length);
+      else if(nome.includes(n)) nota = 60;
+      else {
+        const bate = palavras.filter(w => (' ' + n + ' ').includes(' ' + w + ' ')).length;
+        if(bate) nota = 40 * bate / palavras.length;
+      }
+      if(nota > melhorNota){ melhor = el; melhorNota = nota; }
+    });
+    if(!melhor || melhorNota < 20) return false; // não achou: deixa o resto do modo voz tentar
+    const nomeFalado = (melhor.dataset && melhor.dataset.nome) || nomeLimpo(rotuloDe(melhor));
+    if(!!melhor.checked === marcar){
+      falar(nomeFalado + (marcar ? ' já estava marcado.' : ' já estava desmarcado.'));
+      return true;
+    }
+    destacar(melhor);
+    try{ melhor.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e){}
+    window.__ofertaMarcadaPorVozGZ = marcar ? Date.now() : 0;
+    melhor.click(); // dispara o onchange da página, igual ao toque
+    // A tela pode abrir detalhes pra esse item (ex: preço, dias e unidades
+    // da oferta) — se abrir, já vai perguntando campo por campo
+    setTimeout(() => {
+      const det = melhor.id ? document.querySelector('[data-voz-detalhes-de="' + melhor.id + '"]') : null;
+      const campos = det && visivel(det) ? Array.from(det.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]), select, textarea')).filter(el => visivel(el) && !el.readOnly) : [];
+      if(marcar && campos.length){
+        const botoes = Array.from(det.querySelectorAll('button')).filter(b => visivel(b));
+        guiado = { campos, i: 0, botao: botoes.find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b))) || botoes[0] || null, bloco: det, preenchidos: [] };
+        const abertura = 'Marquei ' + nomeFalado + '. Agora: ';
+        perguntarCampoGuiado(abertura.trim() + ' Pode falar "pular" pra deixar como está.');
+      } else {
+        falar((marcar ? 'Marquei ' : 'Desmarquei ') + nomeFalado + '.');
+      }
+    }, 500);
+    return true;
+  }
+
   // Campo de senha visível nesta tela + o botão que salva ela + o título
   // do quadro (ex: "Senha gerencial do PDV")
   function acharBlocoDeSenhaNaTela(){
@@ -664,6 +723,11 @@
     // não a tela de pedidos recebidos da vitrine)
     const temNaTela = !pediuLeitura && coletarTela().some(e => (e.tipo === 'botao' || e.tipo === 'link') &&
       normalizar(e.rotulo).replace(/[^a-z0-9 ]/g, '').trim() === t);
+
+    // "Marcar batata frita" / "desmarcar o bolo" / "colocar o bolo em
+    // oferta": acha a caixinha pelo nome do item e marca/desmarca (sem IA).
+    // Antes a IA às vezes escrevia o nome num campo de texto da tela.
+    if(tratarMarcarPorNome(t)) return;
 
     // "Trocar senha" numa tela que tem uma senha PRÓPRIA (ex: senha
     // gerencial do PDV em Gerenciar empresa): é essa senha, não a da conta

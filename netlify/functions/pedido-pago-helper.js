@@ -81,10 +81,20 @@ async function _sincronizarPedidoComEmpresa({ pedido, pedidoId, SUPABASE_URL, he
   // tem produto_id (item avulso sem produto cadastrado só não baixa).
   const itensPedido = pedido.itens || [];
   const itensAgrupados = {};
+  // Quantas unidades vendidas no preço da oferta, por produto (pra contar
+  // no limite de unidades da oferta)
+  const vendidasEmOferta = {};
   itensPedido.forEach((item) => {
-    const chave = item.id || item.nome;
+    // A chave leva o preço junto: o mesmo produto pode vir numa linha no
+    // preço da oferta e noutra no preço normal
+    const chave = (item.id || item.nome) + '|' + item.preco;
+    // Cada linha já diz quantas unidades (antes contava 1 por linha e
+    // "2x Bolo" virava 1 no estoque e no pedido)
+    let qtd = parseInt(item.quantidade, 10);
+    if (!Number.isFinite(qtd) || qtd < 1) qtd = 1;
     if (!itensAgrupados[chave]) itensAgrupados[chave] = { produtoId: item.id || null, nome: item.nome, preco: _precoTextoParaNumero(item.preco), quantidade: 0 };
-    itensAgrupados[chave].quantidade += 1;
+    itensAgrupados[chave].quantidade += qtd;
+    if (item.oferta && item.id) vendidasEmOferta[item.id] = (vendidasEmOferta[item.id] || 0) + qtd;
   });
 
   if (pedidoEmpId) {
@@ -114,6 +124,20 @@ async function _sincronizarPedidoComEmpresa({ pedido, pedidoId, SUPABASE_URL, he
       method: 'POST', headers,
       body: JSON.stringify({ produto_id: item.produtoId, tipo: 'saida', quantidade: item.quantidade, motivo: 'venda pelo GuiaPapo', pedido_id: pedidoEmpId })
     });
+  }
+
+  // 4b. Conta as unidades vendidas no preço da oferta. Bateu o limite, a
+  // oferta acaba (sai a faixa e volta o preço normal na Vitrine).
+  for (const [produtoId, qtd] of Object.entries(vendidasEmOferta)) {
+    try {
+      const r = await fetch(`${SUPABASE_URL}/rest/v1/produtos?id=eq.${produtoId}&select=oferta_unidades,oferta_vendidas`, { headers });
+      const d = r.ok ? await r.json() : [];
+      if (!d[0]) continue;
+      const vendidas = Number(d[0].oferta_vendidas || 0) + qtd;
+      const mudanca = { oferta_vendidas: vendidas };
+      if (d[0].oferta_unidades && vendidas >= Number(d[0].oferta_unidades)) mudanca.oferta_ate = new Date().toISOString();
+      await fetch(`${SUPABASE_URL}/rest/v1/produtos?id=eq.${produtoId}`, { method: 'PATCH', headers, body: JSON.stringify(mudanca) });
+    } catch (e) { console.error('erro ao contar unidades da oferta', e); }
   }
 
   // 5. Lança a receita no caixa — número vem direto do pedido real

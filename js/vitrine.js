@@ -104,7 +104,20 @@ async function initAuthV(){
 // Produto marcado como "Oferta da semana" no Gerenciar empresa (aba Oferta)
 // — vale até a data em oferta_ate (7 dias a partir de quando marcou)
 function produtoEmOfertaV(p){
-  return !!(p && p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now());
+  if(!(p && p.oferta_ate && new Date(p.oferta_ate).getTime() > Date.now())) return false;
+  // Oferta com limite de unidades: acabou as unidades, acabou a oferta
+  if(p.oferta_unidades && Number(p.oferta_vendidas || 0) >= Number(p.oferta_unidades)) return false;
+  return true;
+}
+// Preço que vale agora: o da oferta (se tem preço de oferta e está valendo)
+// ou o normal. O servidor confere isso de novo na hora do pedido.
+function precoAtualV(p){
+  if(produtoEmOfertaV(p) && Number(p.preco_oferta) > 0) return Number(p.preco_oferta).toFixed(2).replace('.', ',');
+  return p ? p.preco : '';
+}
+function unidadesRestantesOfertaV(p){
+  if(!produtoEmOfertaV(p) || !p.oferta_unidades || !(Number(p.preco_oferta) > 0)) return null;
+  return Math.max(0, Number(p.oferta_unidades) - Number(p.oferta_vendidas || 0));
 }
 
 let empresaFiltroId = null;
@@ -577,7 +590,9 @@ function renderProdutos(){
         ${p.categoria ? `<div class="categoria-produto">${escapeHtmlV(p.categoria)}</div>` : ''}
         ${isDono ? `<div class="stat-visualizacoes">👁️ ${p.visualizacoes || 0} visualizaç${(p.visualizacoes || 0) === 1 ? 'ão' : 'ões'}</div>` : ''}
         <div class="medida-produto">${textoMedida(p)}</div>
-        ${p.preco ? `<div class="preco">R$ ${escapeHtmlV(p.preco)}</div>` : ''}
+        ${p.preco ? (precoAtualV(p) !== p.preco
+          ? `<div class="preco"><s style="opacity:.55; font-weight:400; font-size:.8em;">R$ ${escapeHtmlV(p.preco)}</s> R$ ${escapeHtmlV(precoAtualV(p))}</div>${unidadesRestantesOfertaV(p) !== null ? `<div style="font-size:.75rem; color:#c2410c; font-weight:700;">Só ${unidadesRestantesOfertaV(p)} nesse preço</div>` : ''}`
+          : `<div class="preco">R$ ${escapeHtmlV(p.preco)}</div>`) : ''}
         <div class="empresa">${p.profissionais ? escapeHtmlV(p.profissionais.name) : ''}${p.profissionais && (p.profissionais.plano === 'premium' || p.profissionais.plano === 'vendas') ? ' <span class="selo-premium">👑</span>' : ''}</div>
         <div class="stars-produto">
           ${mediaDeProduto(p.id).count > 0
@@ -1465,10 +1480,14 @@ async function salvarProdutoNucleo(){
   if(id){
     ({ error } = await supabaseClientV.from('produtos').update(payload).eq('id', id));
   } else {
-    ({ error } = await supabaseClientV.from('produtos').insert(payload));
+    let novo;
+    ({ data: novo, error } = await supabaseClientV.from('produtos').insert(payload).select('id').single());
+    if(novo && novo.id) window._ultimoProdutoNovoIdV = novo.id;
   }
   if(error){
     console.error(error);
+    window._cadastroProdutoVozFotoDepoisV = false;
+    if(typeof _vozVitrineAtiva !== 'undefined' && _vozVitrineAtiva) falarVozVitrine('Não consegui salvar: ' + (error.message || 'tente de novo') + '.');
     msg.style.color = '#a4402f';
     msg.textContent = 'Erro ao salvar produto: ' + (error.message || error.details || error.code || 'tente de novo');
     return false;
@@ -1482,6 +1501,18 @@ async function salvarProdutoNucleo(){
   msg.textContent = id ? 'produto atualizado!' : 'produto anunciado!';
   await loadProdutos();
   setTimeout(fecharFormProduto, 1200);
+
+  // Veio do "anunciar produto" por voz: já pergunta da foto
+  if(!id && window._cadastroProdutoVozFotoDepoisV){
+    window._cadastroProdutoVozFotoDepoisV = false;
+    const novoP = produtos.find(x => x.id === window._ultimoProdutoNovoIdV);
+    if(novoP && !payload.foto){
+      _estadoEdicaoProdutoVoz = { etapa: 'foto_jeito', produtoId: novoP.id, destino: 'principal' };
+      falarVozVitrine('Produto anunciado! Agora a foto do ' + novoP.nome + ': fala "câmera" pra tirar agora, "galeria" pra escolher do celular, "gerar com IA", ou "sem foto".');
+    } else {
+      falarVozVitrine('Produto anunciado!');
+    }
+  }
 
   // Se for produto NOVO (não edição) numa empresa Premium, avisa quem segue por e-mail e push
   if(!id){
@@ -1678,7 +1709,7 @@ function adicionarAoCarrinho(produtoId, varianteEscolhida, adicionaisEscolhidos)
 
   // Preço final = preço da variação escolhida (ou o preço padrão do produto)
   // + soma dos adicionais escolhidos
-  const precoBase = varianteEscolhida ? varianteEscolhida.preco : p.preco;
+  const precoBase = varianteEscolhida ? varianteEscolhida.preco : precoAtualV(p);
   const precoFinal = (precoTextoParaNumeroV(precoBase) + adicionaisEscolhidos.reduce((soma, a) => soma + precoTextoParaNumeroV(a.preco), 0)).toFixed(2).replace('.', ',');
 
   // Nome exibido inclui a variação e os adicionais escolhidos, pra diferenciar no carrinho
@@ -4994,7 +5025,7 @@ async function _processarComandoVozVitrineInterno(transcricao){
   }
 
   function descreverProdutoVoz(p){
-    const preco = p.preco ? (' por ' + String(p.preco).replace('.', ',') + ' reais') : ' sem preço';
+    const preco = p.preco ? (' por ' + String(precoAtualV(p)).replace('.', ',') + ' reais') : ' sem preço';
     const empresa = (p.profissionais && p.profissionais.name) ? (', na ' + p.profissionais.name) : '';
     return (p.nome || 'produto') + preco + empresa + (produtoEmOfertaV(p) ? ', em oferta' : '');
   }
@@ -5717,7 +5748,7 @@ function tratarRespostaOpcoesBuscaV(transcricao){
 }
 
 function descreverProdutoVozExterno(p){
-  const preco = precoTextoParaNumeroV(p.preco);
+  const preco = precoTextoParaNumeroV(precoAtualV(p));
   const loja = p.profissionais && p.profissionais.name ? ', da ' + p.profissionais.name : '';
   return p.nome + (preco ? ', ' + preco.toFixed(2).replace('.', ',') + ' reais' : '') + loja + (produtoEmOfertaV(p) ? ', em oferta' : '');
 }
@@ -6006,7 +6037,12 @@ async function tratarFotoProdutoPorVozV(transcricao){
     }
     if(/\b(camera|tirar|tira|bater|bate|fotografar)\b/.test(t)){ _abrirTelaFotoVozV(p, true); return; }
     if(/\b(galeria|arquivo|arquivos|celular|escolher|escolhe|album|minhas fotos)\b/.test(t)){ _abrirTelaFotoVozV(p, false); return; }
-    falarVozVitrine('Não entendi. Fala "câmera", "galeria", "gerar com IA", ou "cancelar".');
+    if(/^(sem foto|pular|pula|depois|agora nao|nao|deixa sem|fica sem)\b/.test(t)){
+      _estadoEdicaoProdutoVoz = null;
+      falarVozVitrine('Tudo bem, ' + p.nome + ' fica sem foto por enquanto. Quando quiser, fala o nome do produto e depois "foto".');
+      return;
+    }
+    falarVozVitrine('Não entendi. Fala "câmera", "galeria", "gerar com IA", "sem foto", ou "cancelar".');
     return;
   }
 
@@ -6154,6 +6190,27 @@ function iniciarCadastroProdutoPorVoz(){
 async function processarEtapaCadastroProdutoVoz(transcricao){
   const estado = _estadoCadastroProdutoVoz;
   const selectEmpresa = document.getElementById('p-profissional');
+  // Corrigindo um campo só: responde aquela pergunta e volta pro resumo
+  if(estado.corrigindo && estado.etapa !== 'confirmar' && !estado._voltandoResumo){
+    const etapaAntes = estado.etapa;
+    const falarOriginal = falarVozVitrine;
+    let perguntaSeguinte = null;
+    estado._voltandoResumo = true;
+    try{
+      falarVozVitrine = (txt) => { perguntaSeguinte = txt; }; // segura a próxima pergunta
+      await processarEtapaCadastroProdutoVoz(transcricao);
+    } finally {
+      falarVozVitrine = falarOriginal;
+      estado._voltandoResumo = false;
+    }
+    // Ainda na mesma etapa (resposta não entendida) ou escolheu a medida
+    // (precisa do tamanho): fala a pergunta normal
+    if(estado.etapa === etapaAntes || etapaAntes === 'medida'){ falarVozVitrine(perguntaSeguinte || 'Pode repetir?'); return; }
+    estado.corrigindo = false;
+    estado.etapa = 'confirmar';
+    falarVozVitrine(_resumoCadastroProdutoVozV() + ' Agora tá certo? Fala "sim" pra salvar, ou "corrigir" e o campo.');
+    return;
+  }
 
   if(estado.etapa === 'empresa'){
     const opcaoEncontrada = Array.from(selectEmpresa.options).find(o => normalizarTextoV(o.text).includes(normalizarTextoV(transcricao)) || normalizarTextoV(transcricao).includes(normalizarTextoV(o.text)));
@@ -6195,32 +6252,136 @@ async function processarEtapaCadastroProdutoVoz(transcricao){
   }
 
   if(estado.etapa === 'categoria'){
-    const textoNorm = normalizarTextoV(transcricao);
-    if(!textoNorm.includes('pular')){
-      document.getElementById('p-categoria').value = transcricao.trim();
-    }
+    if(!_pulouCampoV(transcricao)) document.getElementById('p-categoria').value = transcricao.trim();
+    estado.etapa = 'descricao';
+    falarVozVitrine('Agora uma descrição curta do produto, tipo "bolo de chocolate com cobertura", ou fala "pular".');
+    return;
+  }
 
+  if(estado.etapa === 'descricao'){
+    if(!_pulouCampoV(transcricao)){
+      let d = transcricao.trim();
+      d = d.charAt(0).toUpperCase() + d.slice(1);
+      document.getElementById('p-descricao').value = d;
+    }
+    estado.etapa = 'marca';
+    falarVozVitrine('Tem marca? Fala a marca, "marca própria", ou "pular".');
+    return;
+  }
+
+  if(estado.etapa === 'marca'){
+    if(!_pulouCampoV(transcricao)) document.getElementById('p-marca').value = transcricao.trim().replace(/^(a marca e|a marca é|marca|e|é)\s+/i, '');
+    estado.etapa = 'medida';
+    falarVozVitrine('Vende por unidade, por quilo, ou por litro?');
+    return;
+  }
+
+  if(estado.etapa === 'medida'){
+    const t = normalizarTextoV(transcricao);
+    let medida = null;
+    if(/\b(quilo|quilos|kilo|kilos|kg|peso|grama|gramas)\b/.test(t)) medida = 'peso';
+    else if(/\b(litro|litros|ml|mililitro|mililitros)\b/.test(t)) medida = 'litro';
+    else if(/\b(unidade|unidades|unitario|peca|pecas|cada|pacote|caixa|pular)\b/.test(t) || _pulouCampoV(transcricao)) medida = 'unidade';
+    if(!medida){ falarVozVitrine('Fala "unidade", "quilo" ou "litro".'); return; }
+    document.getElementById('p-unidade-medida').value = medida;
+    try{ document.getElementById('p-unidade-medida').dispatchEvent(new Event('change', { bubbles: true })); } catch(e){}
+    estado.etapa = 'tamanho';
+    falarVozVitrine(medida === 'peso' ? 'Quantos quilos vem em cada um? Tipo "1", "meio" ou "2 e meio". Ou "pular" se é 1.'
+      : medida === 'litro' ? 'Quantos litros vem em cada um? Tipo "2" ou "meio". Ou "pular" se é 1.'
+      : 'Quantas unidades vem em cada um que você vende? Tipo um pacote com 12. Fala "1" ou "pular" se é uma só.');
+    return;
+  }
+
+  if(estado.etapa === 'tamanho'){
+    if(!_pulouCampoV(transcricao)){
+      const n = _numeroFaladoQtdV(transcricao);
+      if(n === null || !(n > 0)){ falarVozVitrine('Não entendi o número. Fala tipo "2", "meio", ou "pular".'); return; }
+      // "500 gramas" / "350 ml": converte pra quilo/litro
+      const t = normalizarTextoV(transcricao);
+      const valor = /\b(grama|gramas|g|ml|mililitro|mililitros)\b/.test(t) && n >= 10 ? n / 1000 : n;
+      document.getElementById('p-quantidade').value = String(Math.round(valor * 1000) / 1000);
+    } else {
+      document.getElementById('p-quantidade').value = '1';
+    }
+    estado.etapa = 'estoque';
+    falarVozVitrine('Quantos você tem em estoque agora? Fala o número, ou "pular" pra não controlar estoque.');
+    return;
+  }
+
+  if(estado.etapa === 'estoque'){
+    if(!_pulouCampoV(transcricao)){
+      const n = _numeroFaladoQtdV(transcricao);
+      if(n === null || n < 0){ falarVozVitrine('Não entendi. Fala só o número, tipo "20", ou "pular".'); return; }
+      document.getElementById('p-estoque').value = String(Math.round(n));
+    }
     estado.etapa = 'confirmar';
-    const nome = document.getElementById('p-nome').value;
-    const preco = document.getElementById('p-preco').value;
-    const resumo = `Produto: ${nome}.${preco ? ' Valor: ' + preco + ' reais.' : ' Sem valor definido.'} Tá certo? Fala "sim" pra salvar, ou "não" pra cancelar.`;
-    falarVozVitrine(resumo);
+    falarVozVitrine(_resumoCadastroProdutoVozV() + ' Tá certo? Fala "sim" pra salvar, "corrigir" e o campo pra mudar, tipo "corrigir preço", ou "cancelar".');
     return;
   }
 
   if(estado.etapa === 'confirmar'){
     const textoNorm = normalizarTextoV(transcricao);
-    if(textoNorm.includes('sim') || textoNorm.includes('confirma') || textoNorm.includes('salvar')){
+    // "corrigir preço" / "mudar a descrição" — volta só naquela pergunta
+    const mCorrigir = textoNorm.match(/\b(corrigir|corrige|mudar|muda|trocar|troca|alterar|arrumar)\b.*\b(nome|preco|valor|categoria|descricao|marca|medida|unidade|quilo|litro|tamanho|embalagem|estoque)\b/);
+    if(mCorrigir){
+      const campo = { nome: 'nome', preco: 'preco', valor: 'preco', categoria: 'categoria', descricao: 'descricao', marca: 'marca', medida: 'medida', unidade: 'medida', quilo: 'medida', litro: 'medida', tamanho: 'tamanho', embalagem: 'tamanho', estoque: 'estoque' }[mCorrigir[2]];
+      estado.etapa = campo;
+      estado.corrigindo = true;
+      const perguntas = { nome: 'Qual o nome do produto?', preco: 'Qual o valor?', categoria: 'Qual a categoria?', descricao: 'Qual a descrição?', marca: 'Qual a marca?', medida: 'Vende por unidade, por quilo, ou por litro?', tamanho: 'Quanto vem em cada um?', estoque: 'Quantos tem em estoque?' };
+      falarVozVitrine(perguntas[campo]);
+      return;
+    }
+    if(pareceSimV(textoNorm) || textoNorm.includes('confirma') || textoNorm.includes('salvar') || textoNorm.includes('pode')){
       _estadoCadastroProdutoVoz = null;
+      window._cadastroProdutoVozFotoDepoisV = true; // depois de salvar, pergunta da foto
       falarVozVitrine('Salvando produto...');
       document.getElementById('produto-form').requestSubmit();
-    } else {
+    } else if(/\b(nao|cancelar|cancela)\b/.test(textoNorm)){
       _estadoCadastroProdutoVoz = null;
       falarVozVitrine('Cadastro cancelado.');
       fecharFormProduto();
+    } else {
+      falarVozVitrine('Fala "sim" pra salvar, "corrigir" e o campo, tipo "corrigir preço", ou "cancelar".');
     }
     return;
   }
+}
+
+// Respondeu "pular", "não tem", "sem"... (campo opcional fica em branco)
+function _pulouCampoV(transcricao){
+  const t = normalizarTextoV(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^(pular|pula|pulo|proximo|nao tem|nao|nenhum|nenhuma|sem|sem marca|sem descricao|deixa em branco|em branco|nada|tanto faz)$/.test(t) || /^pul/.test(t);
+}
+
+// Número falado pra quantidade: "20", "2,5", "dois", "meio", "2 e meio"
+function _numeroFaladoQtdV(transcricao){
+  const t = normalizarTextoV(transcricao).replace(/[^a-z0-9,. ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const PAL = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, cem: 100, duzentos: 200, trezentos: 300, quinhentos: 500, mil: 1000 };
+  const meio = /\be meio\b|\be meia\b/.test(t) ? 0.5 : 0;
+  const dec = t.match(/(\d+)[.,](\d+)/);
+  if(dec) return parseFloat(dec[1] + '.' + dec[2]) + meio;
+  const int = t.match(/\d+/);
+  if(int) return parseFloat(int[0]) + meio;
+  if(/^(meio|meia)\b/.test(t)) return 0.5;
+  let soma = 0, achou = false;
+  t.split(' ').forEach(w => { if(PAL[w] !== undefined){ soma += PAL[w]; achou = true; } });
+  return achou ? soma + meio : null;
+}
+
+function _resumoCadastroProdutoVozV(){
+  const v = id => (document.getElementById(id) || {}).value || '';
+  const medida = v('p-unidade-medida');
+  const qtd = v('p-quantidade') || '1';
+  const tamanho = medida === 'peso' ? qtd.replace('.', ',') + ' quilo' + (parseFloat(qtd) === 1 ? '' : 's')
+    : medida === 'litro' ? qtd.replace('.', ',') + ' litro' + (parseFloat(qtd) === 1 ? '' : 's')
+    : (parseFloat(qtd) > 1 ? 'pacote com ' + qtd : 'por unidade');
+  return 'Produto: ' + v('p-nome') + '.'
+    + (v('p-preco') ? ' Valor: ' + v('p-preco') + ' reais.' : ' Sem valor.')
+    + (v('p-categoria') ? ' Categoria: ' + v('p-categoria') + '.' : '')
+    + (v('p-descricao') ? ' Descrição: ' + v('p-descricao') + '.' : '')
+    + (v('p-marca') ? ' Marca: ' + v('p-marca') + '.' : '')
+    + ' Vende ' + tamanho + '.'
+    + (v('p-estoque') ? ' Estoque: ' + v('p-estoque') + '.' : ' Sem controle de estoque.');
 }
 
 let _estadoFinalizacaoVoz = null;

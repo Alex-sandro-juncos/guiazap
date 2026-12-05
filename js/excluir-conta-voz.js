@@ -156,8 +156,11 @@
         falar('Enviando o pedido...');
         try{ await window.enviarPedidoExclusao(); } catch(_){}
         const m = ($('form-msg') || {}).textContent || '';
-        etapa = 'inicio';
-        falar(/enviado/i.test(m) ? 'Pedido enviado. A equipe vai confirmar que a conta é sua e concluir a exclusão em até 30 dias. Se quiser, fala "voltar".' : 'Não consegui enviar: ' + (m || 'deu erro') + '. Fala "sim" pra tentar de novo, ou "voltar".');
+        const foi = /enviado/i.test(m);
+        // Deu erro: continua na confirmação, pra "sim" mandar de novo com os
+        // mesmos dados (antes voltava pro começo e perguntava tudo de novo)
+        etapa = foi ? 'inicio' : 'confirmar';
+        falar(foi ? 'Pedido enviado. A equipe vai confirmar que a conta é sua e concluir a exclusão em até 30 dias. Se quiser, fala "voltar".' : 'Não consegui enviar: ' + (m || 'deu erro') + '. Fala "sim" pra tentar de novo, ou "voltar".');
         return;
       }
       falar('Fala "confirmo" pra enviar, ou "cancelar".');

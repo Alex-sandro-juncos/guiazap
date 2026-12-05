@@ -568,7 +568,7 @@ function renderAdmin(){
   lista.innerHTML = itens.map(item => {
     if(abaAtual === 'feedback' || abaAtual === 'mensagens'){
       return `<div class="admin-item">
-        <div class="tipo ${item.tipo === 'reclamacao' ? 'reclamacao' : ''}">${item.tipo === 'reclamacao' ? '⚠️ Reclamação' : '💡 Sugestão'}</div>
+        <div class="tipo ${item.tipo === 'reclamacao' || item.tipo === 'exclusao_conta' ? 'reclamacao' : ''}">${item.tipo === 'exclusao_conta' ? '🗑️ Pedido de exclusão de conta' : item.tipo === 'reclamacao' ? '⚠️ Reclamação' : '💡 Sugestão'}</div>
         <div class="mensagem">${escapeHtmlAdmin(item.mensagem)}</div>
         <div class="meta">${item.remetente_email || 'anônimo'} · ${formatarData(item.created_at)}</div>
       </div>`;
