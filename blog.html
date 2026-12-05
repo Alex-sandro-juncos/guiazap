@@ -406,8 +406,87 @@ function pararModoVozBlog(){
 // "isso foi bom vírgula não foi" vira "isso foi bom, não foi"). Os
 // acentos das palavras normais (não, é, ótimo...) o próprio reconhecimento
 // de voz já entrega certos, isso aqui só cuida da pontuação.
+// ---- Números falados ----------------------------------------------
+// "um dois três quatro" vira "1, 2, 3, 4"; "vinte e cinco trinta" vira
+// "25, 30". Só mexe quando é uma LISTA de números (3 ou mais, ou 2 já em
+// dígitos), pra não estragar frases tipo "um dia" ou "dois amigos".
+const _UNID_BLOG = { zero:0, um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, onze:11, doze:12, treze:13, quatorze:14, catorze:14, quinze:15, dezesseis:16, dezessete:17, dezoito:18, dezenove:19 };
+const _DEZ_BLOG = { vinte:20, trinta:30, quarenta:40, cinquenta:50, sessenta:60, setenta:70, oitenta:80, noventa:90 };
+const _CEM_BLOG = { cem:100, cento:100, duzentos:200, duzentas:200, trezentos:300, trezentas:300, quatrocentos:400, quatrocentas:400, quinhentos:500, quinhentas:500, seiscentos:600, seiscentas:600, setecentos:700, setecentas:700, oitocentos:800, oitocentas:800, novecentos:900, novecentas:900 };
+
+function _normNumBlog(w){
+  return String(w).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+}
+function _valorPalavraNumBlog(w){
+  const n = _normNumBlog(w);
+  if(/^\d+$/.test(w)) return { v: parseInt(w, 10), ordem: 0, digito: true };
+  if(n in _UNID_BLOG) return { v: _UNID_BLOG[n], ordem: 1 };
+  if(n in _DEZ_BLOG) return { v: _DEZ_BLOG[n], ordem: 2 };
+  if(n in _CEM_BLOG) return { v: _CEM_BLOG[n], ordem: 3 };
+  if(n === 'mil') return { v: 1000, ordem: 4, mil: true };
+  return null;
+}
+
+// Lê um número a partir da posição i (ex: "cento e vinte e cinco").
+// Devolve { valor, fim } ou null.
+function _lerNumeroBlog(pal, i){
+  const p0 = _valorPalavraNumBlog(pal[i]);
+  if(!p0) return null;
+  if(p0.digito) return { valor: p0.v, fim: i + 1, digito: true };
+  let total = 0, atual = p0.mil ? 1000 : p0.v, ordemAnt = p0.ordem, j = i + 1;
+  if(p0.mil){ total = 1000; atual = 0; }
+  while(j < pal.length){
+    // "vinte E cinco", "cento E dez", "mil E duzentos"
+    if(_normNumBlog(pal[j]) === 'e' && j + 1 < pal.length){
+      const prox = _valorPalavraNumBlog(pal[j + 1]);
+      if(prox && !prox.digito && !prox.mil && prox.ordem < ordemAnt && (atual + total) > 0){
+        atual += prox.v; ordemAnt = prox.ordem; j += 2; continue;
+      }
+      break;
+    }
+    const prox = _valorPalavraNumBlog(pal[j]);
+    if(prox && prox.mil && total === 0){ total = (atual || 1) * 1000; atual = 0; ordemAnt = 4; j++; continue; }
+    // "vinte cinco" (sem o "e") — o reconhecimento às vezes come o "e"
+    if(prox && !prox.digito && ordemAnt === 2 && prox.ordem === 1 && prox.v < 10 && atual % 10 === 0){ atual += prox.v; ordemAnt = 1; j++; continue; }
+    break;
+  }
+  return { valor: total + atual, fim: j };
+}
+
+function formatarNumerosFaladosBlog(texto){
+  const pal = String(texto).split(/(\s+)/); // mantém os espaços
+  const so = []; const idx = [];
+  pal.forEach((w, k) => { if(!/^\s+$/.test(w) && w !== ''){ so.push(w); idx.push(k); } });
+  const saida = []; let i = 0;
+  while(i < so.length){
+    // tenta montar uma sequência de números seguidos
+    const nums = []; let j = i;
+    while(j < so.length){
+      const limpo = so[j].replace(/[,;.]$/, '');
+      const r = _lerNumeroBlog(so.map((x, k) => k === j ? limpo : x.replace(/[,;.]$/, '')), j);
+      if(!r) break;
+      nums.push(r); j = r.fim;
+    }
+    const todosDigitos = nums.length && nums.every(n => n.digito);
+    if(nums.length >= 3 || (nums.length >= 2 && todosDigitos)){
+      const ultimaPal = so[j - 1];
+      const pont = /[.;!?]$/.test(ultimaPal) ? ultimaPal.slice(-1) : '';
+      saida.push(nums.map(n => n.valor).join(', ') + pont);
+      i = j;
+    } else {
+      saida.push(so[i]); i++;
+    }
+  }
+  return saida.join(' ');
+}
+
+// Letra maiúscula no começo e depois de . ! ?
+function _maiusculasBlog(t){
+  return t.replace(/(^\s*|[.!?]\s+|\n\s*)([a-zà-ú])/g, (m, a, b) => a + b.toUpperCase());
+}
+
 function aplicarPontuacaoFalada(texto){
-  let t = ' ' + texto.trim() + ' ';
+  let t = ' ' + formatarNumerosFaladosBlog(texto.trim()) + ' ';
   const trocas = [
     [/\s+ponto de interroga[cç][aã]o\s+/gi, '? '],
     [/\s+ponto de exclama[cç][aã]o\s+/gi, '! '],
@@ -436,6 +515,7 @@ function aplicarPontuacaoFalada(texto){
   t = t.replace(/\s+([,.;:!?])/g, '$1');
   return t;
 }
+
 
 function falarVozBlog(texto){
   if(!_vozBlogSynth) return;
@@ -682,16 +762,25 @@ function _comandoNoDitadoBlog(transcricao){
 }
 
 function _acrescentarAoArtigoBlog(trecho){
-  const texto = String(trecho || '').trim().replace(/[\s,;]+$/, '');
+  // "parar"/"pronto" colado no começo da fala é sobra do comando anterior
+  // (o celular juntou as falas) — não entra no artigo
+  const texto = String(trecho || '').trim().replace(/^(parar|pare|para|pronto)\b[\s,.]*/i, '').replace(/[\s,;]+$/, '');
   if(!texto) return;
   const campo = document.getElementById('blog-conteudo');
-  const anterior = campo.value.trim();
-  const trechoComPontuacao = aplicarPontuacaoFalada(texto);
-  campo.value = anterior ? (anterior + ' ' + trechoComPontuacao) : trechoComPontuacao;
+  let anterior = campo.value.trim();
+  let trechoComPontuacao = aplicarPontuacaoFalada(texto);
+  // Cada pausa na fala costuma ser o fim de uma frase: fecha com ponto
+  // (frases curtinhas emendam com vírgula), e a próxima começa maiúscula
+  const palavras = trechoComPontuacao.split(/\s+/).length;
+  if(!/[.!?:;,]$/.test(trechoComPontuacao)) trechoComPontuacao += palavras >= 4 ? '.' : ',';
+  if(anterior && /,$/.test(anterior) === false && !/[.!?:;\n]$/.test(anterior)) anterior += '.';
+  const juntado = anterior ? (anterior + (/\n$/.test(anterior) ? '' : ' ') + trechoComPontuacao) : trechoComPontuacao;
+  campo.value = _maiusculasBlog(juntado);
   document.getElementById('voz-blog-status').textContent = '📝 ' + campo.value.length + ' caracteres — continue, diga "pronto" pra enviar ou "parar"';
 }
 
 function _terminarDitadoBlog(estado){
+  { const c = document.getElementById('blog-conteudo'); if(c) c.value = c.value.trim().replace(/,$/, '.'); }
   const conteudoAtual = document.getElementById('blog-conteudo').value.trim();
   if(conteudoAtual.length < 200){
     estado.etapa = 'conteudo';
