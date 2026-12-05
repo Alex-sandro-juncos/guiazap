@@ -243,8 +243,8 @@ const _DESTINOS_NAVEGACAO_VOZ = [
     // Trocar a senha da conta: o lugar é a página inicial (logado)
     arquivo: 'index.html?voz=senha',
     fala: 'Vou abrir a troca de senha na página inicial...',
-    excetoEm: {'trocar senha': ['index.html'], 'trocar a senha': ['index.html'], 'trocar minha senha': ['index.html'], 'mudar senha': ['index.html'], 'mudar a senha': ['index.html'], 'mudar minha senha': ['index.html'], 'alterar senha': ['index.html'], 'alterar a senha': ['index.html'], 'alterar minha senha': ['index.html'], 'nova senha': ['index.html'], 'redefinir senha': ['index.html'] },
-    gatilhos: ['trocar senha', 'trocar a senha', 'trocar minha senha', 'mudar senha', 'mudar a senha', 'mudar minha senha', 'alterar senha', 'alterar a senha', 'alterar minha senha', 'nova senha', 'redefinir senha'],
+    excetoEm: {'trocar senha': ['index.html'], 'trocar a senha': ['index.html'], 'trocar minha senha': ['index.html'], 'mudar senha': ['index.html'], 'mudar a senha': ['index.html'], 'mudar minha senha': ['index.html'], 'alterar senha': ['index.html'], 'alterar a senha': ['index.html'], 'alterar minha senha': ['index.html'], 'nova senha': ['index.html'], 'redefinir senha': ['index.html'], 'senha da conta': ['index.html'], 'senha da minha conta': ['index.html'], 'senha do guiazap': ['index.html'] },
+    gatilhos: ['trocar senha', 'trocar a senha', 'trocar minha senha', 'mudar senha', 'mudar a senha', 'mudar minha senha', 'alterar senha', 'alterar a senha', 'alterar minha senha', 'nova senha', 'redefinir senha', 'senha da conta', 'senha da minha conta', 'senha do guiazap'],
     palavrasChave: []
   },
   // Sair / trocar de conta: é feito na página inicial, com confirmação

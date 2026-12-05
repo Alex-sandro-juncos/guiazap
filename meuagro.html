@@ -298,7 +298,7 @@
     <div class="agro-form-add">
       <h3>Cadastrar bem</h3>
       <div class="agro-form-linha">
-        <select id="agro-bem-tipo">
+        <select id="agro-bem-tipo" onchange="agroBemMostrarMedidas()">
           <option value="maquina">🚜 Máquina</option>
           <option value="animal">🐄 Animal</option>
           <option value="benfeitoria">🏗️ Benfeitoria</option>
@@ -307,6 +307,9 @@
       </div>
       <div class="agro-form-linha">
         <input type="text" id="agro-bem-descricao" placeholder="Descrição (ex: trator John Deere)">
+      </div>
+      <div class="agro-form-linha" id="agro-bem-medidas-linha" style="display:none;">
+        <input type="text" id="agro-bem-medidas" placeholder="Medidas (ex: 12 x 30 m, 360 m², 2 alqueires)">
       </div>
       <div class="agro-form-linha">
         <input type="text" id="agro-bem-valor" placeholder="Valor de aquisição (opcional)" inputmode="decimal">
@@ -1126,6 +1129,25 @@ async function agroAdicionarProducao(){
 
 const AGRO_TIPO_LABEL = { maquina: '🚜 Máquina', animal: '🐄 Animal', benfeitoria: '🏗️ Benfeitoria', outro: '📦 Outro' };
 
+// Bem que dá pra medir (barracão, galpão, casa, cerca, açude, estufa,
+// terreno...) ganha o campo de medidas. Máquina e animal não.
+const AGRO_TIPOS_COM_MEDIDA = ['benfeitoria', 'outro'];
+function agroBemMostrarMedidas(){
+  const tipo = document.getElementById('agro-bem-tipo').value;
+  const linha = document.getElementById('agro-bem-medidas-linha');
+  if(linha) linha.style.display = AGRO_TIPOS_COM_MEDIDA.includes(tipo) ? '' : 'none';
+}
+// "12 por 30 metros" (do jeito que a voz escreve) vira "12 x 30 m";
+// "metros quadrados" vira "m²"
+function agroNormalizarMedidas(texto){
+  return String(texto || '').trim()
+    .replace(/\s+por\s+/gi, ' x ')
+    .replace(/(\d)\s*[xX×]\s*(\d)/g, '$1 x $2')
+    .replace(/\s*metros? quadrados?\b/gi, ' m²')
+    .replace(/\s*metros?\b/gi, ' m')
+    .replace(/\s+/g, ' ').trim();
+}
+
 async function agroCarregarBens(){
   document.getElementById('agro-lista-bens').innerHTML = '<div class="agro-vazio">Carregando...</div>';
   const { data } = await supabaseClientAgro.from('agro_patrimonio').select('*').eq('propriedade_id', agroPropriedadeAtual).eq('ativo', true).order('created_at', { ascending: false });
@@ -1142,7 +1164,7 @@ function agroRenderBens(){
   container.innerHTML = agroBens.map(b => `<div class="agro-lista-item">
     <div class="agro-lista-info">
       <div class="agro-lista-desc">${agroEscapar(b.descricao)}</div>
-      <div class="agro-lista-meta"><span class="agro-bem-tag">${AGRO_TIPO_LABEL[b.tipo] || b.tipo}</span>${b.valor_aquisicao ? ' · ' + agroFmt(b.valor_aquisicao) : ''}</div>
+      <div class="agro-lista-meta"><span class="agro-bem-tag">${AGRO_TIPO_LABEL[b.tipo] || b.tipo}</span>${b.medidas ? ' · 📏 ' + agroEscapar(b.medidas) : ''}${b.valor_aquisicao ? ' · ' + agroFmt(b.valor_aquisicao) : ''}</div>
     </div>
     <button type="button" class="agro-lista-apagar" onclick="agroApagarBem('${b.id}')" title="Remover">🗑️</button>
   </div>`).join('');
@@ -1159,6 +1181,8 @@ async function agroAdicionarBem(){
   const descricao = document.getElementById('agro-bem-descricao').value.trim();
   const valorTexto = document.getElementById('agro-bem-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
+  const campoMedidas = document.getElementById('agro-bem-medidas');
+  const medidas = AGRO_TIPOS_COM_MEDIDA.includes(tipo) && campoMedidas ? agroNormalizarMedidas(campoMedidas.value) : '';
 
   if(!descricao){ alert('Digita uma descrição do bem.'); return; }
 
@@ -1166,11 +1190,13 @@ async function agroAdicionarBem(){
   btn.disabled = true;
   btn.textContent = 'Cadastrando...';
 
-  const { error } = await supabaseClientAgro.from('agro_patrimonio').insert({
+  const novoBem = {
     propriedade_id: agroPropriedadeAtual,
     tipo, descricao,
     valor_aquisicao: (!isNaN(valor) && valor > 0) ? valor : null
-  });
+  };
+  if(medidas) novoBem.medidas = medidas;
+  const { error } = await supabaseClientAgro.from('agro_patrimonio').insert(novoBem);
 
   btn.disabled = false;
   btn.textContent = 'Cadastrar';
@@ -1182,6 +1208,7 @@ async function agroAdicionarBem(){
 
   document.getElementById('agro-bem-descricao').value = '';
   document.getElementById('agro-bem-valor').value = '';
+  if(campoMedidas) campoMedidas.value = '';
   agroCarregarBens();
 }
 

@@ -400,18 +400,65 @@
     });
     const botoes = Array.from(melhor.bloco.querySelectorAll('button, input[type="submit"]')).filter(b => visivel(b));
     const botao = botoes.find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b))) || null;
-    return { campos: melhor.campos, botao };
+    return { campos: melhor.campos, botao, bloco: melhor.bloco };
+  }
+
+  // Depois de cada resposta, confere de novo os campos do formulário: um
+  // campo pode aparecer ou sumir conforme a escolha (ex: em Bens, escolher
+  // "Benfeitoria" mostra o campo de medidas). Sem isso o campo que apareceu
+  // nunca era perguntado. Devolve o índice do próximo campo a perguntar.
+  function atualizarCamposGuiado(campoRespondido){
+    try{
+      if(!guiado || !guiado.bloco || !document.body.contains(guiado.bloco)) return guiado.i + 1;
+      const atuais = Array.from(guiado.bloco.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea'))
+        .filter(el => visivel(el) && !el.readOnly && !ehCampoDeBusca(el));
+      const pos = atuais.indexOf(campoRespondido);
+      if(!atuais.length || pos < 0) return guiado.i + 1;
+      guiado.campos = atuais;
+      return pos + 1;
+    } catch(e){ return guiado.i + 1; }
+  }
+
+  // Campo de senha visível nesta tela + o botão que salva ela + o título
+  // do quadro (ex: "Senha gerencial do PDV")
+  function acharBlocoDeSenhaNaTela(){
+    const campo = Array.from(document.querySelectorAll('input:not([type="hidden"])'))
+      .find(el => visivel(el) && !el.readOnly && (el.type === 'password' || /senha/i.test(rotuloDe(el) + ' ' + (el.placeholder || '') + ' ' + (el.id || ''))));
+    if(!campo) return null;
+    const bloco = campo.closest('.emp-card, .agro-card, .lar-card, .fin-card, .card, form, section, [class*="card"]') || campo.parentElement;
+    const botoes = Array.from(bloco.querySelectorAll('button, input[type="submit"]')).filter(b => visivel(b));
+    const botao = botoes.find(b => /senha/i.test(rotuloDe(b))) || botoes.find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b))) || null;
+    const h = bloco.querySelector('h1, h2, h3, h4');
+    return { campo, botao, bloco, titulo: h ? nomeLimpo(h.innerText).toLowerCase() : '' };
   }
 
   function nomeLimpo(t){ return String(t || '').replace(/[^\p{L}\p{N} ,\/()-]/gu, ' ').replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim(); }
 
-  function perguntarCampoGuiado(){
+  // Opções de verdade de uma lista (sem o "Colaborador (opcional)",
+  // "Selecione..." etc., que é só o texto de quando está vazio)
+  function opcoesReaisDaLista(el){
+    return Array.from(el.options).filter(o => String(o.value || '').trim() !== '' && nomeLimpo(o.text) && !/^(selecione|escolha|--)/i.test(nomeLimpo(o.text)));
+  }
+
+  function perguntarCampoGuiado(aviso){
+    aviso = aviso ? aviso + ' ' : '';
     const el = guiado.campos[guiado.i];
     const nome = nomeLimpo(rotuloDe(el)) || 'próximo campo';
     destacar(el);
     if(el.tagName === 'SELECT'){
-      const opcoes = Array.from(el.options).map(o => nomeLimpo(o.text)).filter(o => o && !/^(selecione|escolha|--)/i.test(o)).slice(0, 6);
-      falar(nome + ': ' + (opcoes.length ? opcoes.slice(0, -1).join(', ') + (opcoes.length > 1 ? ' ou ' : '') + opcoes[opcoes.length - 1] + '?' : 'qual opção?'));
+      const reais = opcoesReaisDaLista(el);
+      // Lista vazia (ex: nenhum colaborador ou fornecedor cadastrado ainda):
+      // não adianta perguntar — avisa e passa pro próximo campo
+      if(!reais.length){
+        const avisoVazio = aviso + nome + ': ainda não tem nenhum cadastrado, então pulei. Pra usar, cadastra primeiro e depois escolhe aqui.';
+        guiado.i++;
+        if(guiado.i >= guiado.campos.length){ falar(avisoVazio); setTimeout(() => { if(guiado) terminarGuiado(); }, Math.max(3500, avisoVazio.length * 60)); return; }
+        perguntarCampoGuiado(avisoVazio);
+        return;
+      }
+      const opcoes = reais.map(o => nomeLimpo(o.text)).slice(0, 6);
+      const mais = reais.length > 6 ? ' (tem mais, pode falar o nome)' : '';
+      falar(aviso + nome + ': ' + opcoes.slice(0, -1).join(', ') + (opcoes.length > 1 ? ' ou ' : '') + opcoes[opcoes.length - 1] + '?' + mais);
       return;
     }
     let atual = String(el.value || '').trim();
@@ -419,7 +466,7 @@
       const [a, mm, d] = atual.split('-');
       atual = (atual === isoLocal(new Date())) ? 'hoje' : (+d) + ' de ' + MESES[+mm - 1].replace('marco', 'março');
     }
-    falar(nome + '?' + (atual ? ' Agora está ' + atual + '. Fala outra data, ou "pular" pra manter.'.replace('outra data', el.type === 'date' ? 'outra data' : 'o novo') : ''));
+    falar(aviso + nome + '?' + (atual ? ' Agora está ' + atual + '. Fala outra data, ou "pular" pra manter.'.replace('outra data', el.type === 'date' ? 'outra data' : 'o novo') : ''));
   }
 
   function explicacaoDoQuadro(el){
@@ -443,7 +490,7 @@
       falar('Não achei nenhum formulário aberto nessa tela. Abre o formulário, ou fala o nome do botão, tipo "novo lançamento".');
       return;
     }
-    guiado = { campos: achado.campos, i: 0, botao: achado.botao, preenchidos: [] };
+    guiado = { campos: achado.campos, i: 0, botao: achado.botao, bloco: achado.bloco, preenchidos: [] };
     // Antes de perguntar, explica o que é esse formulário (o texto do quadro
     // onde ele está) — antes só saía preenchendo sem dizer pra que servia
     const explicacao = explicacaoDoQuadro(achado.campos[0]);
@@ -503,13 +550,27 @@
       // segue sem mexer
     } else if(el.tagName === 'SELECT'){
       if(!escolher(el, transcricao)){
-        falar('Não achei essa opção. Fala de novo, ou "pular".');
+        // Fala quais nomes existem — antes só dizia "não achei", e a pessoa
+        // ficava sem saber se era pra falar outro nome ou cadastrar primeiro
+        const reais = opcoesReaisDaLista(el).map(o => nomeLimpo(o.text));
+        const lista = reais.slice(0, 8);
+        const nomeCampo = (nomeLimpo(rotuloDe(el)) || 'essa lista').toLowerCase();
+        falar('Não achei "' + String(transcricao).trim() + '" em ' + nomeCampo + '. '
+          + (lista.length ? 'Os que tem são: ' + lista.join(', ') + (reais.length > 8 ? ' e mais alguns' : '') + '. Fala um deles, ou "pular". Se for alguém novo, pula e cadastra depois.' : 'Ainda não tem ninguém cadastrado aqui. Fala "pular".'));
         return;
       }
     } else if(el.type === 'date'){
       const iso = dataFaladaParaISO(transcricao);
       if(!iso){ falar('Não entendi a data. Fala tipo "25 de novembro", "ontem", ou "pular".'); return; }
       preencher(el, iso);
+    } else if(/senha|pin/i.test(rotuloDe(el) + ' ' + (el.placeholder || '') + ' ' + (el.id || '')) && (el.type === 'password' || el.getAttribute('inputmode') === 'numeric')){
+      // Senha de números: "um dois três quatro", "doze trinta e quatro"... só os dígitos
+      let digitos = typeof extrairDigitosFaladosComum === 'function' ? extrairDigitosFaladosComum(transcricao) : '';
+      if(!digitos) digitos = String(transcricao).replace(/\D/g, '');
+      if(!digitos){ falar('Não entendi os números. Fala a senha número por número, ou "cancelar".'); return; }
+      const max = parseInt(el.getAttribute('maxlength'), 10);
+      if(max > 0 && digitos.length > max){ falar('Ficou com ' + digitos.length + ' números, o máximo é ' + max + '. Fala de novo.'); return; }
+      preencher(el, digitos);
     } else {
       // tira "é", "o valor é", "coloca" do começo da resposta
       const valor = String(transcricao).replace(/^\s*(e|é|o valor e|o valor é|coloca|bota|põe|poe|fica)\s+/i, '').trim();
@@ -522,7 +583,7 @@
       }
       preencher(el, valor);
     }
-    guiado.i++;
+    guiado.i = atualizarCamposGuiado(el);
     if(guiado.i >= guiado.campos.length){ terminarGuiado(); return; }
     perguntarCampoGuiado();
   }
@@ -603,6 +664,21 @@
     // não a tela de pedidos recebidos da vitrine)
     const temNaTela = !pediuLeitura && coletarTela().some(e => (e.tipo === 'botao' || e.tipo === 'link') &&
       normalizar(e.rotulo).replace(/[^a-z0-9 ]/g, '').trim() === t);
+
+    // "Trocar senha" numa tela que tem uma senha PRÓPRIA (ex: senha
+    // gerencial do PDV em Gerenciar empresa): é essa senha, não a da conta
+    // do GuiaZap — antes ia pra página inicial trocar a senha da conta.
+    // Pra senha da conta, a pessoa fala "senha da conta".
+    if(!temNaTela && /\bsenha\b/.test(t) && !/\b(conta|guiazap|login|app)\b/.test(t)){
+      const blocoSenha = acharBlocoDeSenhaNaTela();
+      if(blocoSenha){
+        guiado = { campos: [blocoSenha.campo], i: 0, botao: blocoSenha.botao, bloco: blocoSenha.bloco, preenchidos: [] };
+        destacar(blocoSenha.campo);
+        try{ blocoSenha.campo.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e){}
+        falar('Aqui é a ' + (blocoSenha.titulo || 'senha dessa tela') + '. Fala os números da nova senha. Se era a senha da sua conta do GuiaZap, fala "cancelar" e depois "senha da conta".');
+        return;
+      }
+    }
 
     // Ir pra outra página (lista local, sem IA)
     if(!temNaTela && typeof verificarNavegacaoUniversalPorVoz === 'function'){
