@@ -160,6 +160,12 @@ if(supabaseClientDepo) loadDepoimentos();
       }
       if(e.etapa === 'mensagem'){
         const campo = $('depo-mensagem');
+        // Repetiu a resposta de antes ("empresa cadastrada", "usuário"):
+        // não é o depoimento ainda
+        if(/^(sou )?(uma |um )?(empresa|usuario|cliente|profissional)( cadastrad[oa])?$/.test(t)){
+          api.falar('Certo. Agora fala o depoimento: como foi sua experiência com o GuiaZap.');
+          return true;
+        }
         let txt = original.trim();
         if(txt) txt = txt.charAt(0).toUpperCase() + txt.slice(1);
         campo.value = (campo.value ? campo.value.trim() + ' ' : '') + txt;
@@ -181,6 +187,18 @@ if(supabaseClientDepo) loadDepoimentos();
         if(/\b(continuar|mais|falar mais|acrescentar)\b/.test(t)){ e.etapa = 'mensagem'; api.falar('Pode falar.'); return true; }
         if(/\b(apagar|apaga|de novo|recomecar)\b/.test(t)){ campo.value = ''; e.etapa = 'mensagem'; api.falar('Apaguei. Fala o depoimento de novo.'); return true; }
         if(/\b(ler|como ficou)\b/.test(t)){ api.falar('Nome: ' + $('depo-nome').value + '. Depoimento: ' + campo.value + '. Fala "enviar" ou "apagar".'); return true; }
+        // Falou uma frase que não é comando: é mais um pedaço do depoimento
+        if(t.split(' ').length >= 4){
+          campo.value = campo.value.trim() + ' ' + original.trim();
+          api.falar('Acrescentei. Ficou: ' + campo.value + '. Fala "enviar", "continuar", "apagar" ou "cancelar".');
+          return true;
+        }
+        // O depoimento ficou só com a resposta de antes ("empresa cadastrada"): pede de novo
+        if(/^(empresa|usuario|cliente|profissional)( cadastrad[oa])?$/.test(api.norm(campo.value))){
+          campo.value = ''; e.etapa = 'mensagem';
+          api.falar('Ainda não tenho o seu depoimento. Fala como foi sua experiência com o GuiaZap.');
+          return true;
+        }
         api.falar('Fala "enviar", "continuar", "apagar" ou "cancelar".');
         return true;
       }

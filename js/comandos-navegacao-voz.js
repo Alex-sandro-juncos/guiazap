@@ -1246,3 +1246,70 @@ function salvarModoSomenteVoz(ligado){
     } catch(_){}
   }
 })();
+
+
+// ---------- MODO SOMENTE VOZ: DEIXA CLARO QUE O TOQUE ESTÁ BLOQUEADO ----------
+// Com o modo somente voz ligado, uma camada quase invisível cobre a tela
+// (inclusive o ✕ do painel de voz). A pessoa tocava no ✕ ou fora e nada
+// acontecia, sem saber por quê. Agora: aparece uma faixa avisando, o botão
+// do painel mostra que está ligado, e tocar no ✕ ou em qualquer lugar fala
+// como sair ("desativar modo somente voz" + PIN). O bloqueio continua — é
+// de propósito, pra ninguém mexer no celular de quem usa só a voz.
+(function(){
+  const PARES = [
+    { overlay: 'overlay-modo-somente-voz-index', painel: 'painel-modo-voz-index', botao: 'btn-toggle-somente-voz-index' },
+    { overlay: 'overlay-modo-somente-voz-vitrine', painel: 'painel-modo-voz-vitrine', botao: 'btn-toggle-somente-voz-vitrine' }
+  ];
+  const DICA = 'O toque está bloqueado porque o modo somente voz está ligado. Pra sair, fala "desativar modo somente voz" e depois o seu PIN.';
+  let ultimaDica = 0;
+  function falarDica(){
+    if(Date.now() - ultimaDica < 5000) return;
+    ultimaDica = Date.now();
+    try{
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(DICA);
+      u.lang = 'pt-BR';
+      window.speechSynthesis.speak(u);
+    } catch(e){}
+  }
+  function visivel(el){ return !!el && el.style.display !== 'none' && getComputedStyle(el).display !== 'none'; }
+
+  function preparar(par){
+    const ov = document.getElementById(par.overlay);
+    const painel = document.getElementById(par.painel);
+    if(!ov || ov._avisoPreparado) return;
+    ov._avisoPreparado = true;
+
+    const faixa = document.createElement('div');
+    faixa.setAttribute('role', 'status');
+    faixa.style.cssText = 'position:fixed; top:8px; left:50%; transform:translateX(-50%); background:#1c1c2e; color:#fff; padding:8px 14px; border-radius:12px; font-size:0.82rem; font-weight:700; max-width:92vw; text-align:center; box-shadow:0 4px 16px rgba(0,0,0,.35); pointer-events:none;';
+    faixa.textContent = '🔒 Modo somente voz ligado — toque bloqueado. Pra sair, fala "desativar modo somente voz".';
+    ov.appendChild(faixa);
+    ov.addEventListener('click', falarDica);
+
+    if(painel){
+      // O painel fica por cima da camada, pra o ✕ responder com a dica
+      painel.style.zIndex = '1700';
+      painel.addEventListener('click', ev => {
+        if(!visivel(ov)) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        falarDica();
+      }, true);
+    }
+
+    const btn = document.getElementById(par.botao);
+    const textoOriginal = btn ? btn.textContent : '';
+    setInterval(() => {
+      if(!btn) return;
+      const ligado = visivel(ov);
+      const novo = ligado ? '🔒 Modo somente voz LIGADO — fala "desativar modo somente voz" pra sair' : textoOriginal;
+      if(btn.textContent !== novo) btn.textContent = novo;
+    }, 1000);
+  }
+
+  function prepararTodos(){ PARES.forEach(preparar); }
+  if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', prepararTodos);
+  else prepararTodos();
+  window.addEventListener('load', prepararTodos);
+})();

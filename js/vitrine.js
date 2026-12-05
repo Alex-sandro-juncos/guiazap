@@ -2642,6 +2642,67 @@ function renderAcoesPropostasCardapio(resumo){
   `;
 }
 
+let _cardapioVozAguardandoV = false;
+async function tratarComandoCardapioPorVozV(transcricao){
+  const overlay = document.getElementById('overlay-comando-cardapio');
+  if(!overlay || overlay.style.display === 'none' || getComputedStyle(overlay).display === 'none'){ _cardapioVozAguardandoV = false; return false; }
+  const t = normalizarTextoV(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if(!t) return true;
+
+  if(/^(fechar|fecha|sair|sai|cancelar tudo|terminei|pronto|acabou|voltar|volta)$/.test(t)){
+    _cardapioVozAguardandoV = false;
+    fecharComandoCardapio();
+    falarVozVitrine('Fechei a edição do cardápio.');
+    return true;
+  }
+
+  // Esperando "sim" pra aplicar o que a IA propôs
+  if(_cardapioVozAguardandoV){
+    if(pareceSimV(t) || /\b(aplicar|aplica|confirmar|confirma|pode|salvar|salva)\b/.test(t)){
+      _cardapioVozAguardandoV = false;
+      falarVozVitrine('Aplicando...');
+      await confirmarAcoesCardapio();
+      const m = (document.getElementById('comando-cardapio-confirmar-msg') || {}).textContent || '';
+      falarVozVitrine(/sucesso/i.test(m) ? 'Pronto, alterei o cardápio.' : (m || 'Feito.'));
+      return true;
+    }
+    if(/^(nao|cancela|cancelar|errado|esquece)\b/.test(t)){
+      _cardapioVozAguardandoV = false;
+      _acoesPropostasCardapio = [];
+      document.getElementById('comando-cardapio-resultado').innerHTML = '';
+      falarVozVitrine('Tudo bem, não mudei nada. Fala outro comando, ou "fechar".');
+      return true;
+    }
+    // falou outra coisa: vale como comando novo
+    _cardapioVozAguardandoV = false;
+  }
+
+  // "empresa X": troca a empresa do cardápio
+  const sel = document.getElementById('comando-cardapio-empresa');
+  if(sel && /^(empresa|na empresa|da empresa|trocar empresa|mudar empresa)\b/.test(t)){
+    const resto = t.replace(/^(trocar |mudar )?(na |da )?empresa\s*/, '');
+    const op = Array.from(sel.options).find(o => { const n = normalizarTextoV(o.text); return resto && (n.includes(resto) || resto.includes(n)); });
+    if(op){ sel.value = op.value; sel.dispatchEvent(new Event('change', { bubbles: true })); falarVozVitrine('Cardápio de ' + op.text + '. Fala o que quer mudar.'); }
+    else falarVozVitrine('Não achei essa empresa. As suas são: ' + Array.from(sel.options).map(o => o.text).join(', ') + '.');
+    return true;
+  }
+
+  document.getElementById('comando-cardapio-texto').value = transcricao.trim();
+  falarVozVitrine('Entendendo o comando...');
+  await enviarComandoCardapio();
+  const acoes = (_acoesPropostasCardapio || []);
+  if(!acoes.length){
+    const txt = (document.getElementById('comando-cardapio-resultado') || {}).innerText || '';
+    falarVozVitrine((txt.trim() || 'Não entendi esse comando.') + ' Fala de outro jeito, tipo "muda o preço do mel pra 35 reais", ou "fechar".');
+    return true;
+  }
+  const nomes = { adicionar: 'adicionar', editar: 'mudar', remover: 'remover' };
+  const lista = acoes.slice(0, 6).map(a => (nomes[a.tipo] || a.tipo) + ' ' + (a.tipo === 'remover' ? (a.produtoNomeAtual || 'produto') : (a.nome || a.produtoNomeAtual || '')) + (a.preco ? ' por ' + String(a.preco).replace('.', ',') + ' reais' : ''));
+  _cardapioVozAguardandoV = true;
+  falarVozVitrine('Vou ' + lista.join('; ') + (acoes.length > 6 ? '; e mais ' + (acoes.length - 6) : '') + '. Posso aplicar? Fala "sim" ou "não".');
+  return true;
+}
+
 async function confirmarAcoesCardapio(){
   const profissionalId = document.getElementById('comando-cardapio-empresa').value;
   const msg = document.getElementById('comando-cardapio-confirmar-msg');
@@ -4550,6 +4611,11 @@ async function _processarComandoVozVitrineInterno(transcricao){
   }
 
   // Tirar do carrinho vale até no meio do fechamento ("me arrependi, tira a coca")
+  // Janela "Editar cardápio por voz ou texto" aberta: a fala é o comando
+  // dela (ex: "preço do mel para 35") — antes ia pra busca da Vitrine e
+  // virava "não achei a empresa mel para 35"
+  if(await tratarComandoCardapioPorVozV(transcricao)) return;
+
   if(!_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && tratarExcluirCarrinhoPorVozV(transcricao)) return;
 
   const _semEtapaAbertaV = !_estadoFinalizacaoVoz && !_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && !_aguardandoPinParaDestravarVitrine;

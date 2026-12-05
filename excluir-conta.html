@@ -115,7 +115,11 @@
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <script>
-window.supabaseExclusao = window.supabase && window.SUPABASE_URL
+// O config.js declara SUPABASE_URL com "const" — isso NÃO vira
+// window.SUPABASE_URL, então a checagem antiga dava sempre falso, o
+// cliente ficava nulo e o pedido nunca era salvo (caía no e-mail e a tela
+// ficava parada em "enviando...")
+window.supabaseExclusao = window.supabase && typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_ANON_KEY !== 'undefined'
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
   : null;
 
@@ -176,6 +180,8 @@ async function enviarPedidoExclusao(){
     return;
   }
 
+  msg.textContent = 'Não deu pra registrar o pedido aqui. Abrindo seu e-mail com o pedido pronto — é só enviar pra contato@guiazap.shop.';
+  msg.style.color = '#a4402f';
   window.location.href = 'mailto:contato@guiazap.shop?subject=' + encodeURIComponent('Exclusão de conta GuiaZap') + '&body=' + encodeURIComponent(corpo);
 }
 </script>

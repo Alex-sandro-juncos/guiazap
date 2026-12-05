@@ -491,6 +491,48 @@
     return { campo, botao, bloco, titulo: h ? nomeLimpo(h.innerText).toLowerCase() : '' };
   }
 
+  // "dois" → 2, "cento e vinte" → 120, "dezoito e cinquenta" / "dezoito
+  // reais e cinquenta centavos" / "dois vírgula cinco" → 18.5 / 2.5,
+  // "meio" → 0.5, "mil e duzentos" → 1200. Devolve null se não achou número.
+  function numeroPorExtenso(texto){
+    const t = normalizar(texto).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+    if(!t) return null;
+    const V = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9,
+      dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
+      vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90,
+      cem: 100, cento: 100, duzentos: 200, duzentas: 200, trezentos: 300, trezentas: 300, quatrocentos: 400, quinhentos: 500, quinhentas: 500,
+      seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900 };
+    function inteiro(parte){
+      let total = 0, atual = 0, achou = false;
+      parte.split(' ').forEach(w => {
+        if(V[w] !== undefined){ atual += V[w]; achou = true; }
+        else if(w === 'mil'){ total += (atual || 1) * 1000; atual = 0; achou = true; }
+      });
+      return achou ? total + atual : null;
+    }
+    const meio = /\b(e meio|e meia)\b/.test(t) ? 0.5 : 0;
+    if(/^(meio|meia)\b/.test(t)) return 0.5;
+    // separa a parte inteira dos centavos/decimais
+    let partes = t.split(/\b(?:virgula|ponto)\b/);
+    if(partes.length < 2) partes = t.split(/\breais?\b(?: e)?/);
+    const p1 = inteiro(partes[0].replace(/\b(e meio|e meia)\b/g, ' '));
+    if(p1 === null) return null;
+    let dec = 0;
+    if(partes[1]){
+      const p2 = inteiro(partes[1].replace(/\bcentavos?\b/, ' '));
+      if(p2 !== null) dec = p2 / (p2 < 10 && /virgula|ponto/.test(t) ? 10 : 100);
+    } else {
+      // "dezoito e cinquenta" (sem "reais"): dezena depois de um número = centavos
+      const m = t.match(/^(.*\S)\s+e\s+(vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|dez|quinze|cinco)$/);
+      if(m && inteiro(m[1]) !== null && inteiro(m[1]) >= 1 && inteiro(m[1]) < 1000 && !/\b(cem|cento|mil|duzent|trezent|quatrocent|quinhent|seiscent|setecent|oitocent|novecent)/.test(m[1])){
+        const base = inteiro(m[1]);
+        // "vinte e cinco" é 25, não 20,05: só vira centavo se a base já tem unidade (ex: dezoito, vinte e dois)
+        if(base % 10 !== 0 || base < 20) return Math.round((base + V[m[2]] / 100) * 100) / 100;
+      }
+    }
+    return Math.round((p1 + dec + meio) * 100) / 100;
+  }
+
   function nomeLimpo(t){ return String(t || '').replace(/[^\p{L}\p{N} ,\/()-]/gu, ' ').replace(/\(.*?\)/g, ' ').replace(/\s+/g, ' ').trim(); }
 
   // Opções de verdade de uma lista (sem o "Colaborador (opcional)",
@@ -636,11 +678,18 @@
       // Campo de número (valor, quantidade, área...) e não veio número: pergunta de novo
       const ehNumero = el.type === 'number' || el.getAttribute('inputmode') === 'decimal' || el.getAttribute('inputmode') === 'numeric'
         || /(valor|pre[cç]o|quantidade|qtd|area|área|hectare|peso|litros|cabe[cç]as)/i.test(rotuloDe(el));
-      if(ehNumero && !/\d/.test(valor)){
-        falar('Não entendi o número. Fala só o número, tipo "cento e vinte" ou "120", ou "pular".');
-        return;
+      // O celular às vezes escreve o número por extenso ("dois", "dezoito
+      // e cinquenta") — antes isso dava "não entendi o número"
+      let valorFinal = valor;
+      if(ehNumero && !/\d/.test(valorFinal)){
+        const n = numeroPorExtenso(valorFinal);
+        if(n === null){
+          falar('Não entendi o número. Fala só o número, tipo "cento e vinte" ou "120", ou "pular".');
+          return;
+        }
+        valorFinal = String(n).replace('.', ',');
       }
-      preencher(el, valor);
+      preencher(el, valorFinal);
     }
     guiado.i = atualizarCamposGuiado(el);
     if(guiado.i >= guiado.campos.length){ terminarGuiado(); return; }
