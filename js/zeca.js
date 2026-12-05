@@ -878,10 +878,15 @@ function toggleMicZeca(){
   _zecaReconhecimento.onresult = (event) => {
     const texto = event.results[0][0].transcript.trim();
 
+    const tNorm = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[.,!?]/g, '').replace(/\s+/g, ' ').trim();
     if(_zecaModoVozContinuo){
-      const tNorm = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       if(_ZECA_VOZ_SAIR.test(tNorm)){ sairZecaModoVoz(); return; }
     }
+
+    // "Ir pra página inicial", "abre a vitrine", "me leva pro Papo"...
+    // Falado pelo microfone do Zeca, é comando de navegação, não pergunta
+    // pra IA — antes ia pro Zeca e ele só respondia "já vai indo?".
+    if(_zecaTentarNavegarPorVoz(tNorm)) return;
 
     // Tem um card de confirmação esperando resposta E a pessoa só disse
     // "sim"/"não" (frase curta, sem mais nada junto) — confirma/cancela
@@ -972,7 +977,52 @@ function _falarRespostaZeca(texto){
 let _zecaModoVozContinuo = false;
 let _zecaAoSairModoVoz = null;
 let _zecaFalandoModoVoz = false;
-const _ZECA_VOZ_SAIR = /^(sair|sai|sair do zeca|fechar|fecha|fechar o zeca|tchau|tchau zeca|valeu zeca|voltar|volta|desligar|parar|pode fechar|obrigado zeca|so isso|e so isso)[.!\s]*$/i;
+// O celular costuma escrever "Zé", "Zeka", "seca" ou "jeca" no lugar de
+// "Zeca" — tudo isso vale pra sair (ex: "sair do Zé" não saía antes).
+const _ZECA_VOZ_SAIR = /^(?:(?:sair|sai|saia|fechar|fecha|feche|tchau|valeu|obrigad[oa]|pode fechar|desligar|desliga|parar|para|encerrar|encerra|terminar|termina)(?: (?:do|o|da|de|com o|com))?(?: (?:zeca|ze|zeka|zecca|seca|jeca|zezinho))?(?: (?:agora|por favor|ai))?|voltar|volta|so isso|e so isso|ja deu|pronto|acabou)[.!\s]*$/i;
+
+// Comando de navegação falado dentro do Zeca: sai do Zeca e vai pra
+// página pedida, com o modo voz continuando lá. Se a página pedida é a
+// mesma em que o painel está aberto (ex: "página inicial" com o Zeca
+// aberto na página inicial), só fecha o Zeca e devolve a voz pra página.
+// Pedidos de criar/editar/pesquisar ficam com o Zeca, mesmo que tenham
+// "mostra"/"abre" no meio (ex: "mostra um vídeo de bolo").
+function _zecaTentarNavegarPorVoz(tNorm){
+  if(typeof verificarNavegacaoUniversalPorVoz !== 'function' || !tNorm) return false;
+  if(/\b(cria|criar|crie|gera|gerar|gere|faz|faca|fazer|edita|editar|edite|pesquisa|pesquisar|procura|procurar|busca|buscar|acha|achar|explica|explicar|traduz|traduzir|escreve|escrever|resume|resumir)\b/.test(tNorm)) return false;
+
+  const paginaAtual = location.pathname.split('/').pop() || 'index.html';
+  // Passa 'zeca.html' como página atual: assim não pula a página em que o
+  // painel está (pra saber se ela pediu a própria página — aí é só fechar
+  // o Zeca) e não cai no "falar com o Zeca" (que deixaria um pedido salvo)
+  const destino = verificarNavegacaoUniversalPorVoz(tNorm, 'zeca.html');
+  if(!destino || !destino.url) return false;
+  if(destino.url === 'zeca.html') return false; // "falar com o Zeca" já estando nele
+
+  const arquivoDestino = destino.url.split('?')[0].split('#')[0] || 'index.html';
+  const naPaginaDoZeca = document.body.classList.contains('zeca-pagina');
+  if(arquivoDestino === paginaAtual && !naPaginaDoZeca && !/[?]voz=/.test(destino.url)){
+    sairZecaModoVoz();
+    return true;
+  }
+
+  _zecaModoVozContinuo = false;
+  _zecaAoSairModoVoz = null;
+  try{ if(_zecaReconhecimento) _zecaReconhecimento.abort(); } catch(e){}
+  try{
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    else localStorage.setItem('retomar_modo_voz_direto', '1');
+  } catch(e){}
+  try{
+    _zecaSynth.cancel();
+    const fala = new SpeechSynthesisUtterance(destino.fala || 'Indo...');
+    fala.lang = 'pt-BR';
+    _zecaSynth.speak(fala);
+  } catch(e){}
+  setTimeout(() => { window.location.href = destino.url; }, 1200);
+  return true;
+}
 
 function _zecaReouvirSeModoVoz(){
   if(!_zecaModoVozContinuo || !_zecaAberto) return;

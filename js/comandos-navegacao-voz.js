@@ -1109,6 +1109,9 @@ function salvarModoSomenteVoz(ligado){
           // guarda o que o app falou, pra não obedecer ao próprio eco
           if(u && u.text){
             window.__ultimaFalaGuiaZap = { texto: String(u.text), fim: Date.now() + 60000 };
+            // guarda também o que dá pra repetir quando a pessoa fala "repete"
+            // (confirmações do próprio sistema, tipo "Ok, assim", não contam)
+            if(!u.__naoRepetir && String(u.text).trim().length >= 4) window.__falaParaRepetirGuiaZap = String(u.text);
             const marcarFim = () => { if(window.__ultimaFalaGuiaZap) window.__ultimaFalaGuiaZap.fim = Date.now(); };
             if(u.addEventListener){ u.addEventListener('end', marcarFim); u.addEventListener('error', marcarFim); }
           }
@@ -1182,13 +1185,39 @@ function salvarModoSomenteVoz(ligado){
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance('Ok, assim.' + limite + ' Pode continuar.');
       u.lang = 'pt-BR';
+      u.__naoRepetir = true;
       window.speechSynthesis.speak(u);
     } catch(_){}
     return true;
   }
 
+  // 3) "Repete" / "repita" em qualquer tela: fala de novo a última coisa
+  //    que o app disse, sem a página tratar como comando (antes caía em
+  //    "não entendi"). Só vale quando a pessoa fala SÓ isso — "de novo"
+  //    sozinho fica de fora porque em algumas telas quer dizer "refazer".
+  const _RE_REPETIR = /^(?:(?:pode|podia|poderia|da pra|consegue|por favor) )?(?:repita|repete|repetir|repeti|repite|repetia)(?: (?:ai|de novo|novamente|outra vez|por favor|pra mim|isso|ai pra mim|o que (?:voce|vc) (?:disse|falou)|a ultima|a pergunta))*$|^(?:fala|fale|diz|diga|le|leia)(?: isso)? (?:de novo|outra vez|novamente)(?: por favor)?$|^o que (?:voce|vc) (?:disse|falou)$|^nao (?:ouvi|escutei)(?: direito)?$/;
+  function pedeRepetir(texto){
+    const t = _norm(texto).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+    return !!t && _RE_REPETIR.test(t);
+  }
+  window.pedeRepetirVozGuiaZap = pedeRepetir;
+
+  let _ultimaRepeticao = 0;
+  function repetirUltimaFala(){
+    if(Date.now() - _ultimaRepeticao < 1500) return; // o microfone ouviu duas vezes
+    _ultimaRepeticao = Date.now();
+    const texto = window.__falaParaRepetirGuiaZap;
+    try{
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(texto || 'Ainda não falei nada pra repetir.');
+      u.lang = 'pt-BR';
+      if(!texto) u.__naoRepetir = true;
+      window.speechSynthesis.speak(u);
+    } catch(_){}
+  }
+
   // Embrulha o reconhecimento de voz: se a fala for comando de
-  // velocidade, trata aqui e a página nem recebe
+  // velocidade ou "repete", trata aqui e a página nem recebe
   const Orig = window.SpeechRecognition || window.webkitSpeechRecognition;
   if(Orig && !Orig.__comVelocidade){
     try{
@@ -1202,6 +1231,7 @@ function salvarModoSomenteVoz(ligado){
                 if(ehEcoDaPropriaVoz(ult[0] && ult[0].transcript)) return; // o microfone ouviu o próprio app falando
                 const cmd = comandoVelocidade(ult[0] && ult[0].transcript);
                 if(cmd){ aplicarComando(cmd); return; }
+                if(pedeRepetir(ult[0] && ult[0].transcript)){ repetirUltimaFala(); return; }
               }
             } catch(_){}
             return fn.call(this, ev);
