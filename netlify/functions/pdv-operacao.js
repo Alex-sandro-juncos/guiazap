@@ -80,7 +80,15 @@ exports.handler = async function (event) {
       ]);
       const filiais = filiaisResp.ok ? await filiaisResp.json() : [];
       const clientes = clientesResp.ok ? await clientesResp.json() : [];
-      return { statusCode: 200, body: JSON.stringify({ empresaNome: empresa.name, caixaPdvId, caixaNome: caixaAtual.nome, filiais, clientes }) };
+      // Chave Pix da loja, pro QR code com o valor da venda (se a coluna
+      // ainda não existe no banco, vem vazio e o PDV só não mostra o QR)
+      let pix = null;
+      try {
+        const pixResp = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${profissionalId}&select=pix_chave,pix_nome,cidade`, { headers });
+        const pixData = pixResp.ok ? await pixResp.json() : [];
+        if (pixData[0] && pixData[0].pix_chave) pix = { chave: pixData[0].pix_chave, nome: pixData[0].pix_nome || empresa.name, cidade: pixData[0].cidade || '' };
+      } catch (e) { /* sem Pix configurado */ }
+      return { statusCode: 200, body: JSON.stringify({ empresaNome: empresa.name, caixaPdvId, caixaNome: caixaAtual.nome, filiais, clientes, pix }) };
     }
 
     // ---------- BUSCA DE PRODUTO ----------

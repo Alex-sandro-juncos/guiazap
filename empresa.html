@@ -457,6 +457,14 @@
       <button type="button" class="emp-btn full" onclick="empCriarCaixaPdv()">➕ Criar caixa</button>
       <div id="emp-lista-caixas-pdv" style="margin-top:10px;"></div>
       <div id="emp-codigo-acesso-resultado"></div>
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid #eee;">
+        <b style="font-size:0.9rem;">💠 Pix da loja (QR code no caixa)</b>
+        <div class="emp-vazio" style="padding:4px 0 8px; text-align:left;">Com a chave Pix aqui, quando o caixa escolhe "Pix" o PDV mostra o QR code já com o valor da venda — o cliente só aponta a câmera.</div>
+        <div class="emp-linha"><input type="text" id="emp-pix-chave" placeholder="Chave Pix (CPF, CNPJ, celular, e-mail ou aleatória)"></div>
+        <div class="emp-linha"><input type="text" id="emp-pix-nome" placeholder="Nome de quem recebe (como no banco)" maxlength="25"></div>
+        <button type="button" class="emp-btn full" onclick="empSalvarPixLoja()">💾 Salvar chave Pix</button>
+        <div id="emp-pix-msg" style="font-size:0.8rem; margin-top:6px;"></div>
+      </div>
     </div>
 
     <div class="emp-card">
@@ -2204,6 +2212,27 @@ async function empCarregarCaixasPdv(){
   const { data } = await supabaseClientEmp.from('empresa_caixas_pdv').select('id, nome, ativo, created_at').eq('profissional_id', empEmpresaAtual).order('created_at');
   empCaixasPdv = data || [];
   empRenderCaixasPdv();
+  empCarregarPixLoja();
+}
+
+async function empCarregarPixLoja(){
+  const { data, error } = await supabaseClientEmp.from('profissionais').select('pix_chave, pix_nome, name').eq('id', empEmpresaAtual).maybeSingle();
+  const msg = document.getElementById('emp-pix-msg');
+  if(error){ if(msg){ msg.style.color = '#a4402f'; msg.textContent = 'Falta rodar o sql/pix-loja.sql no Supabase pra usar o Pix no caixa.'; } return; }
+  document.getElementById('emp-pix-chave').value = (data && data.pix_chave) || '';
+  document.getElementById('emp-pix-nome').value = (data && (data.pix_nome || data.name)) || '';
+}
+
+async function empSalvarPixLoja(){
+  const chave = document.getElementById('emp-pix-chave').value.trim();
+  const nome = document.getElementById('emp-pix-nome').value.trim().slice(0, 25);
+  const msg = document.getElementById('emp-pix-msg');
+  if(chave && chave.length < 5){ msg.style.color = '#a4402f'; msg.textContent = 'Essa chave parece incompleta.'; return; }
+  const { error } = await supabaseClientEmp.from('profissionais').update({ pix_chave: chave || null, pix_nome: nome || null }).eq('id', empEmpresaAtual);
+  if(error){ msg.style.color = '#a4402f'; msg.textContent = 'Não consegui salvar: ' + error.message; return; }
+  msg.style.color = 'var(--verde-escuro, #0f766e)';
+  msg.textContent = chave ? '✅ Chave Pix salva — já aparece no QR code do caixa.' : 'Chave Pix removida.';
+  if(typeof falarModoVozGerenciamento === 'function') falarModoVozGerenciamento(chave ? 'Chave Pix salva. No caixa, escolhendo Pix, já aparece o QR code com o valor.' : 'Chave Pix removida.');
 }
 
 function empRenderCaixasPdv(){
