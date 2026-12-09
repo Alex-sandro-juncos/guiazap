@@ -162,8 +162,24 @@
         </select>
       </div>
       <div id="pdv-aviso-fiado" class="emp-vazio" style="display:none; padding:4px 0; text-align:left; color:#a4402f; font-size:0.78rem;">⚠️ Fiado/promissória precisa de um cliente selecionado — vira uma conta a receber.</div>
+      <div id="pdv-bloco-dinheiro" style="display:none; margin:4px 0 8px;">
+        <div class="emp-linha">
+          <input type="text" id="pdv-valor-recebido" placeholder="Quanto o cliente deu (R$)" inputmode="decimal" oninput="pdvAtualizarTroco()">
+        </div>
+        <div id="pdv-notas-rapidas" style="display:flex; flex-wrap:wrap; gap:6px; margin:2px 0 8px;"></div>
+        <div id="pdv-troco" style="font-size:1.15rem; font-weight:800; padding:8px 12px; border-radius:10px; background:#ecfdf5; color:#065f46; display:none;"></div>
+      </div>
+      <div id="pdv-bloco-pix" style="display:none; text-align:center; margin:4px 0 10px;">
+        <div id="pdv-pix-qr"></div>
+        <div id="pdv-pix-info" style="font-size:0.82rem; color:#555; margin-top:6px;"></div>
+        <button type="button" class="emp-btn secundario" id="pdv-pix-copiar" style="margin-top:6px; display:none;" onclick="pdvCopiarPix()">📋 Copiar Pix copia e cola</button>
+      </div>
       <div class="emp-linha">
         <input type="text" id="pdv-cpf-cnpj-cliente" placeholder="CPF/CNPJ na nota (opcional)" inputmode="numeric">
+      </div>
+      <div id="pdv-bloco-confirmar-pag" style="display:none; margin:6px 0 10px; padding:10px 12px; border-radius:10px; background:#fff7ed; border:1px solid #fed7aa;">
+        <div id="pdv-confirmar-pag-texto" style="font-size:0.88rem; font-weight:700; color:#9a3412; margin-bottom:8px;"></div>
+        <button type="button" class="emp-btn full" id="pdv-confirmar-pag-btn" onclick="pdvConfirmarPagamentoRecebido()" style="background:#0f766e;">✅ Pagamento aprovado</button>
       </div>
       <button type="button" class="emp-btn full" id="pdv-finalizar-btn" onclick="pdvFinalizarVenda()" style="font-size:1.05rem; padding:14px;">✅ Finalizar venda</button>
     </div>
@@ -189,7 +205,9 @@ let pdvEmpresaNome = '';
 let pdvCaixaNome = '';
 let pdvFiliais = [];
 let pdvFilialAtual = '';
+let pdvPix = (() => { try{ return JSON.parse(localStorage.getItem('pdv_pix_loja') || 'null'); } catch(e){ return null; } })();
 let pdvClientes = [];
+let pdvUltimoDinheiro = null;
 let pdvCarrinho = []; // { produtoId, nome, quantidade, valorUnitario, unidadeMedida }
 
 function pdvEscapar(str){
@@ -455,6 +473,10 @@ async function pdvIniciarSessao(){
   pdvCaixaNome = bootstrap.caixaNome || '';
   pdvFiliais = bootstrap.filiais || [];
   pdvClientes = bootstrap.clientes || [];
+  // Pix da loja: guarda no aparelho pra o QR funcionar mesmo sem internet
+  // (o QR é desenhado por um site, mas o "copia e cola" funciona offline)
+  pdvPix = bootstrap.pix || null;
+  try{ localStorage.setItem('pdv_pix_loja', JSON.stringify(pdvPix)); } catch(e){}
   document.getElementById('pdv-nome-caixa-topo').textContent = pdvCaixaNome ? ` — ${pdvCaixaNome}` : '';
 
   const selectFilial = document.getElementById('pdv-select-filial');
@@ -664,6 +686,11 @@ function pdvRenderCarrinho(){
   }
   const total = pdvCarrinho.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0);
   document.getElementById('pdv-total-valor').textContent = pdvFmt(total);
+  // Total mudou: refaz o troco e o QR do Pix (se estiver escolhido)
+  const formaAtual = (document.getElementById('pdv-pagamento') || {}).value;
+  if(formaAtual === 'dinheiro'){ pdvRenderNotasRapidas(); pdvAtualizarTroco(); }
+  if(formaAtual === 'pix') pdvMostrarQrPix();
+  pdvAtualizarConfirmacaoPagamento();
 }
 
 function pdvRemoverItem(i){
@@ -677,6 +704,140 @@ function pdvAoMudarPagamento(){
   const forma = document.getElementById('pdv-pagamento').value;
   document.getElementById('pdv-linha-parcelas').style.display = forma === 'cartao_credito_parcelado' ? 'flex' : 'none';
   document.getElementById('pdv-aviso-fiado').style.display = forma === 'fiado' ? 'block' : 'none';
+  document.getElementById('pdv-bloco-dinheiro').style.display = forma === 'dinheiro' ? 'block' : 'none';
+  document.getElementById('pdv-bloco-pix').style.display = forma === 'pix' ? 'block' : 'none';
+  if(forma === 'dinheiro'){ pdvRenderNotasRapidas(); pdvAtualizarTroco(); document.getElementById('pdv-valor-recebido').focus(); }
+  if(forma === 'pix') pdvMostrarQrPix();
+  pdvAtualizarConfirmacaoPagamento();
+}
+
+// ---------- SÓ FINALIZA DEPOIS DO PAGAMENTO APROVADO ----------
+// Pix e cartão: a venda só fecha depois que o operador confirma que o Pix
+// caiu na conta ou que a maquininha aprovou. Se o total muda depois de
+// confirmar, precisa confirmar de novo (o valor cobrado mudou).
+const PDV_FORMAS_COM_CONFIRMACAO = { pix: 'Confere no app do banco se o Pix de VALOR caiu na conta da loja.', cartao_debito: 'Passa o cartão na maquininha e espera APROVADO no valor de VALOR.', cartao_credito_avista: 'Passa o cartão na maquininha e espera APROVADO no valor de VALOR.', cartao_credito_parcelado: 'Passa o cartão na maquininha (parcelado) e espera APROVADO no valor de VALOR.' };
+let pdvPagamentoConfirmado = null; // { forma, valor }
+function pdvPagamentoPrecisaConfirmar(){
+  const forma = document.getElementById('pdv-pagamento').value;
+  return !!PDV_FORMAS_COM_CONFIRMACAO[forma];
+}
+function pdvPagamentoEstaConfirmado(){
+  const forma = document.getElementById('pdv-pagamento').value;
+  return !!(pdvPagamentoConfirmado && pdvPagamentoConfirmado.forma === forma && Math.abs(pdvPagamentoConfirmado.valor - pdvTotalCarrinho()) < 0.005);
+}
+function pdvAtualizarConfirmacaoPagamento(){
+  const bloco = document.getElementById('pdv-bloco-confirmar-pag');
+  const btnFinalizar = document.getElementById('pdv-finalizar-btn');
+  const forma = document.getElementById('pdv-pagamento').value;
+  const precisa = pdvPagamentoPrecisaConfirmar() && pdvTotalCarrinho() > 0;
+  if(!precisa){
+    bloco.style.display = 'none';
+    btnFinalizar.style.opacity = '';
+    return;
+  }
+  const ok = pdvPagamentoEstaConfirmado();
+  bloco.style.display = 'block';
+  document.getElementById('pdv-confirmar-pag-texto').textContent = ok
+    ? '✅ Pagamento de ' + pdvFmt(pdvTotalCarrinho()) + ' confirmado. Pode finalizar a venda.'
+    : '⏳ ' + PDV_FORMAS_COM_CONFIRMACAO[forma].replace('VALOR', pdvFmt(pdvTotalCarrinho())) + ' Só depois toca em "Pagamento aprovado".';
+  document.getElementById('pdv-confirmar-pag-btn').style.display = ok ? 'none' : 'block';
+  bloco.style.background = ok ? '#ecfdf5' : '#fff7ed';
+  bloco.style.borderColor = ok ? '#a7f3d0' : '#fed7aa';
+  btnFinalizar.style.opacity = ok ? '' : '0.5';
+}
+function pdvConfirmarPagamentoRecebido(){
+  const forma = document.getElementById('pdv-pagamento').value;
+  if(!pdvPagamentoPrecisaConfirmar()) return;
+  pdvPagamentoConfirmado = { forma, valor: pdvTotalCarrinho() };
+  pdvAtualizarConfirmacaoPagamento();
+  if(typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento('Pagamento confirmado. Agora fala "finalizar venda".');
+}
+
+function pdvTotalCarrinho(){
+  return Math.round(pdvCarrinho.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0) * 100) / 100;
+}
+
+// ---------- DINHEIRO: quanto o cliente deu e o troco ----------
+// Botões de nota pra não precisar digitar: "Valor certo", e as notas que
+// cobrem o total (10, 20, 50, 100, 200)
+function pdvRenderNotasRapidas(){
+  const box = document.getElementById('pdv-notas-rapidas');
+  if(!box) return;
+  const total = pdvTotalCarrinho();
+  if(!(total > 0)){ box.innerHTML = ''; return; }
+  const notas = [5, 10, 20, 50, 100, 200].filter(n => n >= total).slice(0, 4);
+  const valores = [total, ...notas.filter(n => Math.abs(n - total) > 0.004)];
+  box.innerHTML = valores.map((v, i) => `<button type="button" class="emp-btn secundario" style="flex:1; min-width:70px; padding:8px 6px; font-size:0.85rem;" onclick="pdvUsarNota(${v})">${i === 0 ? 'Valor certo' : 'R$ ' + v}</button>`).join('');
+}
+function pdvUsarNota(v){
+  document.getElementById('pdv-valor-recebido').value = Number(v).toFixed(2).replace('.', ',');
+  pdvAtualizarTroco();
+}
+
+function pdvAtualizarTroco(){
+  const el = document.getElementById('pdv-troco');
+  const recebido = pdvParseValor(document.getElementById('pdv-valor-recebido').value);
+  const total = pdvTotalCarrinho();
+  if(recebido === null || !(recebido > 0)){ el.style.display = 'none'; return null; }
+  const troco = Math.round((recebido - total) * 100) / 100;
+  el.style.display = 'block';
+  if(troco < 0){
+    el.style.background = '#fef2f2'; el.style.color = '#991b1b';
+    el.textContent = '⚠️ Falta ' + pdvFmt(Math.abs(troco));
+  } else {
+    el.style.background = '#ecfdf5'; el.style.color = '#065f46';
+    el.textContent = troco === 0 ? '✅ Valor certinho, sem troco' : '💵 Troco: ' + pdvFmt(troco);
+  }
+  return troco;
+}
+
+// ---------- PIX: QR code com o valor da venda ----------
+// Monta o "Pix copia e cola" (padrão do Banco Central, Pix estático com
+// valor) a partir da chave da loja, e mostra o QR pro cliente ler.
+function _pixCampo(id, valor){ const v = String(valor); return id + String(v.length).padStart(2, '0') + v; }
+function _pixTexto(t, max){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 ]/g, '').trim().toUpperCase().slice(0, max) || 'LOJA'; }
+function _pixCrc16(str){
+  let crc = 0xFFFF;
+  for(let i = 0; i < str.length; i++){
+    crc ^= str.charCodeAt(i) << 8;
+    for(let j = 0; j < 8; j++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+    crc &= 0xFFFF;
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+function pdvMontarPixCopiaCola(chave, nome, cidade, valor){
+  let k = String(chave).trim();
+  // celular sem +55 vira +55...; CPF/CNPJ só números
+  if(/^\(?\d{2}\)?\s?9?\d{4}-?\d{4}$/.test(k)) k = '+55' + k.replace(/\D/g, '');
+  else if(/^[\d.\-\/]+$/.test(k)) k = k.replace(/\D/g, '');
+  const conta = _pixCampo('00', 'br.gov.bcb.pix') + _pixCampo('01', k);
+  let payload = _pixCampo('00', '01') + _pixCampo('26', conta) + _pixCampo('52', '0000') + _pixCampo('53', '986')
+    + (valor > 0 ? _pixCampo('54', valor.toFixed(2)) : '') + _pixCampo('58', 'BR')
+    + _pixCampo('59', _pixTexto(nome, 25)) + _pixCampo('60', _pixTexto(cidade || 'BRASIL', 15))
+    + _pixCampo('62', _pixCampo('05', '***')) + '6304';
+  return payload + _pixCrc16(payload);
+}
+let _pdvPixCopiaCola = '';
+function pdvMostrarQrPix(){
+  const box = document.getElementById('pdv-pix-qr');
+  const info = document.getElementById('pdv-pix-info');
+  const btn = document.getElementById('pdv-pix-copiar');
+  const total = pdvTotalCarrinho();
+  if(!pdvPix || !pdvPix.chave){
+    box.innerHTML = '';
+    btn.style.display = 'none';
+    info.innerHTML = '⚠️ A loja ainda não cadastrou a chave Pix. O dono cadastra em <b>Gerenciar empresa &gt; Caixas / PDV &gt; Pix da loja</b>.';
+    return;
+  }
+  if(!(total > 0)){ box.innerHTML = ''; btn.style.display = 'none'; info.textContent = 'Põe os produtos no carrinho que o QR aparece com o valor.'; return; }
+  _pdvPixCopiaCola = pdvMontarPixCopiaCola(pdvPix.chave, pdvPix.nome, pdvPix.cidade, total);
+  box.innerHTML = `<img alt="QR code Pix de ${pdvFmt(total)}" style="width:230px; height:230px; background:#fff; padding:8px; border-radius:12px; border:1px solid #eee;" src="https://api.qrserver.com/v1/create-qr-code/?size=460x460&margin=0&data=${encodeURIComponent(_pdvPixCopiaCola)}">`;
+  info.innerHTML = `<b style="font-size:1.05rem;">${pdvFmt(total)}</b> pra <b>${pdvEscapar(pdvPix.nome)}</b><br>Confere no celular do cliente se o Pix caiu antes de finalizar.`;
+  btn.style.display = 'inline-block';
+}
+function pdvCopiarPix(){
+  if(!_pdvPixCopiaCola) return;
+  navigator.clipboard.writeText(_pdvPixCopiaCola).then(() => { document.getElementById('pdv-pix-copiar').textContent = '✓ Copiado'; setTimeout(() => { document.getElementById('pdv-pix-copiar').textContent = '📋 Copiar Pix copia e cola'; }, 2000); }).catch(() => {});
 }
 
 async function pdvFinalizarVenda(){
@@ -686,6 +847,21 @@ async function pdvFinalizarVenda(){
   const parcelas = formaPagamento === 'cartao_credito_parcelado' ? Number(document.getElementById('pdv-parcelas').value) : null;
   const cpfCnpjCliente = document.getElementById('pdv-cpf-cnpj-cliente').value.trim() || null;
   const valorTotal = pdvCarrinho.reduce((s, i) => s + i.quantidade * i.valorUnitario, 0);
+
+  if(PDV_FORMAS_COM_CONFIRMACAO[formaPagamento] && !pdvPagamentoEstaConfirmado()){
+    pdvAtualizarConfirmacaoPagamento();
+    const aviso = formaPagamento === 'pix' ? 'Primeiro confere se o Pix caiu na conta e toca em "Pagamento aprovado".' : 'Primeiro espera a maquininha aprovar e toca em "Pagamento aprovado".';
+    if(!(typeof window.falarModoVozGerenciamento === 'function' && window.falarModoVozGerenciamento(aviso))) alert(aviso);
+    document.getElementById('pdv-bloco-confirmar-pag').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+  if(formaPagamento === 'dinheiro'){
+    const troco = pdvAtualizarTroco();
+    if(troco !== null && troco < -0.004){
+      alert('O valor que o cliente deu é menor que o total. Falta ' + pdvFmt(Math.abs(troco)) + '.');
+      return;
+    }
+  }
 
   if(formaPagamento === 'fiado' && !clienteId){
     alert('Fiado/promissória precisa de um cliente selecionado — vira uma conta a receber ligada a ele.');
@@ -727,13 +903,27 @@ async function pdvFinalizarVenda(){
     }
   }
   const msgOffline = ficouOffline ? ' · 📴 salva no aparelho, sincroniza sozinha quando a internet voltar' : '';
+  // Dinheiro: o troco fica bem à vista depois de fechar (e vai no comprovante)
+  const recebidoDin = formaPagamento === 'dinheiro' ? pdvParseValor(document.getElementById('pdv-valor-recebido').value) : null;
+  const trocoDin = recebidoDin !== null && recebidoDin > 0 ? Math.max(0, Math.round((recebidoDin - valorTotal) * 100) / 100) : null;
+  pdvUltimoDinheiro = trocoDin !== null ? { recebido: recebidoDin, troco: trocoDin } : null;
   pdvMostrarStatus(`✅ Venda de ${pdvFmt(valorTotal)} finalizada${formaPagamento === 'fiado' ? ' (fiado — vira conta a receber)' : ''}!${msgNota}${msgOffline}`, 'ok');
   pdvOferecerImpressao(resultado.pedidoId, pdvCarrinho, valorTotal, formaPagamento);
+  if(pdvUltimoDinheiro){
+    const aviso = document.createElement('div');
+    aviso.style.cssText = 'font-size:1.4rem; font-weight:800; text-align:center; padding:12px; margin:6px 0; border-radius:12px; background:#ecfdf5; color:#065f46;';
+    aviso.textContent = pdvUltimoDinheiro.troco > 0 ? '💵 Devolver de troco: ' + pdvFmt(pdvUltimoDinheiro.troco) : '✅ Sem troco';
+    document.getElementById('pdv-scan-status').prepend(aviso);
+    if(typeof window.falarModoVozGerenciamento === 'function') window.falarModoVozGerenciamento(pdvUltimoDinheiro.troco > 0 ? 'Venda finalizada. Devolver de troco ' + pdvFmt(pdvUltimoDinheiro.troco) + '.' : 'Venda finalizada, sem troco.');
+  }
   pdvCarrinho = [];
   pdvRenderCarrinho();
   document.getElementById('pdv-pagamento').value = '';
   document.getElementById('pdv-cliente').value = '';
   document.getElementById('pdv-cpf-cnpj-cliente').value = '';
+  document.getElementById('pdv-valor-recebido').value = ''; document.getElementById('pdv-troco').style.display = 'none';
+  pdvPagamentoConfirmado = null;
+  pdvAtualizarConfirmacaoPagamento();
   pdvAoMudarPagamento();
   pdvAtualizarBadgeConexao();
   await pdvCarregarVendasHoje();
@@ -750,7 +940,8 @@ function pdvOferecerImpressao(pedidoId, itens, valorTotal, formaPagamento){
   btn.className = 'emp-btn secundario full';
   btn.style.marginTop = '4px';
   btn.textContent = '🖨️ Imprimir comprovante dessa venda';
-  btn.onclick = () => pdvImprimirComprovante(pedidoId, itens, valorTotal, formaPagamento);
+  const dinheiro = pdvUltimoDinheiro;
+  btn.onclick = () => pdvImprimirComprovante(pedidoId, itens, valorTotal, formaPagamento, null, dinheiro);
   container.appendChild(btn);
 }
 
@@ -763,7 +954,7 @@ async function pdvImprimirComprovanteDoPedido(pedidoId){
   pdvImprimirComprovante(pedidoId, itens.map(i => ({ nome: i.nome_item, quantidade: i.quantidade, valorUnitario: i.valor_unitario })), pedido.valor_total, pedido.forma_pagamento, pedido.created_at);
 }
 
-function pdvImprimirComprovante(pedidoId, itens, valorTotal, formaPagamento, criadoEm){
+function pdvImprimirComprovante(pedidoId, itens, valorTotal, formaPagamento, criadoEm, dinheiro){
   const nomeEmpresa = pdvEmpresaNome || 'GuiaZap';
   const dataHora = new Date(criadoEm || Date.now()).toLocaleString('pt-BR');
   const linhasItens = itens.map(i => `
@@ -789,6 +980,7 @@ function pdvImprimirComprovante(pedidoId, itens, valorTotal, formaPagamento, cri
       <div class="pdv-print-linha">${dataHora}${formaPagamento ? ' · ' + pdvEscapar(formaPagamento) : ''}</div>
       <table>${linhasItens}</table>
       <div class="pdv-print-total"><span>TOTAL</span><span>${pdvFmt(valorTotal)}</span></div>
+      ${dinheiro ? `<div style="display:flex; justify-content:space-between; margin-top:4px;"><span>Recebido</span><span>${pdvFmt(dinheiro.recebido)}</span></div><div style="display:flex; justify-content:space-between; font-weight:bold;"><span>Troco</span><span>${pdvFmt(dinheiro.troco)}</span></div>` : ''}
       <div class="pdv-print-rodape">Comprovante não fiscal — controle interno via GuiaZap</div>
       <script>window.onload = () => window.print();<\/script>
     </body></html>`);
