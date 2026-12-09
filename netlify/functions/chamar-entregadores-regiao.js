@@ -65,7 +65,8 @@ exports.handler = async function (event) {
     const novos = entregadores.filter(e => !jaChamados.has(String(e.id)));
 
     const marcaVeiculo = veiculo === 'carro' ? ' · precisa de CARRO 🚗' : veiculo === 'moto' ? ' · moto' : '';
-    const valor = pedido.taxa_entrega ? Number(pedido.taxa_entrega).toFixed(2).replace('.', ',') : null;
+    // valor_manual é numérico no banco — antes ia como texto "6,50" e a corrida não era criada
+    const valor = pedido.taxa_entrega ? Math.round(Number(pedido.taxa_entrega) * 100) / 100 : null;
     const linhas = novos.map(e => ({
       pedido_id: pedido.id,
       entregador_profissional_id: e.id,
@@ -75,17 +76,37 @@ exports.handler = async function (event) {
       empresa_nome_manual: (pedido.profissionais.name || 'Loja') + marcaVeiculo
     }));
 
-    if (linhas.length) {
-      const ins = await fetch(`${SUPABASE_URL}/rest/v1/corridas_motoboy`, { method: 'POST', headers, body: JSON.stringify(linhas) });
+    // Cria uma corrida por entregador, uma de cada vez: se uma falhar, as
+    // outras ainda saem. Se a linha completa não entrar (coluna que o banco
+    // não tem), tenta de novo só com o essencial. O erro real do banco volta
+    // pra tela, pra dar pra saber o que travou.
+    let criadas = 0;
+    let erroBanco = '';
+    for (const linha of linhas) {
+      let ins = await fetch(`${SUPABASE_URL}/rest/v1/corridas_motoboy`, { method: 'POST', headers, body: JSON.stringify(linha) });
       if (!ins.ok) {
-        const t = await ins.text();
-        console.error('erro ao criar corridas dos entregadores', t);
-        return { statusCode: 500, body: JSON.stringify({ error: 'não deu pra criar a corrida' }) };
+        const t1 = await ins.text();
+        console.error('corrida (completa) falhou', t1);
+        const minima = { pedido_id: linha.pedido_id, entregador_profissional_id: linha.entregador_profissional_id, status: 'pendente' };
+        ins = await fetch(`${SUPABASE_URL}/rest/v1/corridas_motoboy`, { method: 'POST', headers, body: JSON.stringify(minima) });
+        if (!ins.ok) {
+          const t2 = await ins.text();
+          console.error('corrida (mínima) falhou', t2);
+          let det = t2 || t1;
+          try { const j = JSON.parse(det); det = [j.message, j.details, j.hint].filter(Boolean).join(' — '); } catch (e) {}
+          erroBanco = String(det).slice(0, 300);
+          continue;
+        }
       }
+      criadas++;
+    }
+    if (linhas.length && !criadas) {
+      return { statusCode: 500, body: JSON.stringify({ error: 'não deu pra criar a corrida (' + (erroBanco || 'erro do banco') + ')' }) };
     }
 
     // Push pros chamados (o enviar-push já existe; chama direto com a chave de serviço)
     const userIds = novos.map(e => e.user_id).filter(Boolean);
+    // (se só parte das corridas entrou, ainda avisa todos — quem não tiver corrida não vê nada)
     if (userIds.length) {
       try {
         const base = process.env.URL || 'https://guiazap.shop';

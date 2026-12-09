@@ -270,11 +270,13 @@
         <div class="emp-linha">
           <select id="emp-imposto-tipo" aria-label="Tipo de imposto" onchange="empImpostoTrocouTipo()">
             <option value="">Qual imposto?</option>
-            <optgroup label="Sobre vendas / faturamento">
+            <optgroup label="Mais comuns">
+              <option value="icms">ICMS (venda de mercadoria)</option>
               <option value="das">Simples Nacional (DAS)</option>
-              <option value="das_mei">DAS do MEI</option>
-              <option value="icms">ICMS (mercadoria)</option>
               <option value="iss">ISS (serviço)</option>
+            </optgroup>
+            <optgroup label="Sobre vendas / faturamento">
+              <option value="das_mei">DAS do MEI</option>
               <option value="pis">PIS</option>
               <option value="cofins">COFINS</option>
               <option value="ipi">IPI (indústria)</option>
@@ -299,6 +301,9 @@
             </optgroup>
           </select>
         </div>
+        <div class="emp-linha" id="emp-imposto-uf-linha" style="display:none;">
+          <select id="emp-imposto-uf" aria-label="Estado do ICMS" onchange="empImpostoTrocouUf()"></select>
+        </div>
         <div id="emp-imposto-dica" style="font-size:0.76rem; color:#7a4a3f; margin:-2px 0 8px;"></div>
         <div class="emp-linha">
           <select id="emp-imposto-sobre" aria-label="O imposto é sobre o quê" onchange="empImpostoTrocouSobre()">
@@ -315,6 +320,10 @@
           <input type="text" id="emp-caixa-imposto" placeholder="Valor do imposto (R$)" inputmode="decimal" oninput="empCalcImposto('valor')">
         </div>
         <div id="emp-imposto-resumo" style="font-size:0.82rem; color:#7a2f22;"></div>
+        <details style="margin-top:8px; font-size:0.8rem;">
+          <summary style="cursor:pointer; color:#7a2f22; font-weight:600;">📋 Ver a % de cada imposto</summary>
+          <div id="emp-imposto-tabela" style="margin-top:6px;"></div>
+        </details>
       </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:#555; margin:-2px 0 8px;">
         <input type="checkbox" id="emp-caixa-retirada-socio" style="width:auto;">
@@ -714,16 +723,16 @@ function empFmt(v){
 var EMP_IMPOSTOS = {
   das: { nome: 'Simples (DAS)', dica: 'Sobre o faturamento do mês. A % depende do anexo e da faixa (começa em 4% no comércio).', sobre: 'outro_valor' },
   das_mei: { nome: 'DAS MEI', dica: 'Valor fixo por mês (INSS + ICMS/ISS). Marca "é o pagamento do imposto".', sobre: 'proprio' },
-  icms: { nome: 'ICMS', dica: 'Sobre a venda de mercadoria. A % varia por estado e por produto.' },
+  icms: { nome: 'ICMS', dica: 'Sobre a venda de mercadoria. Já vem a % geral do estado — alguns produtos têm outra (cesta básica, combustível, energia). No Simples, o ICMS já vem dentro do DAS.' },
   iss: { nome: 'ISS', dica: 'Sobre o serviço prestado. De 2% a 5%, depende da cidade.' },
   pis: { nome: 'PIS', dica: 'Sobre o faturamento: 0,65% (lucro presumido) ou 1,65% (lucro real).', sobre: 'outro_valor' },
   cofins: { nome: 'COFINS', dica: 'Sobre o faturamento: 3% (lucro presumido) ou 7,6% (lucro real).', sobre: 'outro_valor' },
   ipi: { nome: 'IPI', dica: 'Só pra indústria. A % depende do produto (tabela TIPI).' },
   cbs_ibs: { nome: 'CBS/IBS', dica: 'Impostos novos da reforma tributária, entrando aos poucos a partir de 2026.' },
   inss_patronal: { nome: 'INSS patronal', dica: 'Fora do Simples, em geral 20% sobre a folha de salários.', aliquota: 20, sobre: 'outro_valor' },
-  inss_funcionario: { nome: 'INSS do funcionário', dica: 'Descontado do salário, de 7,5% a 14% conforme a faixa.' },
+  inss_funcionario: { nome: 'INSS do funcionário', dica: 'Descontado do salário pela tabela de 2026 (7,5% a 14% por faixa, teto R$ 8.475,55). Coloca o salário no Valor que eu calculo.', tabela: 'inss' },
   fgts: { nome: 'FGTS', dica: '8% sobre o salário (2% pra jovem aprendiz).', aliquota: 8 },
-  irrf_salario: { nome: 'IRRF salário', dica: 'Retido do salário pela tabela do IR — varia conforme o valor.' },
+  irrf_salario: { nome: 'IRRF salário', dica: 'Tabela de 2026: até R$ 5.000 de salário não paga; de R$ 5.000 a R$ 7.350 paga menos; acima, até 27,5%. Coloca o salário no Valor que eu calculo (sem dependentes).', tabela: 'irrf' },
   inss_prolabore: { nome: 'INSS pró-labore', dica: '11% sobre o pró-labore do sócio.', aliquota: 11 },
   irpj: { nome: 'IRPJ', dica: '15% sobre o lucro (+10% sobre o que passar de R$ 20 mil/mês).', aliquota: 15, sobre: 'outro_valor' },
   csll: { nome: 'CSLL', dica: '9% sobre o lucro (na maioria das empresas).', aliquota: 9, sobre: 'outro_valor' },
@@ -737,7 +746,7 @@ var empImpostoUltimo = null;
 function empAlternarImposto(){
   const ligado = document.getElementById('emp-caixa-tem-imposto').checked;
   document.getElementById('emp-imposto-bloco').style.display = ligado ? '' : 'none';
-  if(ligado) empCalcImposto();
+  if(ligado){ empRenderTabelaImpostos(); empCalcImposto(); }
 }
 
 function empImpostoTrocouTipo(){
@@ -745,7 +754,20 @@ function empImpostoTrocouTipo(){
   document.getElementById('emp-imposto-dica').textContent = t && t.dica ? '💡 ' + t.dica + ' Confirme com seu contador.' : '';
   if(t && t.sobre){ document.getElementById('emp-imposto-sobre').value = t.sobre; empImpostoTrocouSobre(true); }
   const campoAliq = document.getElementById('emp-imposto-aliquota');
-  if(t && t.aliquota && !campoAliq.value){ campoAliq.value = String(t.aliquota).replace('.', ','); empImpostoUltimo = 'aliquota'; }
+  const tipoSel = document.getElementById('emp-imposto-tipo').value;
+  const linhaUf = document.getElementById('emp-imposto-uf-linha');
+  linhaUf.style.display = tipoSel === 'icms' ? '' : 'none';
+  if(tipoSel === 'icms'){
+    const selUf = document.getElementById('emp-imposto-uf');
+    if(!selUf.options.length) selUf.innerHTML = Object.keys(EMP_ICMS_UF).sort().map(uf => `<option value="${uf}">${uf} — ICMS geral ${String(EMP_ICMS_UF[uf]).replace('.', ',')}%${EMP_ICMS_FCP[uf] ? ' (' + EMP_ICMS_FCP[uf] + ')' : ''}</option>`).join('');
+    selUf.value = empUfDaEmpresa();
+    campoAliq.value = String(EMP_ICMS_UF[selUf.value]).replace('.', ',');
+    empImpostoUltimo = 'aliquota';
+  } else if(t && t.tabela){
+    campoAliq.value = '';
+    document.getElementById('emp-caixa-imposto').value = '';
+    empImpostoUltimo = null;
+  } else if(t && t.aliquota){ campoAliq.value = String(t.aliquota).replace('.', ','); empImpostoUltimo = 'aliquota'; }
   // Se o lançamento é o pagamento de um imposto, sugere a categoria "Impostos"
   const cat = document.getElementById('emp-caixa-categoria');
   if(t && document.getElementById('emp-imposto-sobre').value === 'proprio' && !cat.value) cat.value = 'Impostos';
@@ -786,6 +808,16 @@ function empCalcImposto(origem){
   const base = empBaseImposto();
   const campoAliq = document.getElementById('emp-imposto-aliquota');
   const campoValor = document.getElementById('emp-caixa-imposto');
+  const tDef = EMP_IMPOSTOS[document.getElementById('emp-imposto-tipo').value] || {};
+  if(tDef.tabela && base && empImpostoUltimo !== 'valor' && empImpostoUltimo !== 'aliquota'){
+    const v = tDef.tabela === 'inss' ? empCalcInss2026(base) : empCalcIrrf2026(base);
+    campoValor.value = v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    campoAliq.value = (Math.round((v / base) * 10000) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+    resumo.innerHTML = v > 0
+      ? `${empEscapar(tDef.nome)} pela tabela 2026: <b>${empFmt(v)}</b> = ${campoAliq.value}% efetivo sobre o salário de ${empFmt(base)}`
+      : `${empEscapar(tDef.nome)}: <b>isento</b> nesse salário (${empFmt(base)}) pela tabela 2026`;
+    return;
+  }
   const aliq = empParseValor(campoAliq.value);
   const valor = empParseValor(campoValor.value);
   if(base && aliq != null && empImpostoUltimo !== 'valor'){
@@ -797,6 +829,80 @@ function empCalcImposto(origem){
   if(v2 && base) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b> = ${String(a2 != null ? a2 : '').replace('.', ',')}% sobre ${empFmt(base)}`;
   else if(v2) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b>`;
   else resumo.innerHTML = '<span style="color:#999;">Coloca a % (o valor sai sozinho) ou o valor do imposto (a % sai sozinha).</span>';
+}
+
+// Alíquota geral (modal) do ICMS por estado em 2026 — referência; produto
+// específico pode ter outra. Fonte: tabelas estaduais compiladas (brasilindicadores).
+var EMP_ICMS_UF = { AC: 19, AL: 20, AP: 18, AM: 20, BA: 20.5, CE: 20, DF: 20, ES: 17, GO: 19, MA: 23, MT: 17, MS: 17, MG: 18, PA: 19, PB: 20, PR: 19.5, PE: 20.5, PI: 22.5, RJ: 22, RN: 20, RS: 17, RO: 19.5, RR: 20, SC: 17, SP: 18, SE: 20, TO: 20 };
+var EMP_ICMS_FCP = { AL: 'inclui 1% do FECOEP', RJ: 'inclui 2% do FECP', SE: 'inclui 1% do FECOEP' };
+
+function empUfDaEmpresa(){
+  try{ const salvo = localStorage.getItem('gz-emp-uf'); if(salvo && EMP_ICMS_UF[salvo]) return salvo; }catch(e){}
+  let emp = null;
+  try{ emp = (empEmpresas || []).find(e => e.id === empEmpresaAtual); }catch(e){}
+  const m = emp && String(emp.regiao || '').toUpperCase().match(/\b([A-Z]{2})\b/g);
+  if(m){ const uf = m.reverse().find(x => EMP_ICMS_UF[x]); if(uf) return uf; }
+  return 'PR';
+}
+
+function empImpostoTrocouUf(){
+  const uf = document.getElementById('emp-imposto-uf').value;
+  try{ localStorage.setItem('gz-emp-uf', uf); }catch(e){}
+  const aliq = EMP_ICMS_UF[uf];
+  if(aliq){ document.getElementById('emp-imposto-aliquota').value = String(aliq).replace('.', ','); empImpostoUltimo = 'aliquota'; }
+  empCalcImposto();
+}
+
+// INSS do empregado 2026 (progressivo por faixa)
+function empCalcInss2026(sal){
+  const faixas = [[1621.00, 0.075], [2902.84, 0.09], [4354.27, 0.12], [8475.55, 0.14]];
+  let ant = 0, total = 0;
+  for(const [lim, a] of faixas){
+    if(sal <= ant) break;
+    total += (Math.min(sal, lim) - ant) * a;
+    ant = lim;
+  }
+  return Math.round(total * 100) / 100;
+}
+// IRRF do salário 2026 (Lei 15.270/2025): tabela progressiva + redução até R$ 7.350.
+// Base = salário − INSS (ou o desconto simplificado de R$ 607,20, o que for melhor). Sem dependentes.
+function empCalcIrrf2026(sal){
+  const inss = empCalcInss2026(sal);
+  const base = sal - Math.max(inss, 607.20);
+  const tab = [[2428.80, 0, 0], [2826.65, 0.075, 182.16], [3751.05, 0.15, 394.16], [4664.68, 0.225, 675.49], [Infinity, 0.275, 908.73]];
+  const [, a, ded] = tab.find(([lim]) => base <= lim);
+  let ir = Math.max(0, base * a - ded);
+  let reducao = 0;
+  if(sal <= 5000) reducao = Math.min(ir, 312.89);
+  else if(sal <= 7350) reducao = Math.max(0, 978.62 - 0.133145 * sal);
+  ir = Math.max(0, ir - reducao);
+  return Math.round(ir * 100) / 100;
+}
+
+function empRenderTabelaImpostos(){
+  const el = document.getElementById('emp-imposto-tabela');
+  if(!el || el.dataset.ok) return;
+  const uf = empUfDaEmpresa();
+  const linhas = [
+    ['ICMS (' + uf + ')', String(EMP_ICMS_UF[uf]).replace('.', ',') + '% sobre a venda (geral do estado)'],
+    ['Simples (DAS)', 'a partir de 4% sobre o faturamento (sobe por faixa e anexo)'],
+    ['DAS MEI', 'valor fixo por mês'],
+    ['ISS', '2% a 5% sobre o serviço (depende da cidade)'],
+    ['PIS', '0,65% (presumido) ou 1,65% (real) sobre o faturamento'],
+    ['COFINS', '3% (presumido) ou 7,6% (real) sobre o faturamento'],
+    ['IPI', 'depende do produto (indústria)'],
+    ['INSS da empresa', '20% sobre a folha (fora do Simples)'],
+    ['INSS do funcionário', '7,5% / 9% / 12% / 14% por faixa do salário'],
+    ['FGTS', '8% sobre o salário'],
+    ['IR do salário', 'isento até R$ 5.000; até 27,5% acima de R$ 7.350'],
+    ['INSS do pró-labore', '11%'],
+    ['IRPJ', '15% sobre o lucro (+10% acima de R$ 20 mil/mês)'],
+    ['CSLL', '9% sobre o lucro'],
+    ['IPTU / IPVA / taxas', 'valor do carnê ou boleto']
+  ];
+  el.innerHTML = linhas.map(([n, t]) => `<div style="display:flex; gap:8px; padding:3px 0; border-top:1px dashed #ecd6d0;"><b style="min-width:120px;">${n}</b><span>${t}</span></div>`).join('') +
+    '<div style="color:#999; margin-top:4px;">Referência geral de 2026. O certo da sua empresa depende do regime — confirme com seu contador.</div>';
+  el.dataset.ok = '1';
 }
 
 // Devolve { valor, colunas } pra salvar, ou null se não tem imposto
@@ -830,6 +936,7 @@ function empLimparImposto(){
   ['emp-imposto-tipo', 'emp-imposto-base', 'emp-imposto-aliquota', 'emp-caixa-imposto'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
   document.getElementById('emp-imposto-sobre').value = 'lancamento';
   document.getElementById('emp-imposto-dica').textContent = '';
+  document.getElementById('emp-imposto-uf-linha').style.display = 'none';
   document.getElementById('emp-imposto-resumo').innerHTML = '';
   empImpostoUltimo = null;
   empImpostoTrocouSobre(true);

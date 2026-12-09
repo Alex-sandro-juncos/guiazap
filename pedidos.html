@@ -343,17 +343,18 @@ function renderPedidos(){
     } else if(p.status === 'pronto'){
       // Entrega: chama motoboy / sai pra entrega. Retirada: a loja conclui
       // quando o cliente busca (com o código dele).
-      acoes = p.taxa_entrega > 0 ? `
-        <button type="button" class="btn-avancar" style="background:#a4402f;" onclick="abrirChamarMotoboy('${p.id}')">🛵 Chamar motoboy</button>
+      acoes = p.taxa_entrega > 0 ? `${_htmlStatusChamado(p)}
+        <button type="button" class="btn-avancar" style="background:#a4402f;" onclick="abrirChamarMotoboy('${p.id}')">🛵 ${_chamadosEntrega[p.id] ? 'Chamar de novo / outros' : 'Chamar motoboy'}</button>
         <button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'saiu_entrega')">🛵 Saiu pra entrega</button>
       ` : `
         <button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Cliente retirou (pedir código)</button>
       `;
     } else if(p.status === 'saiu_entrega'){
+      if(_chamadosEntrega[p.id]) acoes += _htmlStatusChamado(p);
       // Quem confirma a entrega é quem ENTREGOU: o motoboy, no GuiaCorridas,
       // com o código do cliente. A loja só confirma se ela mesma entregou
       // (sem motoboy na corrida).
-      acoes = p.motoboy_user_id
+      acoes += p.motoboy_user_id
         ? `<div style="font-size:0.82rem; background:#ede9fe; color:#4c2d91; padding:8px 10px; border-radius:8px; margin-top:6px;">🛵 Com o entregador. Ele marca como entregue no GuiaCorridas, com o código que o cliente passar.</div>`
         : `<button type="button" class="btn-avancar" onclick="mudarStatusPedido('${p.id}', 'concluido')">✅ Eu mesmo entreguei (pedir código)</button>`;
     }
@@ -637,7 +638,24 @@ function _filtrarGruposPorVeiculo(g, veiculo){
 }
 function escolherVeiculoChamada(veiculo){
   _veiculoChamadaMotoboy = veiculo;
-  if(_chamarMotoboyCache) abrirChamarMotoboy(_chamarMotoboyCache.pedidoId, _chamarMotoboyCache.gCompleto);
+  if(_chamarMotoboyCache) abrirChamarMotoboy(_chamarMotoboyCache.pedidoId, _chamarMotoboyCache.gCompleto).then(() => {
+    const nomes = { qualquer: 'qualquer veículo', moto: 'só moto', carro: 'só carro' };
+    _msgChamarMotoboy('✔️ Veículo: ' + nomes[veiculo] + '. Agora toque em quem avisar 👇', '#0f766e');
+  });
+}
+function _msgChamarMotoboy(texto, cor){
+  const msg = document.getElementById('chamar-motoboy-msg');
+  if(msg){ msg.textContent = texto; msg.style.color = cor || 'inherit'; }
+}
+function _explicarGrupoVazio(acao){
+  const c = _chamarMotoboyCache;
+  const g = c ? c.gCompleto : null;
+  let t;
+  if(acao === 'preferidos') t = g && g.todos.some(m => m.preferido) ? 'Seus preferidos estão em corrida agora.' : 'Você ainda não marcou nenhum motoboy como preferido (no banco de entregadores).';
+  else if(acao === 'cidade' || acao === 'todos') t = g && g.todos.length ? 'Seus motoboys estão todos em corrida agora.' : 'Você não tem motoboys próprios cadastrados. Use os Entregadores do GuiaZap (botão roxo) ou cadastre no banco de entregadores.';
+  else t = 'Nenhum entregador do GuiaZap livre agora pra esse veículo.';
+  _msgChamarMotoboy('ℹ️ ' + t, '#a4402f');
+  if(typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos(t);
 }
 
 async function abrirChamarMotoboy(pedidoId, gJaCarregado){
@@ -655,11 +673,12 @@ async function abrirChamarMotoboy(pedidoId, gJaCarregado){
     modal.onclick = ev => { if(ev.target === modal) modal.remove(); };
     document.body.appendChild(modal);
   }
-  const btn = (acao, texto, n, cor) => `<button type="button" onclick="chamarMotoboyEscolhido('${acao}')" ${n === 0 ? 'disabled' : ''} style="display:block; width:100%; text-align:left; padding:12px 14px; margin-bottom:8px; border-radius:10px; border:none; background:${n === 0 ? '#ddd' : cor}; color:${n === 0 ? '#888' : 'white'}; font-weight:700; font-size:0.9rem; cursor:${n === 0 ? 'default' : 'pointer'};">${texto} <span style="font-weight:400; opacity:0.85;">(${n} livre${n !== 1 ? 's' : ''})</span></button>`;
+  const btn = (acao, texto, n, cor) => `<button type="button" onclick="${n === 0 ? `_explicarGrupoVazio('${acao}')` : `chamarMotoboyEscolhido('${acao}')`}" style="display:block; width:100%; text-align:left; padding:12px 14px; margin-bottom:8px; border-radius:10px; border:none; background:${n === 0 ? '#ddd' : cor}; color:${n === 0 ? '#888' : 'white'}; font-weight:700; font-size:0.9rem; cursor:${n === 0 ? 'default' : 'pointer'};">${texto} <span style="font-weight:400; opacity:0.85;">(${n} livre${n !== 1 ? 's' : ''})</span></button>`;
   modal.innerHTML = `
     <div style="background:var(--cinza-card, #fff); width:100%; max-width:460px; border-radius:18px 18px 0 0; padding:16px 16px 22px; max-height:85vh; overflow-y:auto;">
       <div style="font-weight:800; font-size:1.05rem; margin-bottom:4px;">🛵 Chamar motoboy</div>
-      <div style="font-size:0.8rem; opacity:0.75; margin-bottom:12px;">Quem você quer avisar dessa entrega? Quem aceitar primeiro fica com a corrida.</div>
+      <div style="font-size:0.8rem; opacity:0.75; margin-bottom:8px;">1️⃣ Escolha o veículo · 2️⃣ Toque em quem avisar. Quem aceitar primeiro fica com a corrida.</div>
+      <div id="chamar-motoboy-msg" role="status" style="font-size:0.88rem; font-weight:600; margin-bottom:10px;"></div>
       <div style="font-weight:700; font-size:0.85rem; margin-bottom:6px;">Precisa de qual veículo?</div>
       <div style="display:flex; gap:6px; margin-bottom:12px;">
         ${[['qualquer', '🛵🚗 Qualquer'], ['moto', '🏍️ Moto'], ['carro', '🚗 Carro (compra grande/pesada)']].map(([v, t]) => `<button type="button" onclick="escolherVeiculoChamada('${v}')" style="flex:1; padding:8px 6px; border-radius:10px; font-size:0.78rem; font-weight:700; cursor:pointer; border:2px solid ${_veiculoChamadaMotoboy === v ? '#0f766e' : '#ddd'}; background:${_veiculoChamadaMotoboy === v ? '#0f766e' : 'transparent'}; color:${_veiculoChamadaMotoboy === v ? 'white' : 'inherit'};">${t}</button>`).join('')}
@@ -673,7 +692,6 @@ async function abrirChamarMotoboy(pedidoId, gJaCarregado){
         ${g.regiao.map(e => `<button type="button" onclick="chamarMotoboyEscolhido('regiao', null, '${e.id}')" style="display:flex; justify-content:space-between; width:100%; padding:10px 12px; margin-bottom:6px; border-radius:10px; border:1px solid #d8c8f0; background:transparent; color:inherit; font-size:0.88rem; cursor:pointer;"><span>🛵 ${escapeHtmlPedidos(e.name || 'Entregador')}</span><span style="font-size:0.78rem; opacity:0.8;">${(e.veiculos || []).map(v => v === 'carro' ? '🚗' : '🏍️').join('')} ${escapeHtmlPedidos(e.cidade || '')}</span></button>`).join('')}
         ${g.todos.map(m => `<button type="button" onclick="chamarMotoboyEscolhido('um', '${m.id}')" ${m.ocupado ? 'disabled' : ''} style="display:flex; justify-content:space-between; width:100%; padding:10px 12px; margin-bottom:6px; border-radius:10px; border:1px solid #ddd; background:transparent; color:inherit; font-size:0.88rem; cursor:${m.ocupado ? 'default' : 'pointer'}; opacity:${m.ocupado ? 0.5 : 1};"><span>${m.preferido ? '⭐ ' : ''}${escapeHtmlPedidos(m.nome_exibicao || 'Motoboy')}</span><span style="font-size:0.78rem; opacity:0.8;">${m.ocupado ? 'em corrida' : (m.veiculos && m.veiculos.includes('carro') ? '🚗 ' : '') + escapeHtmlPedidos(m.cidade || '')}</span></button>`).join('')}
       `}
-      <div id="chamar-motoboy-msg" role="status" style="font-size:0.85rem; margin-top:8px;"></div>
       <button type="button" onclick="document.getElementById('modal-chamar-motoboy').remove()" style="display:block; width:100%; margin-top:8px; padding:10px; border:none; background:transparent; color:inherit; opacity:0.7; cursor:pointer;">Fechar</button>
     </div>`;
   return g;
@@ -707,13 +725,16 @@ async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
   if(!c) return;
   const pedido = todosPedidos.find(p => p.id === c.pedidoId);
   if(!pedido) return;
+  _msgChamarMotoboy('⏳ Chamando…', '#555');
+  _pedirPermissaoNotificacao();
   let n;
   if(acao === 'regiao'){
     const lista = entregadorId ? c.g.regiao.filter(e => String(e.id) === String(entregadorId)) : c.g.regiao;
     n = await _chamarEntregadoresRegiao(pedido, lista);
     if(!n && lista.length){
       const msg = document.getElementById('chamar-motoboy-msg');
-      if(msg){ msg.textContent = 'Não consegui chamar os entregadores do GuiaZap: ' + (_erroChamarRegiao || 'tenta de novo') + '.'; msg.style.color = '#a4402f'; }
+      if(msg){ msg.textContent = '⚠️ Não consegui chamar os entregadores do GuiaZap: ' + (_erroChamarRegiao || 'tenta de novo') + '.'; msg.style.color = '#a4402f'; }
+      _toastPedidos('⚠️ O chamado NÃO foi enviado: ' + (_erroChamarRegiao || 'tenta de novo'), '#a4402f');
       if(typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos('Não consegui chamar os entregadores do GuiaZap: ' + (_erroChamarRegiao || 'tenta de novo') + '.');
       return 0;
     }
@@ -727,9 +748,116 @@ async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
   const msg = document.getElementById('chamar-motoboy-msg');
   if(msg){ msg.textContent = texto; msg.style.color = n ? 'var(--verde-escuro)' : '#a4402f'; }
   if(typeof falarVozPedidos === 'function' && typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos(texto.replace('📢 ', ''));
-  if(n) setTimeout(() => { const m = document.getElementById('modal-chamar-motoboy'); if(m) m.remove(); }, 2500);
+  if(n){
+    _registrarChamado(pedido.id, n);
+    setTimeout(() => { const m = document.getElementById('modal-chamar-motoboy'); if(m) m.remove(); }, 1500);
+    _toastPedidos('📢 Chamado enviado pra ' + n + ' entregador' + (n !== 1 ? 'es' : '') + (pedido.numero ? ' (pedido nº ' + pedido.numero + ')' : '') + '. Te aviso quando alguém aceitar.', '#0f766e');
+    renderPedidos();
+  }
   return n;
 }
+
+// ---------- ACOMPANHAR O CHAMADO DE ENTREGA ----------
+// Depois de chamar, o card mostra "procurando entregador…" e a cada 8 s
+// pergunta ao servidor se alguém aceitou. Quando aceita: som, vibração,
+// aviso na tela, voz (se o modo voz estiver ligado) e notificação.
+var _chamadosEntrega = (function(){ try{ return JSON.parse(localStorage.getItem('gz-chamados-entrega') || '{}'); }catch(e){ return {}; } })();
+var _timerChamados = null;
+function _salvarChamados(){ try{ localStorage.setItem('gz-chamados-entrega', JSON.stringify(_chamadosEntrega)); }catch(e){} }
+function _registrarChamado(pedidoId, n){
+  const atual = _chamadosEntrega[pedidoId];
+  _chamadosEntrega[pedidoId] = { em: Date.now(), chamados: (atual && !atual.aceitaPor ? (atual.chamados || 0) : 0) + n, aceitaPor: null, avisado: false };
+  _salvarChamados();
+  _ligarAcompanhamentoChamados();
+}
+function _htmlStatusChamado(p){
+  const c = _chamadosEntrega[p.id];
+  if(!c) return '';
+  if(c.aceitaPor) return `<div style="font-size:0.85rem; background:#dcfce7; color:#166534; padding:8px 10px; border-radius:8px; margin:6px 0; font-weight:700;">✅ ${escapeHtmlPedidos(c.aceitaPor)} aceitou a entrega</div>`;
+  const min = Math.max(0, Math.round((Date.now() - c.em) / 60000));
+  return `<div style="font-size:0.85rem; background:#fef3c7; color:#7c4a03; padding:8px 10px; border-radius:8px; margin:6px 0;">⏳ Procurando entregador… chamado enviado pra ${c.chamados || '?'} ${min ? 'há ' + min + ' min' : 'agora'}${c.recusadas ? ' · ' + c.recusadas + ' recusou' : ''}</div>`;
+}
+function _ligarAcompanhamentoChamados(){
+  // Esquece chamados com mais de 3 horas
+  const limite = Date.now() - 3 * 3600 * 1000;
+  Object.keys(_chamadosEntrega).forEach(id => { if(_chamadosEntrega[id].em < limite) delete _chamadosEntrega[id]; });
+  _salvarChamados();
+  const pendentes = Object.keys(_chamadosEntrega).filter(id => !_chamadosEntrega[id].aceitaPor);
+  if(!pendentes.length){ if(_timerChamados){ clearInterval(_timerChamados); _timerChamados = null; } return; }
+  if(!_timerChamados){ _timerChamados = setInterval(_conferirChamados, 8000); setTimeout(_conferirChamados, 2500); }
+}
+async function _conferirChamados(){
+  const ids = Object.keys(_chamadosEntrega).filter(id => !_chamadosEntrega[id].aceitaPor);
+  if(!ids.length){ _ligarAcompanhamentoChamados(); return; }
+  try{
+    const { data: { session } } = await supabaseClientPedidos.auth.getSession();
+    const resp = await fetch('/.netlify/functions/status-corridas-pedidos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
+      body: JSON.stringify({ pedidoIds: ids })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if(!resp.ok || !data.ok) return;
+    let mudou = false;
+    ids.forEach(id => {
+      const st = data.pedidos[id];
+      const c = _chamadosEntrega[id];
+      if(!st || !c) return;
+      if(st.recusadas !== c.recusadas){ c.recusadas = st.recusadas; mudou = true; }
+      if(st.aceitaPor && !c.aceitaPor){
+        c.aceitaPor = st.aceitaPor;
+        mudou = true;
+        if(!c.avisado){ c.avisado = true; _alertaEntregadorAceitou(id, st.aceitaPor); }
+      }
+    });
+    if(mudou){ _salvarChamados(); renderPedidos(); }
+    _ligarAcompanhamentoChamados();
+  }catch(e){ console.error('conferir chamados', e); }
+}
+function _alertaEntregadorAceitou(pedidoId, nome){
+  const p = todosPedidos.find(x => x.id === pedidoId);
+  const num = p && p.numero ? 'pedido nº ' + p.numero : 'um pedido';
+  const texto = '✅ ' + nome + ' aceitou a entrega do ' + num + '!';
+  // Som (3 bipes) e vibração
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25, 0.5].forEach(t => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.25, ctx.currentTime + t);
+      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.15);
+    });
+  }catch(e){}
+  try{ navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300]); }catch(e){}
+  _toastPedidos(texto, '#166534', true);
+  if(typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos(texto.replace('✅ ', ''));
+  try{
+    if('Notification' in window && Notification.permission === 'granted'){
+      navigator.serviceWorker && navigator.serviceWorker.getRegistration
+        ? navigator.serviceWorker.getRegistration().then(reg => reg ? reg.showNotification('🛵 Entregador a caminho', { body: texto.replace('✅ ', ''), tag: 'aceite-' + pedidoId }) : new Notification('🛵 Entregador a caminho', { body: texto.replace('✅ ', '') }))
+        : new Notification('🛵 Entregador a caminho', { body: texto.replace('✅ ', '') });
+    }
+  }catch(e){}
+}
+function _pedirPermissaoNotificacao(){
+  try{ if('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }catch(e){}
+}
+// Aviso grande no topo da tela. fixo=true: fica até tocar em OK.
+function _toastPedidos(texto, cor, fixo){
+  let el = document.getElementById('toast-pedidos');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'toast-pedidos';
+    el.setAttribute('role', 'alert');
+    el.style.cssText = 'position:fixed; left:12px; right:12px; top:12px; z-index:4000; padding:14px 16px; border-radius:14px; color:#fff; font-weight:700; font-size:0.95rem; box-shadow:0 6px 24px rgba(0,0,0,0.3); display:flex; gap:10px; align-items:center;';
+    document.body.appendChild(el);
+  }
+  el.style.background = cor || '#333';
+  el.innerHTML = `<span style="flex:1;">${escapeHtmlPedidos(texto)}</span><button type="button" style="background:rgba(255,255,255,0.25); border:none; color:#fff; font-weight:800; padding:8px 12px; border-radius:10px;" onclick="this.parentNode.remove()">OK</button>`;
+  clearTimeout(el._t);
+  if(!fixo) el._t = setTimeout(() => { if(el.parentNode) el.remove(); }, 7000);
+}
+setTimeout(_ligarAcompanhamentoChamados, 1500);
 
 // ---------- IMPRESSÃO DO CUPOM ----------
 
