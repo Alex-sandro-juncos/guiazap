@@ -175,6 +175,7 @@
 
     <div class="lar-card-categorias" id="lar-card-categorias" style="display:none;">
       <h3 style="font-size:0.85rem; margin:0 0 8px;">📊 Gastos por categoria</h3>
+      <div id="lar-categorias-pizza"></div>
       <div id="lar-categorias-lista"></div>
     </div>
 
@@ -217,6 +218,13 @@
       </div>
       <div class="lar-form-linha">
         <input type="text" id="lar-novo-categoria" placeholder="Categoria (opcional)">
+      </div>
+      <div class="lar-form-linha">
+        <select id="lar-novo-natureza" aria-label="Fixa ou variável">
+          <option value="">Fixa ou variável?</option>
+          <option value="fixa">📌 Fixa (todo mês)</option>
+          <option value="variavel">🔀 Variável</option>
+        </select>
       </div>
       <div style="margin:8px 0;">
         <label for="lar-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
@@ -279,6 +287,7 @@
 </div>
 
 <script src="js/categorias-auto.js?v=20261204a"></script>
+<script src="js/grafico-pizza.js?v=20261209a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientLar = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -413,16 +422,17 @@ function larRenderCategorias(){
   if(!ranking.length){ card.style.display = 'none'; return; }
   card.style.display = 'block';
   const totalDespesas = ranking.reduce((s, [, v]) => s + v, 0);
-  document.getElementById('lar-categorias-lista').innerHTML = ranking.map(([cat, valor]) => {
+  if(window.desenharPizzaGastos) desenharPizzaGastos('lar-categorias-pizza', ranking, larFmt);
+  document.getElementById('lar-categorias-lista').innerHTML = ranking.map(([cat, valor], i) => {
     const pct = totalDespesas > 0 ? Math.round((valor / totalDespesas) * 100) : 0;
     return `
       <div style="margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:3px;">
-          <span>${larEscapar(cat)}</span>
+          <span><span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${window.corPizza ? corPizza(i) : '#3b6ea5'}; margin-right:6px; vertical-align:middle;"></span>${larEscapar(cat)}</span>
           <span style="font-weight:700;">${larFmt(valor)} <span style="color:#999; font-weight:400;">(${pct}%)</span></span>
         </div>
         <div style="background:#eee; border-radius:6px; height:6px; overflow:hidden;">
-          <div style="background:#3b6ea5; height:100%; width:${pct}%;"></div>
+          <div style="background:${window.corPizza ? corPizza(i) : '#3b6ea5'}; height:100%; width:${pct}%;"></div>
         </div>
       </div>
     `;
@@ -476,7 +486,7 @@ function larRenderLista(){
       <div class="lar-lista-icone">${l.tipo === 'receita' ? '⬆️' : '⬇️'}</div>
       <div class="lar-lista-info">
         <div class="lar-lista-desc">${larEscapar(l.descricao)}</div>
-        <div class="lar-lista-meta">${dataFmt}${l.categoria ? ' · ' + larEscapar(l.categoria) : ''}</div>
+        <div class="lar-lista-meta">${dataFmt}${l.categoria ? ' · ' + larEscapar(l.categoria) : ''}${l.natureza ? ' · ' + (l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável') : ''}</div>
       </div>
       <div class="lar-lista-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${larFmt(l.valor)}</div>
       <button type="button" class="lar-lista-apagar" onclick="larApagarLancamento('${l.id}')" title="Apagar">🗑️</button>
@@ -628,12 +638,19 @@ async function larAdicionarLancamento(){
   btn.disabled = true;
   btn.textContent = 'Adicionando...';
 
-  const { error } = await supabaseClientLar.from('lar_lancamentos').insert({
+  const naturezaLanc = naturezaDoLancamento(document.getElementById('lar-novo-natureza').value, descricao, categoria);
+  const registroLar = {
     tipo, descricao, valor,
     categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'lar', tipo) : null),
     // Data da negociação (pode ser de outro dia); vazio = hoje
     ...(dataNegociacao ? { data: dataNegociacao } : {})
-  });
+  };
+  let { error } = await supabaseClientLar.from('lar_lancamentos').insert(naturezaLanc ? { ...registroLar, natureza: naturezaLanc } : registroLar);
+  // Banco sem a coluna "natureza" ainda (falta o sql/natureza-lancamentos.sql): lança sem ela
+  if(error && naturezaLanc && /natureza|column|schema/i.test(error.message)){
+    ({ error } = await supabaseClientLar.from('lar_lancamentos').insert(registroLar));
+  }
+  if(!error) document.getElementById('lar-novo-natureza').value = '';
 
   btn.disabled = false;
   btn.textContent = 'Adicionar';

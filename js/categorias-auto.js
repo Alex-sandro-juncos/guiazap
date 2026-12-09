@@ -164,3 +164,14 @@
   window.categoriasDoContexto = categoriasDoContexto;
   window.ligarCategoriaAutomatica = ligarCategoriaAutomatica;
 })();
+
+// ---------- DESPESA/RECEITA FIXA OU VARIÁVEL ----------
+// Usa o que a pessoa escolheu no campo "Fixa ou variável?". Se deixou em
+// branco, adivinha só os casos óbvios de conta que vem todo mês (aluguel,
+// luz, água, internet, salário, mensalidade...) — o resto fica sem marcar.
+window.naturezaDoLancamento = function(escolhido, descricao, categoria){
+  if(escolhido === 'fixa' || escolhido === 'variavel') return escolhido;
+  const t = String((descricao || '') + ' ' + (categoria || '')).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if(/\b(aluguel|condominio|luz|energia|copel|agua|sanepar|internet|telefone|celular|plano|mensalidade|assinatura|salario|pro.?labore|seguro|financiamento|prestacao|parcela|contador|contabilidade|iptu|escola|faculdade|academia|netflix|streaming)\b/.test(t)) return 'fixa';
+  return null;
+};

@@ -182,6 +182,7 @@
 
     <div class="agro-form-add" id="agro-card-categorias" style="display:none;">
       <h3 style="font-size:0.85rem;">📊 Gastos por categoria</h3>
+      <div id="agro-categorias-pizza"></div>
       <div id="agro-categorias-lista"></div>
     </div>
 
@@ -235,6 +236,13 @@
       </div>
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-categoria" placeholder="Categoria (opcional)">
+      </div>
+      <div class="agro-form-linha">
+        <select id="agro-novo-natureza" aria-label="Fixa ou variável">
+          <option value="">Fixa ou variável?</option>
+          <option value="fixa">📌 Fixa (todo mês)</option>
+          <option value="variavel">🔀 Variável</option>
+        </select>
       </div>
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-maquina" list="agro-maquinas-sugestoes" placeholder="🚜 Máquina, veículo ou funcionário (opcional)">
@@ -406,6 +414,7 @@
 </div>
 
 <script src="js/categorias-auto.js?v=20261204a"></script>
+<script src="js/grafico-pizza.js?v=20261209a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientAgro = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -699,16 +708,17 @@ function agroRenderCategorias(){
   if(!ranking.length){ card.style.display = 'none'; return; }
   card.style.display = 'block';
   const totalDespesas = ranking.reduce((s, [, v]) => s + v, 0);
-  document.getElementById('agro-categorias-lista').innerHTML = ranking.map(([cat, valor]) => {
+  if(window.desenharPizzaGastos) desenharPizzaGastos('agro-categorias-pizza', ranking, agroFmt);
+  document.getElementById('agro-categorias-lista').innerHTML = ranking.map(([cat, valor], i) => {
     const pct = totalDespesas > 0 ? Math.round((valor / totalDespesas) * 100) : 0;
     return `
       <div style="margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:3px;">
-          <span>${agroEscapar(cat)}</span>
+          <span><span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${window.corPizza ? corPizza(i) : '#2f7d32'}; margin-right:6px; vertical-align:middle;"></span>${agroEscapar(cat)}</span>
           <span style="font-weight:700;">${agroFmt(valor)} <span style="color:#999; font-weight:400;">(${pct}%)</span></span>
         </div>
         <div style="background:#eee; border-radius:6px; height:6px; overflow:hidden;">
-          <div style="background:#2f7d32; height:100%; width:${pct}%;"></div>
+          <div style="background:${window.corPizza ? corPizza(i) : '#2f7d32'}; height:100%; width:${pct}%;"></div>
         </div>
       </div>
     `;
@@ -736,7 +746,7 @@ function agroRenderLista(){
       <div class="agro-lista-icone">${l.tipo === 'receita' ? '⬆️' : '⬇️'}</div>
       <div class="agro-lista-info">
         <div class="agro-lista-desc">${agroEscapar(l.descricao)}</div>
-        <div class="agro-lista-meta">${dataFmt}${(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) ? ' · ' + agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) : ''}${qtd}${l.maquina ? ' · 🚜 ' + agroEscapar(l.maquina) : ''}${l.horas ? ' · ' + Number(l.horas).toLocaleString('pt-BR') + ' h' : ''}${l.litros ? ' · ' + Number(l.litros).toLocaleString('pt-BR') + ' L' : ''}</div>
+        <div class="agro-lista-meta">${dataFmt}${(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) ? ' · ' + agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) : ''}${qtd}${l.maquina ? ' · 🚜 ' + agroEscapar(l.maquina) : ''}${l.horas ? ' · ' + Number(l.horas).toLocaleString('pt-BR') + ' h' : ''}${l.litros ? ' · ' + Number(l.litros).toLocaleString('pt-BR') + ' L' : ''}${l.natureza ? ' · ' + (l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável') : ''}</div>
       </div>
       <div class="agro-lista-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${agroFmt(l.valor)}</div>
       <button type="button" class="agro-lista-apagar" onclick="agroApagarLancamento('${l.id}')" title="Apagar">🗑️</button>
@@ -889,6 +899,8 @@ async function agroAdicionarLancamento(){
 
   const extrasMaquina = agroExtrasMaquina(descricao);
   Object.assign(extrasMaquina, agroExtrasLancamento());
+  const naturezaLanc = naturezaDoLancamento(document.getElementById('agro-novo-natureza').value, descricao, categoria);
+  if(naturezaLanc) extrasMaquina.natureza = naturezaLanc;
   const registro = {
     propriedade_id: agroPropriedadeAtual,
     safra_id: agroSafraAtual || null,
@@ -899,7 +911,7 @@ async function agroAdicionarLancamento(){
   };
   let { error } = await supabaseClientAgro.from('agro_lancamentos').insert(Object.keys(extrasMaquina).length ? { ...registro, ...extrasMaquina } : registro);
   // Banco ainda sem as colunas de máquina (falta o sql/agro-melhorias.sql): salva sem elas
-  if(error && Object.keys(extrasMaquina).length && /maquina|horas|litros|talhao|status|vencimento|column|schema/i.test(error.message)){
+  if(error && Object.keys(extrasMaquina).length && /maquina|horas|litros|talhao|status|vencimento|natureza|column|schema/i.test(error.message)){
     ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(registro));
     if(!error) alert('Lançado! Só máquina, horas, litros, talhão e vencimento não foram guardados — falta rodar o sql/agro-melhorias.sql no Supabase.');
   }

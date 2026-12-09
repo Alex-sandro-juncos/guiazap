@@ -213,6 +213,7 @@
     </div>
     <div class="emp-card" id="emp-card-categorias" style="display:none;">
       <h3 style="font-size:0.85rem;">📊 Gastos por categoria</h3>
+      <div id="emp-categorias-pizza"></div>
       <div id="emp-categorias-lista"></div>
     </div>
 
@@ -249,6 +250,13 @@
           <option value="receita">⬆️ Receita</option>
         </select>
         <input type="text" id="emp-caixa-categoria" placeholder="Categoria (automática — pode trocar)">
+      </div>
+      <div class="emp-linha">
+        <select id="emp-caixa-natureza" aria-label="Fixa ou variável">
+          <option value="">Fixa ou variável?</option>
+          <option value="fixa">📌 Fixa (todo mês)</option>
+          <option value="variavel">🔀 Variável</option>
+        </select>
       </div>
       <div class="emp-linha">
         <input type="text" id="emp-caixa-descricao" placeholder="Descrição">
@@ -621,6 +629,7 @@
 </div>
 
 <script src="js/categorias-auto.js?v=20261204a"></script>
+<script src="js/grafico-pizza.js?v=20261209a"></script>
 <script src="config.js"></script>
 <script>
 const supabaseClientEmp = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -803,22 +812,24 @@ function empRenderCategoriasCaixa(){
   const card = document.getElementById('emp-card-categorias');
   const somaPorCategoria = {};
   empCaixaLancamentos.filter(l => l.tipo === 'despesa' && !l.eh_retirada_socio).forEach(l => {
-    somaPorCategoria[l.categoria] = (somaPorCategoria[l.categoria] || 0) + Number(l.valor);
+    const cat = l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'empresa', l.tipo) : null) || 'Outras despesas';
+    somaPorCategoria[cat] = (somaPorCategoria[cat] || 0) + Number(l.valor);
   });
   const ranking = Object.entries(somaPorCategoria).sort((a, b) => b[1] - a[1]);
   if(!ranking.length){ card.style.display = 'none'; return; }
   card.style.display = 'block';
   const totalDespesas = ranking.reduce((s, [, v]) => s + v, 0);
-  document.getElementById('emp-categorias-lista').innerHTML = ranking.map(([cat, valor]) => {
+  if(window.desenharPizzaGastos) desenharPizzaGastos('emp-categorias-pizza', ranking, empFmt);
+  document.getElementById('emp-categorias-lista').innerHTML = ranking.map(([cat, valor], i) => {
     const pct = totalDespesas > 0 ? Math.round((valor / totalDespesas) * 100) : 0;
     return `
       <div style="margin-bottom:8px;">
         <div style="display:flex; justify-content:space-between; font-size:0.8rem; margin-bottom:3px;">
-          <span>${empEscapar(cat)}</span>
+          <span><span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${window.corPizza ? corPizza(i) : '#a4402f'}; margin-right:6px; vertical-align:middle;"></span>${empEscapar(cat)}</span>
           <span style="font-weight:700;">${empFmt(valor)} <span style="color:#999; font-weight:400;">(${pct}%)</span></span>
         </div>
         <div style="background:#eee; border-radius:6px; height:6px; overflow:hidden;">
-          <div style="background:#a4402f; height:100%; width:${pct}%;"></div>
+          <div style="background:${window.corPizza ? corPizza(i) : '#a4402f'}; height:100%; width:${pct}%;"></div>
         </div>
       </div>
     `;
@@ -935,7 +946,7 @@ function empRenderCaixaLista(){
     return `<div class="emp-item">
       <div class="emp-item-info">
         <div class="emp-item-nome">${empEscapar(l.descricao)}</div>
-        <div class="emp-item-meta"><span class="emp-tag">${empEscapar(l.categoria)}</span> ${dataFmt}${temImposto ? ` · <span class="emp-tag alerta">imposto: ${empFmt(l.valor_imposto)}</span>` : ''}${l.eh_retirada_socio ? ` · <span class="emp-tag">🤵 pró-labore</span>` : ''}${tagPendente}</div>
+        <div class="emp-item-meta"><span class="emp-tag">${empEscapar(l.categoria)}</span> ${dataFmt}${temImposto ? ` · <span class="emp-tag alerta">imposto: ${empFmt(l.valor_imposto)}</span>` : ''}${l.eh_retirada_socio ? ` · <span class="emp-tag">🤵 pró-labore</span>` : ''}${l.natureza ? ` · <span class="emp-tag">${l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável'}</span>` : ''}${tagPendente}</div>
       </div>
       <div class="emp-item-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${empFmt(l.valor)}</div>
       ${pendente ? `<button type="button" class="emp-item-apagar" onclick="empMarcarComoPago('${l.id}')" title="Marcar como ${l.tipo === 'receita' ? 'recebido' : 'pago'}" style="color:#2e7d32;">✅</button>` : ''}
@@ -1159,7 +1170,8 @@ async function empAdicionarCaixa(){
   const btn = document.getElementById('emp-caixa-btn');
   btn.disabled = true; btn.textContent = 'Lançando...';
 
-  const { error } = await supabaseClientEmp.from('empresa_caixa').insert({
+  const naturezaLanc = naturezaDoLancamento(document.getElementById('emp-caixa-natureza').value, descricao, categoria);
+  let { error } = await supabaseClientEmp.from('empresa_caixa').insert({
     profissional_id: empEmpresaAtual,
     filial_id: empFilialAtual || null,
     tipo, categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'empresa', tipo) : null) || 'Outros', descricao, valor,
@@ -1167,8 +1179,20 @@ async function empAdicionarCaixa(){
     eh_retirada_socio: ehRetiradaSocio,
     status_pagamento: ehPendente ? 'pendente' : 'pago',
     data_vencimento: ehPendente ? dataVencimento : null,
-    cliente_id: clienteId, fornecedor_id: fornecedorId, colaborador_id: colaboradorId
+    cliente_id: clienteId, fornecedor_id: fornecedorId, colaborador_id: colaboradorId,
+    ...(naturezaLanc ? { natureza: naturezaLanc } : {})
   });
+  // Banco sem a coluna "natureza" ainda (falta o sql/natureza-lancamentos.sql): lança sem ela
+  if(error && naturezaLanc && /natureza|column|schema/i.test(error.message)){
+    ({ error } = await supabaseClientEmp.from('empresa_caixa').insert({
+      profissional_id: empEmpresaAtual, filial_id: empFilialAtual || null,
+      tipo, categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'empresa', tipo) : null) || 'Outros', descricao, valor,
+      valor_imposto: (valorImposto && valorImposto > 0) ? valorImposto : null, eh_retirada_socio: ehRetiradaSocio,
+      status_pagamento: ehPendente ? 'pendente' : 'pago', data_vencimento: ehPendente ? dataVencimento : null,
+      cliente_id: clienteId, fornecedor_id: fornecedorId, colaborador_id: colaboradorId
+    }));
+  }
+  if(!error) document.getElementById('emp-caixa-natureza').value = '';
 
   btn.disabled = false; btn.textContent = 'Lançar';
   if(error){ alert('Erro ao lançar: ' + error.message); return; }
@@ -2884,7 +2908,9 @@ async function empEnviarContabilidadeEmail(){
 
 function empPeriodoParaDatas(periodo){
   const hoje = new Date();
-  const fmt = d => d.toISOString().slice(0, 10);
+  // Data no fuso do aparelho (antes usava UTC: depois das 21h, "hoje" já
+  // virava o dia seguinte e o relatório vinha zerado)
+  const fmt = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   if(periodo === 'hoje') return { inicio: fmt(hoje), fim: fmt(hoje), rotulo: 'Hoje' };
   if(periodo === 'semana'){
     const inicio = new Date(hoje); inicio.setDate(inicio.getDate() - 6);
@@ -2894,6 +2920,13 @@ function empPeriodoParaDatas(periodo){
     const di = document.getElementById('emp-rel-data-inicio').value;
     const dfim = document.getElementById('emp-rel-data-fim').value;
     if(!di || !dfim) return null;
+    // Datas trocadas (início depois do fim, ex: 09/12 a 09/11): inverte em
+    // vez de buscar um período impossível e mostrar tudo zerado
+    if(di > dfim){
+      document.getElementById('emp-rel-data-inicio').value = dfim;
+      document.getElementById('emp-rel-data-fim').value = di;
+      return { inicio: dfim, fim: di, rotulo: 'Período personalizado (datas ajustadas: a primeira é o início)' };
+    }
     return { inicio: di, fim: dfim, rotulo: 'Período personalizado' };
   }
   // 'mes' (padrão) — mês corrente inteiro.

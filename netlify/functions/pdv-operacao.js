@@ -52,6 +52,12 @@ async function tokenMpDaLoja(SUPABASE_URL, headers, profissionalId){
     return d.access_token;
   } catch (e) { console.error('renovar token MP da loja', e); return null; }
 }
+// Data de hoje no horário do Brasil (o servidor roda em UTC: depois das 21h
+// a venda caía no dia seguinte e sumia do "Hoje" e do relatório)
+function dataHojeBR(){
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+}
+
 async function pagamentoPixMp(token, paymentId){
   const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: `Bearer ${token}` } });
   return r.ok ? r.json() : null;
@@ -200,7 +206,7 @@ exports.handler = async function (event) {
 
     // ---------- VENDAS DE HOJE (só desse caixa/terminal) ----------
     if (action === 'vendasHoje') {
-      const hoje = new Date().toISOString().slice(0, 10);
+      const hoje = dataHojeBR();
       const resp = await fetch(`${SUPABASE_URL}/rest/v1/empresa_pedidos?profissional_id=eq.${profissionalId}&caixa_pdv_id=eq.${caixaPdvId}&data=eq.${hoje}&select=id,valor_total,forma_pagamento,status,created_at,origem,nf_status,nf_erro,nf_url_danfe&order=created_at.desc&limit=50`, { headers });
       const data = resp.ok ? await resp.json() : [];
       return { statusCode: 200, body: JSON.stringify({ pedidos: data }) };
@@ -260,7 +266,7 @@ exports.handler = async function (event) {
 
       const pedidoResp = await fetch(`${SUPABASE_URL}/rest/v1/empresa_pedidos`, {
         method: 'POST', headers: { ...headers, Prefer: 'return=representation' },
-        body: JSON.stringify({ profissional_id: profissionalId, filial_id: filialId, caixa_pdv_id: caixaPdvId, cliente_id: clienteId, status: 'concluido', valor_total: valorTotal, forma_pagamento: formaPagamento, parcelas, cliente_cpf_cnpj: cpfCnpjCliente, origem: 'pdv' })
+        body: JSON.stringify({ profissional_id: profissionalId, filial_id: filialId, caixa_pdv_id: caixaPdvId, cliente_id: clienteId, status: 'concluido', valor_total: valorTotal, forma_pagamento: formaPagamento, parcelas, cliente_cpf_cnpj: cpfCnpjCliente, origem: 'pdv', data: dataHojeBR() })
       });
       const pedidoData = pedidoResp.ok ? await pedidoResp.json() : null;
       if (!pedidoResp.ok || !pedidoData || !pedidoData[0]) {
@@ -281,7 +287,7 @@ exports.handler = async function (event) {
         body: JSON.stringify({
           profissional_id: profissionalId, filial_id: filialId, caixa_pdv_id: caixaPdvId, tipo: 'receita', categoria: 'venda pdv',
           descricao: `Venda PDV (${caixaAtual.nome}, ${rotuloPagamento}) — ${itens.map(i => i.nome).join(', ')}`.slice(0, 200),
-          valor: valorTotal, forma_pagamento: formaPagamento, parcelas, status_pagamento: statusPagamento, cliente_id: clienteId, pedido_id: pedidoId
+          valor: valorTotal, forma_pagamento: formaPagamento, parcelas, status_pagamento: statusPagamento, cliente_id: clienteId, pedido_id: pedidoId, data: dataHojeBR()
         })
       });
 
@@ -410,7 +416,7 @@ exports.handler = async function (event) {
         method: 'POST', headers,
         body: JSON.stringify({
           profissional_id: profissionalId, filial_id: pedido.filial_id || null, caixa_pdv_id: pedido.caixa_pdv_id || null, tipo: 'despesa', categoria: 'cancelamento/devolução pdv',
-          descricao: 'Estorno da venda PDV cancelada/devolvida', valor: pedido.valor_total, cliente_id: pedido.cliente_id, pedido_id: pedido.id
+          descricao: 'Estorno da venda PDV cancelada/devolvida', valor: pedido.valor_total, cliente_id: pedido.cliente_id, pedido_id: pedido.id, data: dataHojeBR()
         })
       });
 

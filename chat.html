@@ -1335,7 +1335,7 @@ async function atualizarPresencaOnline(){
 async function pessoaEstaOnline(userId){
   const { data } = await supabaseClientChat.from('presenca_usuarios').select('atualizado_em').eq('user_id', userId).maybeSingle();
   if(!data) return false;
-  const segundosDesdeUltimaAtualizacao = (Date.now() - new Date(data.atualizado_em).getTime()) / 1000;
+  const segundosDesdeUltimaAtualizacao = (Date.now() - dataDoServidorChat(data.atualizado_em).getTime()) / 1000;
   return segundosDesdeUltimaAtualizacao < 30; // considera "online" se atualizou nos últimos 30s
 }
 
@@ -1610,7 +1610,7 @@ async function carregarListaConversas(){
   // buscas se, por exemplo, a pessoa conversar com a própria empresa)
   const mapaConversas = {};
   [...(comoParticipante || []), ...comoEmpresa].forEach(c => { mapaConversas[c.id] = c; });
-  const data = Object.values(mapaConversas).sort((a, b) => new Date(b.ultima_mensagem_em) - new Date(a.ultima_mensagem_em));
+  const data = Object.values(mapaConversas).sort((a, b) => dataDoServidorChat(b.ultima_mensagem_em) - dataDoServidorChat(a.ultima_mensagem_em));
   const error = erro1 && comoEmpresa.length === 0 ? erro1 : null;
 
   if(error || !data || data.length === 0){
@@ -1712,9 +1712,19 @@ function atualizarBadgeNavConversas(total){
   else badge.style.display = 'none';
 }
 
+// O banco guarda a hora em UTC sem dizer o fuso ("2026-12-09T21:20:00").
+// O navegador lia isso como hora daqui e mostrava 3 horas a mais (mensagem
+// das 18:20 aparecia 21:20). Sem fuso no texto = é UTC.
+function dataDoServidorChat(valor){
+  if(!valor) return new Date(NaN);
+  if(valor instanceof Date) return valor;
+  const t = String(valor).trim().replace(' ', 'T');
+  return new Date(/([zZ]|[+-]\d{2}:?\d{2})$/.test(t) ? t : t + 'Z');
+}
+
 function formatarHoraOuDataChat(dataStr){
   if(!dataStr) return '';
-  const data = new Date(dataStr);
+  const data = dataDoServidorChat(dataStr);
   const agora = new Date();
   const mesmoDay = data.toDateString() === agora.toDateString();
   if(mesmoDay) return data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -2412,7 +2422,7 @@ function adicionarBolhaMensagem(m){
   }
   const container = document.getElementById('chat-mensagens');
   const minha = m.remetente_user_id === currentUserChat.id;
-  const hora = new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const hora = dataDoServidorChat(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const ehInterativa = m.tipo === 'menu_interativo' || m.tipo === 'formulario_endereco';
   const podeOuvir = m.tipo === 'texto' || (m.tipo === 'audio' && (m.texto || '').trim());
   const ehMinhaLocalizacaoAoVivoAtiva = minha && m.tipo === 'localizacao' && m.id === _msgIdLocalizacaoTempoRealChat;
