@@ -385,7 +385,7 @@ function initPdv(){
 
 async function pdvEntrarComCodigo(){
   const empresaId = document.getElementById('pdv-gate-empresa').value.trim();
-  const codigo = document.getElementById('pdv-gate-codigo').value.trim().toUpperCase();
+  const codigo = document.getElementById('pdv-gate-codigo').value.toUpperCase().replace(/\s+/g, '').replace(/O/g, '0');
   const msg = document.getElementById('pdv-gate-msg');
   if(!empresaId || !codigo){ msg.textContent = 'Preenche os dois campos.'; return; }
 

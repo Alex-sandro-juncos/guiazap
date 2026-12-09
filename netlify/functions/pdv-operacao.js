@@ -34,7 +34,10 @@ exports.handler = async function (event) {
     }
 
     const body = JSON.parse(event.body || '{}');
-    const { action, profissionalId, codigoAcesso } = body;
+    const { action, profissionalId } = body;
+    // Código do caixa é hexadecimal (0-9 e A-F): tira espaço e troca a letra
+    // O pelo zero, que é o erro mais comum de quem digita/fala o código
+    const codigoAcesso = String(body.codigoAcesso || '').toUpperCase().replace(/\s+/g, '').replace(/O/g, '0');
     if (!action || !profissionalId || !codigoAcesso) {
       return { statusCode: 400, body: JSON.stringify({ error: 'action, profissionalId e codigoAcesso são obrigatórios' }) };
     }
@@ -65,7 +68,7 @@ exports.handler = async function (event) {
     const caixaAtual = caixasAtivos.find(c => c.codigo_acesso_hash && hashCodigoAcesso(codigoAcesso, profissionalId, c.id) === c.codigo_acesso_hash);
 
     if (!caixaAtual) {
-      return { statusCode: 401, body: JSON.stringify({ error: caixasAtivos.length ? 'Código de acesso incorreto.' : 'Nenhum caixa configurado pra essa empresa ainda — peça pro dono criar um em Estoque > Caixas/PDV.' }) };
+      return { statusCode: 401, body: JSON.stringify({ error: caixasAtivos.length ? 'Código de acesso incorreto. O código só aparece uma vez, quando o caixa é criado — se perdeu ou não bate, o dono gera um novo em Gerenciar empresa > quadro "Caixas / PDV" > botão 🔑 do caixa, e abre pelo link pronto.' : 'Nenhum caixa ativo nessa empresa — peça pro dono criar um em Gerenciar empresa > quadro "Caixas / PDV".' }) };
     }
     const caixaPdvId = caixaAtual.id;
 
