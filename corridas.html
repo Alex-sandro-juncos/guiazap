@@ -331,7 +331,13 @@ function renderizarCorridas(){
 
 async function responderCorrida(corridaId, palavra){
   const corrida = todasCorridas.find(c => c.id === corridaId);
-  if(!corrida || !corrida.conversa_id) return;
+  if(!corrida) return;
+  // Corrida sem conversa no Papo (chamada pela loja em "Entregadores do
+  // GuiaZap"): quem responde é o servidor. Antes o botão não fazia nada.
+  if(!corrida.conversa_id){
+    if(palavra === 'aceito' || palavra === 'recuso') return _responderCorridaServidor(corridaId, palavra === 'aceito' ? 'aceitar' : 'recusar');
+    return;
+  }
 
   // Se essa resposta está encerrando a entrega (código de confirmação ou
   // "entreguei"), para de compartilhar localização — não faz sentido
@@ -364,7 +370,65 @@ async function confirmarEntregaFrete(corridaId){
 async function confirmarEntregaComCodigo(corridaId){
   const codigo = prompt('Digite o código de confirmação que a pessoa te passou:');
   if(!codigo || !codigo.trim()) return;
+  const corrida = todasCorridas.find(c => c.id === corridaId);
+  if(corrida && !corrida.conversa_id && corrida.pedido_id){
+    // Sem conversa: o banco confere o código e conclui o pedido; depois a corrida vira "entregue"
+    const { data: resultado, error } = await supabaseClientCorridas.rpc('confirmar_entrega_pedido', { p_pedido: corrida.pedido_id, p_codigo: codigo.trim() });
+    if(error){ _avisoCorridas('⚠️ Erro ao confirmar: ' + error.message, '#a4402f'); return; }
+    const ok = resultado === true || (resultado && (resultado.ok === true || resultado.sucesso === true));
+    if(!ok){ _avisoCorridas('❌ Código não confere. ' + (resultado && (resultado.erro || resultado.error || resultado.mensagem) ? (resultado.erro || resultado.error || resultado.mensagem) : 'Confere com o cliente.'), '#a4402f'); return; }
+    await _responderCorridaServidor(corridaId, 'finalizar');
+    return;
+  }
   await responderCorrida(corridaId, codigo.trim());
+}
+
+async function _responderCorridaServidor(corridaId, acao){
+  const textos = { aceitar: '⏳ Aceitando…', recusar: '⏳ Recusando…', finalizar: '⏳ Finalizando…' };
+  _avisoCorridas(textos[acao], '#555');
+  try{
+    const { data: { session } } = await supabaseClientCorridas.auth.getSession();
+    const r = await fetch('/.netlify/functions/responder-corrida-entregador', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
+      body: JSON.stringify({ corridaId, acao })
+    });
+    const data = await r.json().catch(() => ({}));
+    if(!r.ok || !data.ok){
+      _avisoCorridas('⚠️ ' + (data.error || 'Não deu certo. Tenta de novo.'), '#a4402f');
+      carregarCorridas();
+      return false;
+    }
+    if(acao === 'aceitar'){
+      _avisoCorridas('✅ Corrida aceita! Ela está em "Em andamento" — toque em Ver rota.', '#166534');
+      trocarAbaCorridas('andamento');
+    } else if(acao === 'recusar'){
+      _avisoCorridas('Corrida recusada.', '#555');
+    } else {
+      _avisoCorridas('🏁 Entrega confirmada! Valeu.', '#166534');
+    }
+    await carregarCorridas();
+    return true;
+  }catch(e){
+    _avisoCorridas('⚠️ Sem conexão. Tenta de novo.', '#a4402f');
+    return false;
+  }
+}
+
+function _avisoCorridas(texto, cor){
+  let el = document.getElementById('aviso-corridas-topo');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'aviso-corridas-topo';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed; left:12px; right:12px; top:12px; z-index:4000; padding:14px 16px; border-radius:14px; color:#fff; font-weight:700; font-size:0.95rem; box-shadow:0 6px 24px rgba(0,0,0,0.3);';
+    document.body.appendChild(el);
+  }
+  el.style.background = cor || '#333';
+  el.textContent = texto;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { if(el.parentNode) el.remove(); }, 5000);
+  if(typeof _vozCorridasAtiva !== 'undefined' && _vozCorridasAtiva && typeof falarVozCorridas === 'function' && !/^⏳/.test(texto)) falarVozCorridas(texto.replace(/^[^\wÀ-ú]+/, ''));
 }
 
 // ---------- MODO VOZ (aceitar/recusar de mãos livres, útil em cima da moto/carro) ----------
