@@ -199,7 +199,7 @@
       <div class="emp-card-total despesa"><div class="emp-label">Despesas</div><div class="emp-valor" id="emp-caixa-despesa">R$ 0,00</div></div>
       <div class="emp-card-total saldo"><div class="emp-label">Saldo</div><div class="emp-valor" id="emp-caixa-saldo">R$ 0,00</div></div>
     </div>
-    <div class="emp-card-total despesa" id="emp-card-total-impostos" style="display:none; margin-bottom:8px;"><div class="emp-label">Impostos no período (lançados)</div><div class="emp-valor" id="emp-caixa-imposto-total">R$ 0,00</div></div>
+    <div class="emp-card-total despesa" id="emp-card-total-impostos" style="display:none; margin-bottom:8px;"><div class="emp-label">Impostos no período (lançados)</div><div class="emp-valor" id="emp-caixa-imposto-total">R$ 0,00</div><div id="emp-caixa-imposto-detalhe" style="text-align:left; margin-top:8px; font-size:0.82rem;"></div></div>
     <div class="emp-card-total despesa" id="emp-card-total-retiradas" style="display:none; margin-bottom:16px;"><div class="emp-label">Retiradas de sócio (pró-labore) — fora da despesa operacional</div><div class="emp-valor" id="emp-caixa-retiradas-total">R$ 0,00</div></div>
     <div class="emp-totais" id="emp-card-contas-pendentes" style="display:none; margin-bottom:16px;">
       <div class="emp-card-total receita"><div class="emp-label">A receber</div><div class="emp-valor" id="emp-caixa-a-receber-total">R$ 0,00</div></div>
@@ -260,10 +260,61 @@
       </div>
       <div class="emp-linha">
         <input type="text" id="emp-caixa-descricao" placeholder="Descrição">
-        <input type="text" id="emp-caixa-valor" placeholder="Valor" inputmode="decimal">
+        <input type="text" id="emp-caixa-valor" placeholder="Valor" inputmode="decimal" oninput="if(document.getElementById('emp-caixa-tem-imposto').checked) empCalcImposto()">
       </div>
-      <div class="emp-linha">
-        <input type="text" id="emp-caixa-imposto" placeholder="Imposto embutido (opcional, ex: 45,00)" inputmode="decimal">
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.85rem; color:#333; margin:2px 0 8px;">
+        <input type="checkbox" id="emp-caixa-tem-imposto" style="width:auto;" onchange="empAlternarImposto()">
+        🧾 Tem imposto (qual, quantos % e sobre o quê)
+      </label>
+      <div id="emp-imposto-bloco" style="display:none; background:#faf3f1; border:1px solid #ecd6d0; border-radius:12px; padding:10px; margin:0 0 10px;">
+        <div class="emp-linha">
+          <select id="emp-imposto-tipo" aria-label="Tipo de imposto" onchange="empImpostoTrocouTipo()">
+            <option value="">Qual imposto?</option>
+            <optgroup label="Sobre vendas / faturamento">
+              <option value="das">Simples Nacional (DAS)</option>
+              <option value="das_mei">DAS do MEI</option>
+              <option value="icms">ICMS (mercadoria)</option>
+              <option value="iss">ISS (serviço)</option>
+              <option value="pis">PIS</option>
+              <option value="cofins">COFINS</option>
+              <option value="ipi">IPI (indústria)</option>
+              <option value="cbs_ibs">CBS / IBS (reforma tributária)</option>
+            </optgroup>
+            <optgroup label="Sobre salários / folha">
+              <option value="inss_patronal">INSS da empresa (patronal)</option>
+              <option value="inss_funcionario">INSS descontado do funcionário</option>
+              <option value="fgts">FGTS</option>
+              <option value="irrf_salario">IR retido do salário (IRRF)</option>
+              <option value="inss_prolabore">INSS do pró-labore</option>
+            </optgroup>
+            <optgroup label="Sobre o lucro">
+              <option value="irpj">IRPJ (imposto de renda da empresa)</option>
+              <option value="csll">CSLL</option>
+            </optgroup>
+            <optgroup label="Outros">
+              <option value="iptu">IPTU</option>
+              <option value="ipva">IPVA</option>
+              <option value="taxas">Taxas / alvará / licenças</option>
+              <option value="outro">Outro imposto</option>
+            </optgroup>
+          </select>
+        </div>
+        <div id="emp-imposto-dica" style="font-size:0.76rem; color:#7a4a3f; margin:-2px 0 8px;"></div>
+        <div class="emp-linha">
+          <select id="emp-imposto-sobre" aria-label="O imposto é sobre o quê" onchange="empImpostoTrocouSobre()">
+            <option value="lancamento">% sobre o valor deste lançamento</option>
+            <option value="outro_valor">% sobre outro valor (faturamento, folha, lucro…)</option>
+            <option value="proprio">Este lançamento É o pagamento do imposto</option>
+          </select>
+        </div>
+        <div class="emp-linha" id="emp-imposto-base-linha" style="display:none;">
+          <input type="text" id="emp-imposto-base" placeholder="Valor base (ex: faturamento do mês)" inputmode="decimal" oninput="empCalcImposto('base')">
+        </div>
+        <div class="emp-linha">
+          <input type="text" id="emp-imposto-aliquota" placeholder="% (ex: 6)" inputmode="decimal" oninput="empCalcImposto('aliquota')">
+          <input type="text" id="emp-caixa-imposto" placeholder="Valor do imposto (R$)" inputmode="decimal" oninput="empCalcImposto('valor')">
+        </div>
+        <div id="emp-imposto-resumo" style="font-size:0.82rem; color:#7a2f22;"></div>
       </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:#555; margin:-2px 0 8px;">
         <input type="checkbox" id="emp-caixa-retirada-socio" style="width:auto;">
@@ -655,8 +706,165 @@ function empEscapar(str){
   return d.innerHTML;
 }
 function empFmt(v){
-  return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+// ============ IMPOSTOS: qual, quantos % e sobre o quê ============
+// Só registra o que a pessoa informa (ou o que a % dá) — as dicas de
+// alíquota são referência geral; o certo de cada empresa é com o contador.
+var EMP_IMPOSTOS = {
+  das: { nome: 'Simples (DAS)', dica: 'Sobre o faturamento do mês. A % depende do anexo e da faixa (começa em 4% no comércio).', sobre: 'outro_valor' },
+  das_mei: { nome: 'DAS MEI', dica: 'Valor fixo por mês (INSS + ICMS/ISS). Marca "é o pagamento do imposto".', sobre: 'proprio' },
+  icms: { nome: 'ICMS', dica: 'Sobre a venda de mercadoria. A % varia por estado e por produto.' },
+  iss: { nome: 'ISS', dica: 'Sobre o serviço prestado. De 2% a 5%, depende da cidade.' },
+  pis: { nome: 'PIS', dica: 'Sobre o faturamento: 0,65% (lucro presumido) ou 1,65% (lucro real).', sobre: 'outro_valor' },
+  cofins: { nome: 'COFINS', dica: 'Sobre o faturamento: 3% (lucro presumido) ou 7,6% (lucro real).', sobre: 'outro_valor' },
+  ipi: { nome: 'IPI', dica: 'Só pra indústria. A % depende do produto (tabela TIPI).' },
+  cbs_ibs: { nome: 'CBS/IBS', dica: 'Impostos novos da reforma tributária, entrando aos poucos a partir de 2026.' },
+  inss_patronal: { nome: 'INSS patronal', dica: 'Fora do Simples, em geral 20% sobre a folha de salários.', aliquota: 20, sobre: 'outro_valor' },
+  inss_funcionario: { nome: 'INSS do funcionário', dica: 'Descontado do salário, de 7,5% a 14% conforme a faixa.' },
+  fgts: { nome: 'FGTS', dica: '8% sobre o salário (2% pra jovem aprendiz).', aliquota: 8 },
+  irrf_salario: { nome: 'IRRF salário', dica: 'Retido do salário pela tabela do IR — varia conforme o valor.' },
+  inss_prolabore: { nome: 'INSS pró-labore', dica: '11% sobre o pró-labore do sócio.', aliquota: 11 },
+  irpj: { nome: 'IRPJ', dica: '15% sobre o lucro (+10% sobre o que passar de R$ 20 mil/mês).', aliquota: 15, sobre: 'outro_valor' },
+  csll: { nome: 'CSLL', dica: '9% sobre o lucro (na maioria das empresas).', aliquota: 9, sobre: 'outro_valor' },
+  iptu: { nome: 'IPTU', dica: 'Valor do carnê da prefeitura.', sobre: 'proprio' },
+  ipva: { nome: 'IPVA', dica: 'Valor do carnê do veículo.', sobre: 'proprio' },
+  taxas: { nome: 'Taxas', dica: 'Alvará, bombeiros, licenças — valor do boleto.', sobre: 'proprio' },
+  outro: { nome: 'Outro imposto', dica: '' }
+};
+var empImpostoUltimo = null;
+
+function empAlternarImposto(){
+  const ligado = document.getElementById('emp-caixa-tem-imposto').checked;
+  document.getElementById('emp-imposto-bloco').style.display = ligado ? '' : 'none';
+  if(ligado) empCalcImposto();
+}
+
+function empImpostoTrocouTipo(){
+  const t = EMP_IMPOSTOS[document.getElementById('emp-imposto-tipo').value];
+  document.getElementById('emp-imposto-dica').textContent = t && t.dica ? '💡 ' + t.dica + ' Confirme com seu contador.' : '';
+  if(t && t.sobre){ document.getElementById('emp-imposto-sobre').value = t.sobre; empImpostoTrocouSobre(true); }
+  const campoAliq = document.getElementById('emp-imposto-aliquota');
+  if(t && t.aliquota && !campoAliq.value){ campoAliq.value = String(t.aliquota).replace('.', ','); empImpostoUltimo = 'aliquota'; }
+  // Se o lançamento é o pagamento de um imposto, sugere a categoria "Impostos"
+  const cat = document.getElementById('emp-caixa-categoria');
+  if(t && document.getElementById('emp-imposto-sobre').value === 'proprio' && !cat.value) cat.value = 'Impostos';
+  empCalcImposto();
+}
+
+function empImpostoTrocouSobre(semCalc){
+  const sobre = document.getElementById('emp-imposto-sobre').value;
+  document.getElementById('emp-imposto-base-linha').style.display = sobre === 'outro_valor' ? '' : 'none';
+  const proprio = sobre === 'proprio';
+  document.getElementById('emp-imposto-aliquota').style.display = proprio ? 'none' : '';
+  document.getElementById('emp-caixa-imposto').style.display = proprio ? 'none' : '';
+  if(proprio){
+    const cat = document.getElementById('emp-caixa-categoria');
+    if(!cat.value) cat.value = 'Impostos';
+    document.getElementById('emp-caixa-tipo').value = 'despesa';
+  }
+  if(semCalc !== true) empCalcImposto();
+}
+
+function empBaseImposto(){
+  const sobre = document.getElementById('emp-imposto-sobre').value;
+  if(sobre === 'outro_valor') return empParseValor(document.getElementById('emp-imposto-base').value);
+  return empParseValor(document.getElementById('emp-caixa-valor').value);
+}
+
+function empCalcImposto(origem){
+  if(origem) empImpostoUltimo = origem;
+  const resumo = document.getElementById('emp-imposto-resumo');
+  if(!resumo) return;
+  const sobre = document.getElementById('emp-imposto-sobre').value;
+  const nomeT = (EMP_IMPOSTOS[document.getElementById('emp-imposto-tipo').value] || {}).nome || 'Imposto';
+  if(sobre === 'proprio'){
+    const v = empParseValor(document.getElementById('emp-caixa-valor').value);
+    resumo.innerHTML = v ? `${empEscapar(nomeT)}: <b>${empFmt(v)}</b> (o valor deste lançamento)` : 'Coloca o valor pago lá em cima, no campo Valor.';
+    return;
+  }
+  const base = empBaseImposto();
+  const campoAliq = document.getElementById('emp-imposto-aliquota');
+  const campoValor = document.getElementById('emp-caixa-imposto');
+  const aliq = empParseValor(campoAliq.value);
+  const valor = empParseValor(campoValor.value);
+  if(base && aliq != null && empImpostoUltimo !== 'valor'){
+    campoValor.value = (Math.round(base * aliq) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  } else if(base && valor && empImpostoUltimo === 'valor'){
+    campoAliq.value = (Math.round((valor / base) * 10000) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  }
+  const a2 = empParseValor(campoAliq.value), v2 = empParseValor(campoValor.value);
+  if(v2 && base) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b> = ${String(a2 != null ? a2 : '').replace('.', ',')}% sobre ${empFmt(base)}`;
+  else if(v2) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b>`;
+  else resumo.innerHTML = '<span style="color:#999;">Coloca a % (o valor sai sozinho) ou o valor do imposto (a % sai sozinha).</span>';
+}
+
+// Devolve { valor, colunas } pra salvar, ou null se não tem imposto
+function empDadosImposto(valorLanc){
+  const chk = document.getElementById('emp-caixa-tem-imposto');
+  if(!chk || !chk.checked) return null;
+  const tipo = document.getElementById('emp-imposto-tipo').value || null;
+  const sobre = document.getElementById('emp-imposto-sobre').value;
+  if(sobre === 'proprio'){
+    if(!valorLanc) return null;
+    return { valor: valorLanc, colunas: { imposto_tipo: tipo || 'outro', imposto_sobre: 'proprio' } };
+  }
+  const base = empBaseImposto();
+  let aliq = empParseValor(document.getElementById('emp-imposto-aliquota').value);
+  let valor = empParseValor(document.getElementById('emp-caixa-imposto').value);
+  if(!valor && base && aliq) valor = Math.round(base * aliq) / 100;
+  if(!valor || valor <= 0) return null;
+  if(aliq == null && base) aliq = Math.round((valor / base) * 10000) / 100;
+  return { valor, colunas: {
+    imposto_tipo: tipo,
+    imposto_sobre: sobre,
+    ...(aliq != null ? { imposto_aliquota: aliq } : {}),
+    ...(base ? { imposto_base: base } : {})
+  } };
+}
+
+function empLimparImposto(){
+  const chk = document.getElementById('emp-caixa-tem-imposto');
+  if(!chk) return;
+  chk.checked = false;
+  ['emp-imposto-tipo', 'emp-imposto-base', 'emp-imposto-aliquota', 'emp-caixa-imposto'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  document.getElementById('emp-imposto-sobre').value = 'lancamento';
+  document.getElementById('emp-imposto-dica').textContent = '';
+  document.getElementById('emp-imposto-resumo').innerHTML = '';
+  empImpostoUltimo = null;
+  empImpostoTrocouSobre(true);
+  empAlternarImposto();
+}
+
+function empTextoImpostoLanc(l){
+  const nome = l.imposto_tipo ? ((EMP_IMPOSTOS[l.imposto_tipo] || {}).nome || 'imposto') : 'imposto';
+  if(l.imposto_sobre === 'proprio') return '🧾 ' + empEscapar(nome);
+  let txt = empEscapar(nome) + ': ' + empFmt(l.valor_imposto);
+  if(l.imposto_aliquota != null && l.imposto_aliquota !== '') txt += ' (' + String(Number(l.imposto_aliquota)).replace('.', ',') + '%' + (l.imposto_base && l.imposto_sobre === 'outro_valor' ? ' de ' + empFmt(l.imposto_base) : '') + ')';
+  return txt;
+}
+
+function empRenderDetalheImpostos(total, totalReceita){
+  const el = document.getElementById('emp-caixa-imposto-detalhe');
+  if(!el) return;
+  const grupos = {};
+  empCaixaLancamentos.filter(l => Number(l.valor_imposto || 0) > 0).forEach(l => {
+    const k = l.imposto_tipo || '_sem';
+    const g = grupos[k] = grupos[k] || { valor: 0, base: 0, temBase: true };
+    g.valor += Number(l.valor_imposto);
+    if(l.imposto_base) g.base += Number(l.imposto_base);
+    else if(l.imposto_sobre === 'lancamento' || (!l.imposto_sobre && l.valor)) g.base += Number(l.valor);
+    else g.temBase = false;
+  });
+  const linhas = Object.entries(grupos).sort((a, b) => b[1].valor - a[1].valor).map(([k, g]) => {
+    const nome = k === '_sem' ? 'Sem tipo informado' : ((EMP_IMPOSTOS[k] || {}).nome || k);
+    const pct = g.temBase && g.base > 0 && k !== '_sem' ? ` <span style="color:#999;">(${(g.valor / g.base * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}% sobre ${empFmt(g.base)})</span>` : '';
+    return `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-top:1px dashed #eee;"><span>${empEscapar(nome)}${pct}</span><b>${empFmt(g.valor)}</b></div>`;
+  }).join('');
+  const sobreReceita = totalReceita > 0 ? `<div style="color:#7a2f22; margin-top:6px;">Impostos = <b>${(total / totalReceita * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b> das receitas do período</div>` : '';
+  el.innerHTML = linhas + sobreReceita;
+}
+
 function empParseValor(texto){
   const limpo = (texto || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const n = parseFloat(limpo);
@@ -861,6 +1069,7 @@ function empRenderCaixaTotais(){
   if(totalImposto > 0){
     cardImposto.style.display = 'block';
     document.getElementById('emp-caixa-imposto-total').textContent = empFmt(totalImposto);
+    empRenderDetalheImpostos(totalImposto, totalReceita);
   } else {
     cardImposto.style.display = 'none';
   }
@@ -946,7 +1155,7 @@ function empRenderCaixaLista(){
     return `<div class="emp-item">
       <div class="emp-item-info">
         <div class="emp-item-nome">${empEscapar(l.descricao)}</div>
-        <div class="emp-item-meta"><span class="emp-tag">${empEscapar(l.categoria)}</span> ${dataFmt}${temImposto ? ` · <span class="emp-tag alerta">imposto: ${empFmt(l.valor_imposto)}</span>` : ''}${l.eh_retirada_socio ? ` · <span class="emp-tag">🤵 pró-labore</span>` : ''}${l.natureza ? ` · <span class="emp-tag">${l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável'}</span>` : ''}${tagPendente}</div>
+        <div class="emp-item-meta"><span class="emp-tag">${empEscapar(l.categoria)}</span> ${dataFmt}${temImposto ? ` · <span class="emp-tag alerta">${empTextoImpostoLanc(l)}</span>` : ''}${l.eh_retirada_socio ? ` · <span class="emp-tag">🤵 pró-labore</span>` : ''}${l.natureza ? ` · <span class="emp-tag">${l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável'}</span>` : ''}${tagPendente}</div>
       </div>
       <div class="emp-item-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${empFmt(l.valor)}</div>
       ${pendente ? `<button type="button" class="emp-item-apagar" onclick="empMarcarComoPago('${l.id}')" title="Marcar como ${l.tipo === 'receita' ? 'recebido' : 'pago'}" style="color:#2e7d32;">✅</button>` : ''}
@@ -1139,7 +1348,12 @@ async function empAnalisarFotosNota(){
     if(dados.cnpj_emitente) descricao += ` · CNPJ ${dados.cnpj_emitente}`;
     if(descricao) document.getElementById('emp-caixa-descricao').value = descricao.trim();
     if(dados.valor) document.getElementById('emp-caixa-valor').value = dados.valor;
-    if(dados.valor_imposto) document.getElementById('emp-caixa-imposto').value = dados.valor_imposto;
+    if(dados.valor_imposto){
+      document.getElementById('emp-caixa-tem-imposto').checked = true;
+      empAlternarImposto();
+      document.getElementById('emp-caixa-imposto').value = dados.valor_imposto;
+      empCalcImposto('valor');
+    }
 
     status.innerHTML = `<div style="padding:10px; background:#e8f5e9; border-radius:10px; font-size:0.8rem; color:#2a7a2a; margin-bottom:4px;">✅ Li a nota e preenchi o formulário abaixo — <b>confere os dados</b> (principalmente o valor) antes de clicar em "Lançar".</div>`;
     document.getElementById('emp-caixa-valor').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1156,7 +1370,8 @@ async function empAdicionarCaixa(){
   const categoria = document.getElementById('emp-caixa-categoria').value.trim();
   const descricao = document.getElementById('emp-caixa-descricao').value.trim();
   const valor = empParseValor(document.getElementById('emp-caixa-valor').value);
-  const valorImposto = empParseValor(document.getElementById('emp-caixa-imposto').value);
+  const impostoDet = empDadosImposto(valor);
+  const valorImposto = impostoDet ? impostoDet.valor : null;
   const ehRetiradaSocio = document.getElementById('emp-caixa-retirada-socio').checked;
   const ehPendente = document.getElementById('emp-caixa-pendente').checked;
   const dataVencimento = document.getElementById('emp-caixa-vencimento').value || null;
@@ -1180,8 +1395,21 @@ async function empAdicionarCaixa(){
     status_pagamento: ehPendente ? 'pendente' : 'pago',
     data_vencimento: ehPendente ? dataVencimento : null,
     cliente_id: clienteId, fornecedor_id: fornecedorId, colaborador_id: colaboradorId,
-    ...(naturezaLanc ? { natureza: naturezaLanc } : {})
+    ...(naturezaLanc ? { natureza: naturezaLanc } : {}),
+    ...(impostoDet ? impostoDet.colunas : {})
   });
+  // Banco sem as colunas de detalhe do imposto (falta o sql/empresa-impostos-detalhe.sql): lança só com o valor
+  if(error && impostoDet && /imposto_tipo|imposto_aliquota|imposto_base|imposto_sobre/i.test(error.message)){
+    ({ error } = await supabaseClientEmp.from('empresa_caixa').insert({
+      profissional_id: empEmpresaAtual, filial_id: empFilialAtual || null,
+      tipo, categoria: categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'empresa', tipo) : null) || 'Outros', descricao, valor,
+      valor_imposto: (valorImposto && valorImposto > 0) ? valorImposto : null, eh_retirada_socio: ehRetiradaSocio,
+      status_pagamento: ehPendente ? 'pendente' : 'pago', data_vencimento: ehPendente ? dataVencimento : null,
+      cliente_id: clienteId, fornecedor_id: fornecedorId, colaborador_id: colaboradorId,
+      ...(naturezaLanc ? { natureza: naturezaLanc } : {})
+    }));
+    if(!error) alert('Lançado com o valor do imposto. Qual imposto e a % não foram guardados — falta rodar o sql/empresa-impostos-detalhe.sql no Supabase.');
+  }
   // Banco sem a coluna "natureza" ainda (falta o sql/natureza-lancamentos.sql): lança sem ela
   if(error && naturezaLanc && /natureza|column|schema/i.test(error.message)){
     ({ error } = await supabaseClientEmp.from('empresa_caixa').insert({
@@ -1201,6 +1429,7 @@ async function empAdicionarCaixa(){
   document.getElementById('emp-caixa-descricao').value = '';
   document.getElementById('emp-caixa-valor').value = '';
   document.getElementById('emp-caixa-imposto').value = '';
+  empLimparImposto();
   document.getElementById('emp-caixa-retirada-socio').checked = false;
   document.getElementById('emp-caixa-pendente').checked = false;
   document.getElementById('emp-caixa-vencimento').value = '';
