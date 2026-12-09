@@ -234,6 +234,34 @@
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-descricao" placeholder="Descrição (ex: compra de adubo)">
       </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; margin:6px 0;">
+        <input type="checkbox" id="agro-novo-porqtd" style="width:20px; height:20px;" onchange="agroAlternarPorQtd()">
+        🧮 Por quantidade (litro de diesel, galão, saca, kg, tonelada…)
+      </label>
+      <div id="agro-qtd-bloco" style="display:none; background:#f3f8f1; border:1px solid #d6e8d0; border-radius:12px; padding:10px; margin:4px 0 8px;">
+        <div class="agro-form-linha">
+          <input type="text" id="agro-qtd-produto" list="agro-produtos-sugestoes" placeholder="Produto (ex: diesel, glifosato, ureia)" oninput="agroCalcPorQtd()">
+        </div>
+        <datalist id="agro-produtos-sugestoes"></datalist>
+        <div class="agro-form-linha">
+          <input type="text" id="agro-qtd-quantidade" placeholder="Quantidade" inputmode="decimal" oninput="agroCalcPorQtd('qtd')">
+          <select id="agro-qtd-unidade" aria-label="Unidade" onchange="agroCalcPorQtd()">
+            <option value="L">litros (L)</option>
+            <option value="galão">galões</option>
+            <option value="sc">sacas</option>
+            <option value="kg">quilos (kg)</option>
+            <option value="t">toneladas (t)</option>
+            <option value="big bag">big bags</option>
+            <option value="dose">doses</option>
+            <option value="cx">caixas</option>
+            <option value="un">unidades</option>
+          </select>
+        </div>
+        <div class="agro-form-linha">
+          <input type="text" id="agro-qtd-preco" placeholder="Preço por unidade (ex: 6,50)" inputmode="decimal" oninput="agroCalcPorQtd('preco')">
+        </div>
+        <div id="agro-qtd-resumo" style="font-size:0.85rem; color:#2f5a17; margin-top:4px;"></div>
+      </div>
       <div class="agro-form-linha">
         <input type="text" id="agro-novo-categoria" placeholder="Categoria (opcional)">
       </div>
@@ -254,6 +282,31 @@
       </div>
       <div class="agro-form-linha">
         <select id="agro-novo-talhao" aria-label="Talhão"><option value="">🗺️ Talhão (opcional — de qual área foi)</option></select>
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; margin:6px 0;">
+        <input type="checkbox" id="agro-novo-parcelado" style="width:20px; height:20px;" onchange="agroAlternarParcelado()">
+        💳 Parcelado (prestações / financiamento)
+      </label>
+      <div id="agro-parc-bloco" style="display:none; background:#f3f8f1; border:1px solid #d6e8d0; border-radius:12px; padding:10px; margin:4px 0 8px;">
+        <div class="agro-form-linha">
+          <input type="text" id="agro-parc-total" placeholder="Valor total (ex: 12.000,00)" inputmode="decimal" oninput="agroCalcParcelas('total')">
+          <input type="text" id="agro-parc-qtd" placeholder="Nº de parcelas" inputmode="numeric" oninput="agroCalcParcelas('qtd')">
+        </div>
+        <div class="agro-form-linha">
+          <input type="text" id="agro-parc-valor" placeholder="Valor da parcela" inputmode="decimal" oninput="agroCalcParcelas('parcela')">
+          <select id="agro-parc-periodo" aria-label="Parcelas mensais ou anuais" onchange="agroCalcParcelas()">
+            <option value="1">📆 Mensais</option>
+            <option value="6">🌾 Semestrais (por safra)</option>
+            <option value="12">🗓️ Anuais</option>
+          </select>
+        </div>
+        <label for="agro-parc-venc" style="display:block; font-size:0.8rem; color:#666; margin:4px 0;">⏰ Vencimento da 1ª parcela</label>
+        <input type="date" id="agro-parc-venc" aria-label="Vencimento da primeira parcela" onchange="agroCalcParcelas()" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; margin:8px 0 2px;">
+          <input type="checkbox" id="agro-parc-primeira-paga" style="width:18px; height:18px;" onchange="agroCalcParcelas()">
+          A 1ª parcela já foi paga (entrada)
+        </label>
+        <div id="agro-parc-resumo" style="font-size:0.82rem; color:#2f5a17; margin-top:6px;"></div>
       </div>
       <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; margin:6px 0;">
         <input type="checkbox" id="agro-novo-pendente" style="width:20px; height:20px;" onchange="document.getElementById('agro-novo-venc-linha').style.display = this.checked ? '' : 'none'">
@@ -300,6 +353,31 @@
       <button type="button" class="agro-btn-add" id="agro-btn-prod-add" onclick="agroAdicionarProducao()">Registrar</button>
     </div>
     <div id="agro-lista-producao"></div>
+
+    <div class="agro-form-add" style="margin-top:16px;">
+      <h3>🏬 Produto armazenado (cooperativa / cerealista)</h3>
+      <div class="agro-vazio" style="padding:0 0 8px; text-align:left; font-size:0.8rem;">Quanto você tem guardado e onde. Salvando o mesmo produto no mesmo lugar, o saldo é trocado pelo novo.</div>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-arm-produto" placeholder="Produto (ex: soja)">
+      </div>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-arm-quantidade" placeholder="Quantidade" inputmode="decimal">
+        <select id="agro-arm-unidade" aria-label="Unidade">
+          <option value="sc">sacas (60 kg)</option>
+          <option value="kg">quilos (kg)</option>
+          <option value="t">toneladas (t)</option>
+          <option value="@">arrobas (@)</option>
+          <option value="L">litros (L)</option>
+          <option value="un">unidades</option>
+        </select>
+      </div>
+      <div class="agro-form-linha">
+        <input type="text" id="agro-arm-local" list="agro-arm-locais" placeholder="Onde está (ex: Coamo, Cooperativa X)">
+      </div>
+      <datalist id="agro-arm-locais"></datalist>
+      <button type="button" class="agro-btn-add" id="agro-btn-arm-add" onclick="agroSalvarArmazenagem()">Salvar</button>
+    </div>
+    <div id="agro-lista-armazenagem"></div>
   </div>
 
   <div id="agro-secao-bens" style="display:none;">
@@ -436,7 +514,7 @@ function agroEscapar(str){
   return d.innerHTML;
 }
 function agroFmt(v){
-  return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function agroChaveDia(d){
   return d.toLocaleDateString('en-CA');
@@ -495,6 +573,8 @@ function agroTrocarPropriedade(){
   agroCarregarSafras().then(() => {
     agroCarregarLancamentos();
     agroCarregarProducao();
+    agroArmazenagem = null;
+    if(document.getElementById('agro-secao-producao').style.display !== 'none') agroCarregarArmazenagem();
     agroCarregarBens();
     agroTalhoes = [];
     agroCarregarTalhoes();
@@ -519,6 +599,7 @@ function agroTrocarSecao(secao){
   if(secao === 'equipe') agroCarregarEquipe();
   if(secao === 'talhoes') agroRenderResultadoTalhoes();
   if(secao === 'producao' && !agroProducoes.length) agroCarregarProducao();
+  if(secao === 'producao') agroCarregarArmazenagem();
   if(secao === 'bens' && !agroBens.length) agroCarregarBens();
   if(secao === 'talhoes' && !agroTalhoes.length) agroCarregarTalhoes();
   if(secao === 'documentos') agroCarregarDocumentos();
@@ -741,12 +822,12 @@ function agroRenderLista(){
   }
   container.innerHTML = agroLancamentos.map(l => {
     const dataFmt = new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR');
-    const qtd = l.quantidade ? ` · ${l.quantidade}${l.unidade || ''}` : '';
+    const qtd = l.quantidade ? ` · ${Number(l.quantidade).toLocaleString('pt-BR')} ${agroEscapar(l.unidade || '')}${l.preco_unitario ? ' × ' + agroFmt(l.preco_unitario) : ''}${l.produto && !String(l.descricao || '').toLowerCase().includes(String(l.produto).toLowerCase()) ? ' de ' + agroEscapar(l.produto) : ''}` : '';
     return `<div class="agro-lista-item">
       <div class="agro-lista-icone">${l.tipo === 'receita' ? '⬆️' : '⬇️'}</div>
       <div class="agro-lista-info">
         <div class="agro-lista-desc">${agroEscapar(l.descricao)}</div>
-        <div class="agro-lista-meta">${dataFmt}${(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) ? ' · ' + agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) : ''}${qtd}${l.maquina ? ' · 🚜 ' + agroEscapar(l.maquina) : ''}${l.horas ? ' · ' + Number(l.horas).toLocaleString('pt-BR') + ' h' : ''}${l.litros ? ' · ' + Number(l.litros).toLocaleString('pt-BR') + ' L' : ''}${l.natureza ? ' · ' + (l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável') : ''}</div>
+        <div class="agro-lista-meta">${dataFmt}${(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) ? ' · ' + agroEscapar(l.categoria || (window.categoriaAutomatica ? categoriaAutomatica(l.descricao, 'agro', l.tipo) : null)) : ''}${qtd}${l.maquina ? ' · 🚜 ' + agroEscapar(l.maquina) : ''}${l.horas ? ' · ' + Number(l.horas).toLocaleString('pt-BR') + ' h' : ''}${l.litros && !(l.quantidade && l.unidade === 'L') ? ' · ' + Number(l.litros).toLocaleString('pt-BR') + ' L' : ''}${l.natureza ? ' · ' + (l.natureza === 'fixa' ? '📌 fixa' : '🔀 variável') : ''}</div>
       </div>
       <div class="agro-lista-valor ${l.tipo}">${l.tipo === 'receita' ? '+' : '-'}${agroFmt(l.valor)}</div>
       <button type="button" class="agro-lista-apagar" onclick="agroApagarLancamento('${l.id}')" title="Apagar">🗑️</button>
@@ -886,9 +967,18 @@ async function agroAdicionarLancamento(){
   const tipo = document.getElementById('agro-novo-tipo').value;
   const valorTexto = document.getElementById('agro-novo-valor').value.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
   const valor = parseFloat(valorTexto);
-  const descricao = document.getElementById('agro-novo-descricao').value.trim();
+  let descricao = document.getElementById('agro-novo-descricao').value.trim();
   const categoria = document.getElementById('agro-novo-categoria').value.trim();
   const dataNegociacao = (document.getElementById('agro-novo-data') || {}).value || null;
+
+  const porQtd = agroDadosPorQtd();
+  if(porQtd && !descricao){
+    descricao = (tipo === 'receita' ? 'Venda de ' : 'Compra de ') + porQtd.produto;
+    document.getElementById('agro-novo-descricao').value = descricao;
+  }
+
+  const chkParc = document.getElementById('agro-novo-parcelado');
+  if(chkParc && chkParc.checked){ return agroAdicionarParcelado(tipo, descricao, categoria, dataNegociacao); }
 
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
   if(!descricao){ alert('Digita uma descrição curta.'); return; }
@@ -901,6 +991,7 @@ async function agroAdicionarLancamento(){
   Object.assign(extrasMaquina, agroExtrasLancamento());
   const naturezaLanc = naturezaDoLancamento(document.getElementById('agro-novo-natureza').value, descricao, categoria);
   if(naturezaLanc) extrasMaquina.natureza = naturezaLanc;
+  agroAplicarPorQtd(extrasMaquina, porQtd, descricao);
   const registro = {
     propriedade_id: agroPropriedadeAtual,
     safra_id: agroSafraAtual || null,
@@ -910,6 +1001,12 @@ async function agroAdicionarLancamento(){
     ...(dataNegociacao ? { data: dataNegociacao } : {})
   };
   let { error } = await supabaseClientAgro.from('agro_lancamentos').insert(Object.keys(extrasMaquina).length ? { ...registro, ...extrasMaquina } : registro);
+  // Banco ainda sem produto/quantidade/preço (falta o sql/agro-quantidade-armazenagem.sql): tenta sem eles
+  if(error && porQtd && /produto|quantidade|unidade|preco_unitario/i.test(error.message)){
+    ['produto', 'quantidade', 'unidade', 'preco_unitario'].forEach(k => delete extrasMaquina[k]);
+    ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(Object.keys(extrasMaquina).length ? { ...registro, ...extrasMaquina } : registro));
+    if(!error) alert('Lançado! Só a quantidade e o preço por unidade não foram guardados — falta rodar o sql/agro-quantidade-armazenagem.sql no Supabase.');
+  }
   // Banco ainda sem as colunas de máquina (falta o sql/agro-melhorias.sql): salva sem elas
   if(error && Object.keys(extrasMaquina).length && /maquina|horas|litros|talhao|status|vencimento|natureza|column|schema/i.test(error.message)){
     ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(registro));
@@ -930,9 +1027,380 @@ async function agroAdicionarLancamento(){
   ['agro-novo-maquina', 'agro-novo-horas', 'agro-novo-litros', 'agro-novo-talhao', 'agro-novo-vencimento'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
   const chkPend = document.getElementById('agro-novo-pendente');
   if(chkPend){ chkPend.checked = false; document.getElementById('agro-novo-venc-linha').style.display = 'none'; }
+  agroLimparParcelado();
+  agroLimparPorQtd();
   if(document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = dataDeHojeLocal();
   document.getElementById('agro-nota-ia-status').innerHTML = '';
   agroCarregarLancamentos();
+}
+
+// ============ POR QUANTIDADE (quantidade × preço por unidade) ============
+// Ex: 200 L de diesel a R$ 6,50 = R$ 1.300,00. O total vai pro campo Valor
+// (ou pro total do parcelado). Se a pessoa digitar o Valor e a quantidade,
+// o preço por unidade é calculado.
+var agroQtdUltimo = null;
+
+function agroAlternarPorQtd(){
+  const ligado = document.getElementById('agro-novo-porqtd').checked;
+  document.getElementById('agro-qtd-bloco').style.display = ligado ? '' : 'none';
+  if(ligado){ agroSugestoesProdutos(); agroCalcPorQtd(); }
+  else document.getElementById('agro-qtd-resumo').innerHTML = '';
+}
+
+function agroSugestoesProdutos(){
+  const dl = document.getElementById('agro-produtos-sugestoes');
+  if(!dl) return;
+  const base = ['Diesel', 'Gasolina', 'Arla 32', 'Glifosato', 'Atrazina', '2,4-D', 'Fungicida', 'Inseticida', 'Herbicida', 'Óleo mineral', 'Ureia', 'Adubo NPK', 'Cloreto de potássio', 'Calcário', 'Semente de soja', 'Semente de milho', 'Sal mineral', 'Ração'];
+  let usados = [];
+  try{ usados = (agroLancamentos || []).map(l => l.produto).filter(Boolean); }catch(e){}
+  const todos = Array.from(new Set(usados.concat(base)));
+  dl.innerHTML = todos.map(p => `<option value="${agroEscapar(p)}"></option>`).join('');
+}
+
+function agroDadosPorQtd(){
+  const chk = document.getElementById('agro-novo-porqtd');
+  if(!chk || !chk.checked) return null;
+  const produto = (document.getElementById('agro-qtd-produto').value || '').trim();
+  const quantidade = agroNumParc('agro-qtd-quantidade');
+  const unidade = document.getElementById('agro-qtd-unidade').value;
+  let preco = agroNumParc('agro-qtd-preco');
+  if(!produto && !quantidade) return null;
+  return { produto: produto || null, quantidade, unidade, preco };
+}
+
+function agroCalcPorQtd(origem){
+  if(origem) agroQtdUltimo = origem;
+  const qtd = agroNumParc('agro-qtd-quantidade');
+  const preco = agroNumParc('agro-qtd-preco');
+  const resumo = document.getElementById('agro-qtd-resumo');
+  const un = document.getElementById('agro-qtd-unidade').value;
+  const parcelado = (document.getElementById('agro-novo-parcelado') || {}).checked;
+  const campoValor = parcelado ? document.getElementById('agro-parc-total') : document.getElementById('agro-novo-valor');
+  if(qtd && preco){
+    const total = Math.round(qtd * preco * 100) / 100;
+    campoValor.value = agroFmtCampo(total);
+    if(parcelado) agroCalcParcelas('total');
+    resumo.innerHTML = `${qtd.toLocaleString('pt-BR')} ${agroEscapar(un)} × ${agroFmt(preco)} = <b>Total ${agroFmt(total)}</b>`;
+    return;
+  }
+  const valor = agroNumParc(parcelado ? 'agro-parc-total' : 'agro-novo-valor');
+  if(qtd && valor && !preco){
+    resumo.innerHTML = `${qtd.toLocaleString('pt-BR')} ${agroEscapar(un)} por ${agroFmt(valor)} = <b>${agroFmt(valor / qtd)} por ${agroEscapar(un)}</b>`;
+    return;
+  }
+  resumo.innerHTML = qtd || preco ? '<span style="color:#888;">Preenche a quantidade e o preço por unidade — o total vai pro Valor sozinho.</span>' : '';
+}
+
+// Coloca produto/quantidade/unidade/preço no registro. Se for litro de diesel
+// e a pessoa não preencheu "Litros de diesel", usa a quantidade.
+function agroAplicarPorQtd(destino, pq, descricao){
+  if(!pq) return;
+  if(pq.produto) destino.produto = pq.produto;
+  if(pq.quantidade){
+    destino.quantidade = pq.quantidade;
+    destino.unidade = pq.unidade;
+    let preco = pq.preco;
+    if(!preco){
+      const v = agroNumParc('agro-novo-valor') || agroNumParc('agro-parc-total');
+      if(v) preco = Math.round((v / pq.quantidade) * 100) / 100;
+    }
+    if(preco) destino.preco_unitario = preco;
+    const ehDiesel = /diesel|oleo diesel|óleo diesel|s10|s500/i.test((pq.produto || '') + ' ' + (descricao || ''));
+    if(pq.unidade === 'L' && ehDiesel && !destino.litros) destino.litros = pq.quantidade;
+  }
+}
+
+function agroLimparPorQtd(){
+  const chk = document.getElementById('agro-novo-porqtd');
+  if(!chk) return;
+  chk.checked = false;
+  ['agro-qtd-produto', 'agro-qtd-quantidade', 'agro-qtd-preco'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  document.getElementById('agro-qtd-unidade').value = 'L';
+  agroQtdUltimo = null;
+  agroAlternarPorQtd();
+}
+
+// ============ PRODUTO ARMAZENADO (cooperativa / cerealista) ============
+var agroArmazenagem = null;
+
+function agroNormTxt(t){
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+async function agroCarregarArmazenagem(){
+  const container = document.getElementById('agro-lista-armazenagem');
+  if(!container || !agroPropriedadeAtual) return;
+  if(!agroArmazenagem) container.innerHTML = '<div class="agro-vazio">Carregando...</div>';
+  const { data, error } = await supabaseClientAgro.from('agro_armazenagem').select('*').eq('propriedade_id', agroPropriedadeAtual).order('produto', { ascending: true });
+  if(error){
+    container.innerHTML = /relation|does not exist|schema/i.test(error.message)
+      ? '<div class="agro-vazio">Falta rodar o sql/agro-quantidade-armazenagem.sql no Supabase pra guardar o produto armazenado.</div>'
+      : '<div class="agro-vazio">Erro ao carregar: ' + agroEscapar(error.message) + '</div>';
+    return;
+  }
+  agroArmazenagem = data || [];
+  agroRenderArmazenagem();
+}
+
+function agroRenderArmazenagem(){
+  const container = document.getElementById('agro-lista-armazenagem');
+  const lista = (agroArmazenagem || []).filter(a => Number(a.quantidade) > 0);
+  const dl = document.getElementById('agro-arm-locais');
+  if(dl) dl.innerHTML = Array.from(new Set((agroArmazenagem || []).map(a => a.local))).map(l => `<option value="${agroEscapar(l)}"></option>`).join('');
+  if(!lista.length){
+    container.innerHTML = '<div class="agro-vazio">Nenhum produto armazenado ainda.</div>';
+    return;
+  }
+  // Agrupa por produto + unidade (soja em sacas não soma com soja em kg)
+  const grupos = {};
+  lista.forEach(a => {
+    const k = agroNormTxt(a.produto) + '|' + a.unidade;
+    (grupos[k] = grupos[k] || { produto: a.produto, unidade: a.unidade, total: 0, itens: [] });
+    grupos[k].total += Number(a.quantidade);
+    grupos[k].itens.push(a);
+  });
+  const fmtQ = n => Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  container.innerHTML = Object.values(grupos).map(g => `
+    <div class="agro-form-add" style="padding:12px;">
+      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px;">
+        <b style="font-size:1rem;">🌾 ${agroEscapar(g.produto)}</b>
+        <span style="font-weight:700; color:#2f5a17;">Total: ${fmtQ(g.total)} ${agroEscapar(g.unidade)}</span>
+      </div>
+      ${g.itens.map(a => `
+        <div style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:0.88rem;">
+          <span style="flex:1;">🏬 ${agroEscapar(a.local)}</span>
+          <span style="font-weight:600;">${fmtQ(a.quantidade)} ${agroEscapar(a.unidade)}</span>
+          <button type="button" class="agro-lista-apagar" onclick="agroEditarArmazenagem('${a.id}')" title="Mudar saldo">✏️</button>
+          <button type="button" class="agro-lista-apagar" onclick="agroApagarArmazenagem('${a.id}')" title="Apagar">🗑️</button>
+        </div>`).join('')}
+      ${g.itens.length > 1 ? `<div style="font-size:0.75rem; color:#888; margin-top:6px;">Em ${g.itens.length} lugares</div>` : ''}
+    </div>`).join('');
+}
+
+async function agroSalvarArmazenagem(){
+  const produto = document.getElementById('agro-arm-produto').value.trim();
+  const quantidade = agroNumParc('agro-arm-quantidade');
+  const unidade = document.getElementById('agro-arm-unidade').value;
+  const local = document.getElementById('agro-arm-local').value.trim();
+  if(!produto){ alert('Escreve o produto (ex: soja).'); return; }
+  if(!quantidade){ alert('Digita a quantidade.'); return; }
+  if(!local){ alert('Escreve onde está armazenado (ex: nome da cooperativa).'); return; }
+  const btn = document.getElementById('agro-btn-arm-add');
+  btn.disabled = true; btn.textContent = 'Salvando...';
+  const existente = (agroArmazenagem || []).find(a => agroNormTxt(a.produto) === agroNormTxt(produto) && agroNormTxt(a.local) === agroNormTxt(local) && a.unidade === unidade);
+  let error;
+  if(existente){
+    ({ error } = await supabaseClientAgro.from('agro_armazenagem').update({ quantidade, atualizado_em: new Date().toISOString() }).eq('id', existente.id));
+  } else {
+    ({ error } = await supabaseClientAgro.from('agro_armazenagem').insert({ propriedade_id: agroPropriedadeAtual, produto, quantidade, unidade, local }));
+  }
+  btn.disabled = false; btn.textContent = 'Salvar';
+  if(error){
+    alert(/relation|does not exist|schema/i.test(error.message) ? 'Falta rodar o sql/agro-quantidade-armazenagem.sql no Supabase.' : 'Erro ao salvar: ' + error.message);
+    return;
+  }
+  document.getElementById('agro-arm-produto').value = '';
+  document.getElementById('agro-arm-quantidade').value = '';
+  document.getElementById('agro-arm-local').value = '';
+  agroCarregarArmazenagem();
+}
+
+async function agroEditarArmazenagem(id){
+  const a = (agroArmazenagem || []).find(x => x.id === id);
+  if(!a) return;
+  const resp = prompt(`Novo saldo de ${a.produto} em ${a.local} (${a.unidade}):`, String(a.quantidade).replace('.', ','));
+  if(resp == null) return;
+  const n = parseFloat(String(resp).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.'));
+  if(!isFinite(n) || n < 0){ alert('Valor inválido.'); return; }
+  const { error } = await supabaseClientAgro.from('agro_armazenagem').update({ quantidade: n, atualizado_em: new Date().toISOString() }).eq('id', id);
+  if(error){ alert('Erro: ' + error.message); return; }
+  agroCarregarArmazenagem();
+}
+
+async function agroApagarArmazenagem(id){
+  if(!confirm('Apagar esse produto armazenado?')) return;
+  const { error } = await supabaseClientAgro.from('agro_armazenagem').delete().eq('id', id);
+  if(error){ alert('Erro: ' + error.message); return; }
+  agroCarregarArmazenagem();
+}
+
+// ============ PARCELADO ============
+// Lança uma compra/venda parcelada: cada parcela vira um lançamento "a pagar"
+// (ou "a receber") com o seu vencimento, e aparece em "Contas a pagar e a
+// receber". Quando paga, marca como pago lá e ela entra no caixa do dia.
+// Valor total ÷ parcelas = valor da parcela (ou o contrário). Se as três
+// estiverem preenchidas e não baterem (juros), vale o valor da parcela.
+var agroParcUltimoEditado = null;
+
+function agroNumParc(id){
+  const t = String((document.getElementById(id) || {}).value || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const n = parseFloat(t);
+  return isFinite(n) && n > 0 ? n : null;
+}
+function agroFmtCampo(v){
+  return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function agroSomarMeses(dataISO, meses){
+  const [a, m, d] = dataISO.split('-').map(Number);
+  const alvo = new Date(a, m - 1 + meses, 1);
+  const ultimoDia = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  alvo.setDate(Math.min(d, ultimoDia));
+  return alvo.getFullYear() + '-' + String(alvo.getMonth() + 1).padStart(2, '0') + '-' + String(alvo.getDate()).padStart(2, '0');
+}
+
+function agroAlternarParcelado(){
+  const ligado = document.getElementById('agro-novo-parcelado').checked;
+  document.getElementById('agro-parc-bloco').style.display = ligado ? '' : 'none';
+  // O campo "Valor" de cima não vale pra parcelado — some pra não confundir
+  const campoValor = document.getElementById('agro-novo-valor');
+  if(campoValor) campoValor.style.display = ligado ? 'none' : '';
+  // "Ainda não foi pago" é automático no parcelado
+  const pend = document.getElementById('agro-novo-pendente');
+  if(pend){
+    if(ligado){ pend.checked = false; document.getElementById('agro-novo-venc-linha').style.display = 'none'; }
+    pend.closest('label').style.display = ligado ? 'none' : 'flex';
+  }
+  if(ligado){
+    const venc = document.getElementById('agro-parc-venc');
+    if(venc && !venc.value) venc.value = agroSomarMeses(dataDeHojeLocal(), 1);
+    if(campoValor && campoValor.value && !document.getElementById('agro-parc-total').value){
+      document.getElementById('agro-parc-total').value = campoValor.value;
+    }
+    agroCalcParcelas();
+  }
+}
+
+function agroCalcParcelas(origem){
+  if(origem) agroParcUltimoEditado = origem;
+  const total = agroNumParc('agro-parc-total');
+  const qtd = Math.floor(agroNumParc('agro-parc-qtd') || 0) || null;
+  const parcela = agroNumParc('agro-parc-valor');
+  const campoTotal = document.getElementById('agro-parc-total');
+  const campoParcela = document.getElementById('agro-parc-valor');
+  // Completa o campo que falta (sem sobrescrever o que a pessoa acabou de digitar)
+  if(qtd){
+    if((origem === 'total' || origem === 'qtd') && total && (agroParcUltimoEditado !== 'parcela' || !parcela || origem === 'total')){
+      campoParcela.value = agroFmtCampo(Math.round((total / qtd) * 100) / 100);
+    } else if(origem === 'parcela' && parcela){
+      campoTotal.value = agroFmtCampo(parcela * qtd);
+    } else if(origem === 'qtd' && parcela && !total){
+      campoTotal.value = agroFmtCampo(parcela * qtd);
+    }
+  }
+  const p = agroDadosParcelado();
+  const resumo = document.getElementById('agro-parc-resumo');
+  if(!resumo) return;
+  if(!p.ok){ resumo.innerHTML = p.qtd || p.parcela || p.total ? '<span style="color:#888;">Preenche o nº de parcelas e o valor total ou da parcela.</span>' : ''; return; }
+  const nomePeriodo = { 1: 'por mês', 6: 'por semestre', 12: 'por ano' }[p.passo];
+  const ultima = agroSomarMeses(p.venc1, p.passo * (p.qtd - 1));
+  const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR');
+  const somaParcelas = p.parcela * p.qtd;
+  const juros = p.total && Math.abs(somaParcelas - p.total) >= 0.05;
+  resumo.innerHTML = `<b>${p.qtd}x de ${agroFmt(p.parcela)}</b> ${nomePeriodo} = ${agroFmt(somaParcelas)}` +
+    (juros ? `<br><span style="color:#a4402f;">Total informado ${agroFmt(p.total)} — diferença de ${agroFmt(somaParcelas - p.total)} (juros?). Vou lançar ${p.qtd} parcelas de ${agroFmt(p.parcela)}.</span>` : '') +
+    `<br>1ª vence ${fmtD(p.venc1)}${p.qtd > 1 ? ' · última ' + fmtD(ultima) : ''}${p.primeiraPaga ? ' · 1ª já paga' : ''}`;
+}
+
+function agroDadosParcelado(){
+  const total = agroNumParc('agro-parc-total');
+  const qtd = Math.floor(agroNumParc('agro-parc-qtd') || 0) || null;
+  let parcela = agroNumParc('agro-parc-valor');
+  if(!parcela && total && qtd) parcela = Math.round((total / qtd) * 100) / 100;
+  const passo = parseInt((document.getElementById('agro-parc-periodo') || {}).value, 10) || 1;
+  const venc1 = (document.getElementById('agro-parc-venc') || {}).value || agroSomarMeses(dataDeHojeLocal(), 1);
+  const primeiraPaga = !!(document.getElementById('agro-parc-primeira-paga') || {}).checked;
+  return { ok: !!(qtd && qtd >= 1 && qtd <= 360 && parcela), total, qtd, parcela, passo, venc1, primeiraPaga };
+}
+
+function agroLimparParcelado(){
+  const chk = document.getElementById('agro-novo-parcelado');
+  if(!chk) return;
+  chk.checked = false;
+  ['agro-parc-total', 'agro-parc-qtd', 'agro-parc-valor', 'agro-parc-venc'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  document.getElementById('agro-parc-periodo').value = '1';
+  document.getElementById('agro-parc-primeira-paga').checked = false;
+  document.getElementById('agro-parc-resumo').innerHTML = '';
+  agroParcUltimoEditado = null;
+  agroAlternarParcelado();
+}
+
+async function agroAdicionarParcelado(tipo, descricao, categoria, dataNegociacao){
+  const p = agroDadosParcelado();
+  if(!descricao){ alert('Digita uma descrição curta (ex: financiamento do trator).'); return; }
+  if(!p.ok){ alert('Preenche o nº de parcelas e o valor total ou o valor da parcela.'); return; }
+  if(p.qtd > 1 && !confirm(`Lançar ${p.qtd} parcelas de ${agroFmt(p.parcela)}?`)) return;
+
+  const btn = document.getElementById('agro-btn-add');
+  btn.disabled = true;
+  btn.textContent = 'Lançando parcelas...';
+
+  const extrasPrimeira = agroExtrasMaquina(descricao); // horas/litros só na 1ª
+  const talhao = (document.getElementById('agro-novo-talhao') || {}).value;
+  const naturezaLanc = naturezaDoLancamento(document.getElementById('agro-novo-natureza').value, descricao, categoria);
+  const cat = categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'agro', tipo) : null);
+  const hoje = dataDeHojeLocal();
+
+  const linhas = [];
+  for(let k = 1; k <= p.qtd; k++){
+    const venc = agroSomarMeses(p.venc1, p.passo * (k - 1));
+    const paga = k === 1 && p.primeiraPaga;
+    const linha = {
+      propriedade_id: agroPropriedadeAtual,
+      safra_id: agroSafraAtual || null,
+      tipo,
+      descricao: p.qtd > 1 ? `${descricao} (parcela ${k}/${p.qtd})` : descricao,
+      valor: p.parcela,
+      categoria: cat,
+      data: dataNegociacao || hoje,
+      ...(paga ? {} : { status_pagamento: 'pendente', data_vencimento: venc })
+    };
+    if(extrasPrimeira.maquina) linha.maquina = extrasPrimeira.maquina;
+    if(k === 1){
+      if(extrasPrimeira.horas) linha.horas = extrasPrimeira.horas;
+      if(extrasPrimeira.litros) linha.litros = extrasPrimeira.litros;
+      const pq = agroDadosPorQtd();
+      if(pq){ agroAplicarPorQtd(linha, pq, descricao); if(linha.litros == null) delete linha.litros; }
+    }
+    if(talhao) linha.talhao_id = talhao;
+    if(naturezaLanc) linha.natureza = naturezaLanc;
+    linhas.push(linha);
+  }
+
+  let { error } = await supabaseClientAgro.from('agro_lancamentos').insert(linhas);
+  if(error && /produto|quantidade|unidade|preco_unitario/i.test(error.message)){
+    linhas.forEach(l => ['produto', 'quantidade', 'unidade', 'preco_unitario'].forEach(k => delete l[k]));
+    ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(linhas));
+  }
+  if(error && /natureza/i.test(error.message)){
+    linhas.forEach(l => delete l.natureza);
+    ({ error } = await supabaseClientAgro.from('agro_lancamentos').insert(linhas));
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Adicionar';
+
+  if(error){
+    if(/status|vencimento|maquina|horas|litros|talhao|column|schema/i.test(error.message)){
+      alert('Pra lançar parcelado precisa rodar o sql/agro-melhorias.sql no Supabase (contas a pagar). Nada foi lançado.');
+    } else {
+      alert('Erro ao lançar as parcelas: ' + error.message);
+    }
+    return;
+  }
+
+  const pendentes = p.qtd - (p.primeiraPaga ? 1 : 0);
+  alert(`✅ ${p.qtd} parcela${p.qtd > 1 ? 's' : ''} de ${agroFmt(p.parcela)} lançada${p.qtd > 1 ? 's' : ''}.` +
+    (pendentes ? ` ${pendentes} ${pendentes > 1 ? 'estão' : 'está'} em "Contas a ${tipo === 'receita' ? 'receber' : 'pagar'}".` : ''));
+
+  document.getElementById('agro-novo-valor').value = '';
+  document.getElementById('agro-novo-descricao').value = '';
+  document.getElementById('agro-novo-categoria').value = '';
+  ['agro-novo-maquina', 'agro-novo-horas', 'agro-novo-litros', 'agro-novo-talhao'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  agroLimparParcelado();
+  agroLimparPorQtd();
+  if(document.getElementById('agro-novo-data')) document.getElementById('agro-novo-data').value = hoje;
+  agroCarregarLancamentos();
+  if(typeof agroCarregarContas === 'function') agroCarregarContas();
 }
 
 // ============ IMPORTAR LANÇAMENTOS DE PLANILHA ============
