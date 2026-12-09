@@ -15,6 +15,7 @@
     const Api = window.SpeechRecognition || window.webkitSpeechRecognition;
     const synth = window.speechSynthesis;
     let rec = null, ativo = false, falando = false, vigia = null, ultimoSinal = 0;
+    let ultimaFrase = '', ultimaFraseEm = 0;
     const estado = {};
 
     const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9@. ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -99,7 +100,14 @@
         ultimoSinal = Date.now();
         const r = ev.results[ev.results.length - 1];
         if(!r || !r.isFinal || falando) return;
-        processar((r[0] && r[0].transcript) || '');
+        const txt = ((r[0] && r[0].transcript) || '').trim();
+        // O Chrome do Android às vezes entrega a MESMA frase duas vezes
+        // seguidas (ao religar o microfone) — a segunda virava resposta da
+        // próxima pergunta. Ignora repetição igual em menos de 4 segundos.
+        const agora = Date.now();
+        if(txt && norm(txt) === ultimaFrase && agora - ultimaFraseEm < 4000) return;
+        ultimaFrase = norm(txt); ultimaFraseEm = agora;
+        processar(txt);
       };
       rec.onend = () => { ultimoSinal = Date.now(); if(ativo && !falando){ try{ rec.start(); } catch(_){} } };
       rec.onerror = ev => {

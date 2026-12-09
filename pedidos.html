@@ -191,6 +191,17 @@ async function preencherCodigosPedidos(lista){
   } catch(e){ console.error(e); }
 }
 
+// Número curto de cada pedido (nº 1, 2, 3... na ordem em que chegaram),
+// pra falar e ouvir por voz sem confundir — "aceitar pedido 12". Contado
+// por empresa; com mais de uma empresa, a voz pergunta qual se repetir.
+function numerarPedidos(lista){
+  const porEmpresa = {};
+  lista.slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at)).forEach(p => {
+    porEmpresa[p.profissional_id] = (porEmpresa[p.profissional_id] || 0) + 1;
+    p.numero = porEmpresa[p.profissional_id];
+  });
+}
+
 async function carregarPedidos(){
   const idsEmpresas = minhasEmpresasPedidos.map(e => e.id);
   const { data, error } = await supabaseClientPedidos
@@ -202,6 +213,7 @@ async function carregarPedidos(){
   if(error){ console.error(error); document.getElementById('lista-pedidos').innerHTML = '<div class="vazio-pedidos">Erro ao carregar pedidos.</div>'; return; }
 
   todosPedidos = data || [];
+  numerarPedidos(todosPedidos);
   await preencherCodigosPedidos(todosPedidos);
   renderPedidos();
 }
@@ -347,9 +359,9 @@ function renderPedidos(){
     }
 
     return `
-      <div class="card-pedido">
+      <div class="card-pedido" data-numero="${p.numero || ''}">
         <div class="topo-pedido">
-          <b style="font-size:0.85rem;">${escapeHtmlPedidos(nomeEmpresa)}</b>
+          <b style="font-size:0.85rem;">${p.numero ? `<span style="display:inline-block; background:#0f766e; color:#fff; border-radius:8px; padding:2px 8px; margin-right:6px; font-size:0.9rem;">nº ${p.numero}</span>` : ''}${escapeHtmlPedidos(nomeEmpresa)}</b>
           <span class="status-pedido status-${p.status}">${statusTextoPedidos(p.status)}</span>
         </div>
         <div class="itens-pedido">${itens}</div>
@@ -667,29 +679,27 @@ async function abrirChamarMotoboy(pedidoId, gJaCarregado){
   return g;
 }
 
+// Os entregadores do GuiaZap não são motoboys da loja, então a corrida é
+// criada pelo servidor (que confere se o pedido é seu). Antes era criada
+// direto daqui e o banco bloqueava ("permissão do banco").
+let _erroChamarRegiao = '';
 async function _chamarEntregadoresRegiao(pedido, lista){
-  let n = 0;
-  for(const e of lista){
-    const { error } = await supabaseClientPedidos.from('corridas_motoboy').insert({
-      pedido_id: pedido.id,
-      entregador_profissional_id: e.id,
-      status: 'pendente',
-      endereco_manual: pedido.endereco_entrega || null,
-      valor_manual: pedido.taxa_entrega ? Number(pedido.taxa_entrega).toFixed(2).replace('.', ',') : null,
-      empresa_nome_manual: (pedido.profissionais ? pedido.profissionais.name : 'Loja') + (_veiculoChamadaMotoboy === 'carro' ? ' · precisa de CARRO 🚗' : _veiculoChamadaMotoboy === 'moto' ? ' · moto' : '')
-    });
-    if(error){ console.error('erro ao chamar entregador da região', e.id, error); continue; }
-    n++;
-  }
-  if(n){
+  _erroChamarRegiao = '';
+  try{
     const { data: { session } } = await supabaseClientPedidos.auth.getSession();
-    fetch('/.netlify/functions/enviar-push', {
+    const resp = await fetch('/.netlify/functions/chamar-entregadores-regiao', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
-      body: JSON.stringify({ titulo: _veiculoChamadaMotoboy === 'carro' ? '🚗 Nova entrega (precisa de carro)!' : '🛵 Nova entrega disponível!', mensagem: `Corrida de R$ ${Number(pedido.taxa_entrega || 0).toFixed(2).replace('.', ',')} esperando`, url: '/corridas.html', userIds: lista.map(e => e.user_id).filter(Boolean) })
-    }).catch(e => console.error(e));
+      body: JSON.stringify({ pedidoId: pedido.id, entregadorIds: lista.map(e => e.id), veiculo: _veiculoChamadaMotoboy })
+    });
+    const data = await resp.json().catch(() => ({}));
+    if(!resp.ok || !data.ok){ _erroChamarRegiao = data.error || 'erro ao chamar'; return 0; }
+    return data.chamados || 0;
+  } catch(e){
+    console.error('erro ao chamar entregadores da região', e);
+    _erroChamarRegiao = 'sem conexão';
+    return 0;
   }
-  return n;
 }
 
 async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
@@ -703,7 +713,8 @@ async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
     n = await _chamarEntregadoresRegiao(pedido, lista);
     if(!n && lista.length){
       const msg = document.getElementById('chamar-motoboy-msg');
-      if(msg){ msg.textContent = 'Não consegui criar a corrida pros entregadores do GuiaZap (permissão do banco). Me avisa que eu ajusto.'; msg.style.color = '#a4402f'; }
+      if(msg){ msg.textContent = 'Não consegui chamar os entregadores do GuiaZap: ' + (_erroChamarRegiao || 'tenta de novo') + '.'; msg.style.color = '#a4402f'; }
+      if(typeof _vozPedidosAtiva !== 'undefined' && _vozPedidosAtiva) falarVozPedidos('Não consegui chamar os entregadores do GuiaZap: ' + (_erroChamarRegiao || 'tenta de novo') + '.');
       return 0;
     }
   } else {
@@ -735,7 +746,7 @@ function imprimirCupomPedido(pedidoId){
 
   document.getElementById('cupom-impressao').innerHTML = `
     <div class="cupom-titulo">${escapeHtmlPedidos(nomeEmpresa)}</div>
-    <div class="cupom-linha">Pedido #${p.id.slice(0, 8).toUpperCase()}</div>
+    <div class="cupom-linha">${p.numero ? `<b style="font-size:1.3em;">PEDIDO Nº ${p.numero}</b> · ` : ''}#${p.id.slice(0, 8).toUpperCase()}</div>
     <div class="cupom-linha">${dataFormatada}</div>
     <hr>
     ${itensHtml}
@@ -928,7 +939,7 @@ function lerTelaPedidosEmVoz(){
   if(!lista.length) return falarVozPedidos('Não tem nenhum pedido na tela.');
   const partes = (ativos.length ? ativos : lista).slice(0, 6).map((p, i) => {
     const itens = (p.itens || []).map(x => (Number(x.quantidade) > 1 ? x.quantidade + ' ' : '') + (x.nome || '')).filter(x => x.trim());
-    return 'Pedido ' + (i + 1) + ', ' + (NOMES[p.status] || p.status) + ': ' + (itens.slice(0, 3).join(', ') || 'sem itens') + (itens.length > 3 ? ' e mais ' + (itens.length - 3) : '') + ', total de ' + Number(p.total || 0).toFixed(2).replace('.', ',') + ' reais';
+    return 'Pedido ' + (p.numero || (i + 1)) + ', ' + (NOMES[p.status] || p.status) + ': ' + (itens.slice(0, 3).join(', ') || 'sem itens') + (itens.length > 3 ? ' e mais ' + (itens.length - 3) : '') + ', total de ' + Number(p.total || 0).toFixed(2).replace('.', ',') + ' reais';
   });
   const finalizados = lista.length - ativos.length;
   falarVozPedidos((ativos.length ? ativos.length + (ativos.length === 1 ? ' pedido em aberto. ' : ' pedidos em aberto. ') : 'Nenhum pedido em aberto, só finalizados. ')
@@ -943,12 +954,81 @@ function lerPedidosNovosEmVoz(){
   if(pendentes.length === 1){
     const p = pendentes[0];
     const itens = (p.itens || []).map(i => i.nome).join(', ');
-    falarVozPedidos(`1 pedido esperando: ${itens}. Total de ${Number(p.total).toFixed(2).replace('.', ',')} reais. Fala "aceitar" ou "recusar".`);
+    falarVozPedidos(`1 pedido esperando, o número ${p.numero || 1}: ${itens}. Total de ${Number(p.total).toFixed(2).replace('.', ',')} reais. Fala "aceitar" ou "recusar".`);
     return;
   }
 
-  const resumo = pendentes.map((p, i) => `Pedido ${i + 1}: R$ ${Number(p.total).toFixed(2).replace('.', ',')}`).join('. ');
-  falarVozPedidos(`${pendentes.length} pedidos esperando. ${resumo}. Fala "aceitar pedido 1", por exemplo.`);
+  const resumo = pendentes.map((p, i) => `Pedido ${p.numero || (i + 1)}: ${(p.itens || []).slice(0, 2).map(x => x.nome).join(', ')}, ${Number(p.total).toFixed(2).replace('.', ',')} reais`).join('. ');
+  falarVozPedidos(`${pendentes.length} pedidos esperando. ${resumo}. Fala "aceitar pedido ${pendentes[0].numero || 1}", por exemplo.`);
+}
+
+// ---------- COMANDO PELO NÚMERO DO PEDIDO ----------
+// "aceitar pedido 12", "pedido 12 pronto", "ler o pedido 3", "imprimir o 5",
+// "chamar motoboy pro pedido 7" — age no pedido certo, sem IA
+async function tratarComandoPedidoPorNumeroVoz(t){
+  const m = t.match(/\b(?:pedido|numero|n)\s+(?:numero\s+)?(\d+|[a-z]+(?: e [a-z]+)?)\b/);
+  if(!m) return false;
+  let n = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : parseInt((typeof extrairDigitosFaladosComum === 'function' ? extrairDigitosFaladosComum(m[1]) : '') || '0', 10);
+  if(!n) return false;
+  const empresaFiltro = (document.getElementById('filtro-empresa-pedidos') || {}).value;
+  let achados = todosPedidos.filter(p => p.numero === n && (!empresaFiltro || p.profissional_id === empresaFiltro));
+  if(!achados.length){ falarVozPedidos('Não achei o pedido número ' + n + '.'); return true; }
+  if(achados.length > 1){
+    // Mesmo número em empresas diferentes: o nome da empresa decide
+    const porNome = achados.filter(p => p.profissionais && t.includes(normalizarTextoPedidos(p.profissionais.name)));
+    if(porNome.length === 1) achados = porNome;
+    else { falarVozPedidos('Tem pedido ' + n + ' em mais de uma empresa: ' + achados.map(p => p.profissionais ? p.profissionais.name : '').join(' e ') + '. Fala o nome da empresa junto, ou escolhe a empresa no filtro de cima.'); return true; }
+  }
+  const p = achados[0];
+  const total = Number(p.total || 0).toFixed(2).replace('.', ',');
+
+  if(/\b(recusar|recusa|rejeitar|cancelar)\b/.test(t)){
+    if(p.status !== 'aguardando_confirmacao'){ falarVozPedidos('O pedido ' + n + ' já foi aceito, não dá mais pra recusar por aqui.'); return true; }
+    falarVozPedidos('Recusando o pedido ' + n + ', o pagamento vai ser estornado...');
+    const r = await recusarPedidoPorVoz(p.id);
+    falarVozPedidos(r.ok ? 'Pedido ' + n + ' recusado e estornado.' : 'Erro: ' + r.error);
+    return true;
+  }
+  if(/\b(aceitar|aceita|aceito|confirmar)\b/.test(t)){
+    if(p.status !== 'aguardando_confirmacao'){ falarVozPedidos('O pedido ' + n + ' já foi aceito antes.'); return true; }
+    await mudarStatusPedido(p.id, 'aceito');
+    falarVozPedidos('Pedido ' + n + ' aceito!');
+    return true;
+  }
+  if(/\b(motoboy|entregador|entregadores|chamar entrega)\b/.test(t)){
+    const g = await abrirChamarMotoboy(p.id);
+    if(!g || (!g.todos.length && !g.regiao.length)){ falarVozPedidos('Não achei motoboys seus nem entregadores do GuiaZap na sua cidade.'); return true; }
+    _chamarMotoboyVoz = { g };
+    falarVozPedidos('Chamar motoboy pro pedido ' + n + '. Quem você quer avisar? ' + g.preferidos.length + ' preferidos, ' + g.daCidade.length + ' da cidade, ' + g.livres.length + ' no total, e ' + g.regiao.length + ' entregadores do GuiaZap. Fala "preferidos", "da cidade", "todos", "entregadores do GuiaZap", ou o nome de um.');
+    return true;
+  }
+  if(/\b(imprimir|imprime|cupom)\b/.test(t)){
+    imprimirCupomPedido(p.id);
+    falarVozPedidos('Imprimindo o pedido ' + n + '.');
+    return true;
+  }
+  const alvo = /\b(preparando|preparo|preparar)\b/.test(t) ? 'preparando'
+    : /\b(pronto|pronta|ficou pronto)\b/.test(t) ? 'pronto'
+    : /\b(saiu|saiu pra entrega|em entrega|despachar|despachado)\b/.test(t) ? 'saiu_entrega'
+    : /\b(entregue|entreguei|concluir|concluido|finalizar|finalizado)\b/.test(t) ? 'concluido' : null;
+  if(alvo){
+    if(alvo === 'concluido'){
+      if(p.motoboy_user_id && p.status === 'saiu_entrega'){ falarVozPedidos('O pedido ' + n + ' está com o entregador. Quem marca como entregue é ele, com o código do cliente.'); return true; }
+      if(p.codigo_confirmacao){ _aguardandoCodigoConfirmacaoVoz = { pedidoId: p.id }; falarVozPedidos('Pede pro cliente falar o código de confirmação do pedido ' + n + ', e repete os números pra mim.'); return true; }
+    }
+    if(alvo === 'saiu_entrega' && !(p.taxa_entrega > 0)){ falarVozPedidos('O pedido ' + n + ' é pra retirar no local, não tem entrega.'); return true; }
+    await mudarStatusPedidoPorVoz(p.id, alvo);
+    falarVozPedidos('Pedido ' + n + ': ' + ({ preparando: 'em preparo', pronto: 'pronto', saiu_entrega: 'saiu pra entrega', concluido: 'concluído' })[alvo] + '.');
+    return true;
+  }
+  // "pedido 12" / "ler o pedido 12": fala o pedido
+  const NOMES = { aguardando_confirmacao: 'esperando você aceitar', aguardando_pagamento: 'esperando pagamento', aceito: 'aceito', preparando: 'em preparo', pronto: 'pronto', saiu_entrega: 'em entrega', concluido: 'concluído', recusado: 'recusado', cancelado: 'cancelado' };
+  const itens = (p.itens || []).map(x => (Number(x.quantidade) > 1 ? x.quantidade + ' ' : '') + x.nome).join(', ');
+  falarVozPedidos('Pedido ' + n + ', ' + (NOMES[p.status] || p.status) + ': ' + (itens || 'sem itens') + '. Total de ' + total + ' reais' + (p.endereco_entrega ? ', entregar em ' + p.endereco_entrega : ', retirada no local') + (p.forma_pagamento ? ', pagamento ' + p.forma_pagamento : '') + '.');
+  const cards = Array.from(document.querySelectorAll('#lista-pedidos .card-pedido'));
+  const card = cards.find(c => c.dataset.numero === String(n));
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return true;
 }
 
 let _chamarMotoboyVoz = null;
@@ -1007,6 +1087,11 @@ async function processarComandoVozPedidos(transcricao){
   }
 
   const textoNorm = normalizarTextoPedidos(transcricao);
+
+  // "aceitar pedido 12", "pedido 12 pronto"... — vem antes do resto, pra o
+  // número escolher o pedido certo (sem isso "chamar motoboy pro pedido 7"
+  // pegava o primeiro pedido de entrega)
+  if(!_chamarMotoboyVoz && await tratarComandoPedidoPorNumeroVoz(textoNorm)) return;
 
   // Chamar motoboy por voz: escolhe o grupo (preferidos, cidade, todos) ou um
   if(await tratarChamarMotoboyPorVoz(textoNorm)) return;
@@ -1072,7 +1157,7 @@ async function processarComandoVozPedidos(transcricao){
   try{
     const { data: { session } } = await supabaseClientPedidos.auth.getSession();
     const pedidosVisiveis = todosPedidos.filter(p => !['concluido', 'recusado', 'cancelado'].includes(p.status)).map(p => ({
-      id: p.id, status: p.status, total: p.total, itensResumo: (p.itens || []).map(i => i.nome).join(', ')
+      id: p.id, numero: p.numero, status: p.status, total: p.total, itensResumo: (p.itens || []).map(i => i.nome).join(', ')
     }));
 
     const resp = await fetch('/.netlify/functions/interpretar-comando-voz-pedidos', {

@@ -294,7 +294,8 @@
   function ehCampoDinheiro(el){
     if(!el || el.tagName !== 'INPUT' || el.type === 'number') return false;
     const r = (rotuloDe(el) || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '');
-    if(/quantidade|qtd|area|área|hectare|peso|estoque|telefone|whats|cpf|cnpj|cep|codigo|código/i.test(r)) return false;
+    if(el.getAttribute('inputmode') === 'numeric') return false; // número inteiro (dias, unidades...)
+    if(/quantidade|qtd|quantas|unidades|dias|area|área|hectare|peso|estoque|telefone|whats|cpf|cnpj|cep|codigo|código/i.test(r)) return false;
     return /valor|preco|preço|r\$|custo|salario|salário|total/i.test(r);
   }
   function formatarDinheiroBR(texto){
@@ -426,6 +427,9 @@
     return normalizar(String(bruto || '').replace(/r\$\s*[\d.,]+/gi, ' ').replace(/🔥.*$/, ' ')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function tratarMarcarPorNome(t){
+    // "editar a oferta da batata", "mudar a oferta do bolo", "alterar oferta X"
+    const mEd = t.match(/^(?:editar|edita|edite|mudar|muda|alterar|altera|ajustar|ajusta|trocar|troca)\s+(?:a |o )?(?:oferta|promocao)\s+(?:do |da |de |dos |das )?(.+)$/);
+    if(mEd) return editarDetalhesPorNome(mEd[1].trim());
     let m = t.match(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+(?:o |a |os |as |do |da )?(.+)$/);
     let marcar, nome;
     if(m){ marcar = !/^des/.test(m[1]); nome = m[2]; }
@@ -475,6 +479,46 @@
         falar((marcar ? 'Marquei ' : 'Desmarquei ') + nomeFalado + '.');
       }
     }, 500);
+    return true;
+  }
+
+  function acharCaixinhaPorNome(nome){
+    const caixas = Array.from(document.querySelectorAll('input[type="checkbox"]')).filter(el => visivel(el) && !el.disabled);
+    const palavras = nome.split(' ').filter(w => w.length > 1);
+    let melhor = null, melhorNota = 0;
+    caixas.forEach(el => {
+      const n = nomeDaCaixinha(el);
+      if(!n) return;
+      let nota = 0;
+      if(n === nome) nota = 100;
+      else if(n.includes(nome)) nota = 80 - Math.min(30, n.length - nome.length);
+      else if(nome.includes(n)) nota = 60;
+      else { const bate = palavras.filter(w => (' ' + n + ' ').includes(' ' + w + ' ')).length; if(bate) nota = 40 * bate / palavras.length; }
+      // na dúvida (ex: várias "Batata Frita"), prefere a que já está marcada
+      if(el.checked) nota += 5;
+      if(nota > melhorNota){ melhor = el; melhorNota = nota; }
+    });
+    return melhorNota >= 20 ? melhor : null;
+  }
+
+  // Abre os detalhes de um item já marcado e pergunta campo por campo,
+  // dizendo o valor atual de cada um ("pular" mantém)
+  function editarDetalhesPorNome(nome){
+    const caixa = acharCaixinhaPorNome(nome);
+    if(!caixa){ falar('Não achei ' + nome + ' na lista.'); return true; }
+    const nomeFalado = (caixa.dataset && caixa.dataset.nome) || nomeLimpo(rotuloDe(caixa));
+    if(!caixa.checked){ falar(nomeFalado + ' não está em oferta. Fala "marcar ' + nomeFalado + '" pra colocar.'); return true; }
+    const det = caixa.id ? document.querySelector('[data-voz-detalhes-de="' + caixa.id + '"]') : null;
+    if(!det){ falar('Esse item não tem detalhes pra editar.'); return true; }
+    det.style.display = '';
+    try{ det.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e){}
+    setTimeout(() => {
+      const campos = Array.from(det.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]), select, textarea')).filter(el => visivel(el) && !el.readOnly);
+      if(!campos.length){ falar('Não achei os campos da oferta.'); return; }
+      const botoes = Array.from(det.querySelectorAll('button')).filter(b => visivel(b));
+      guiado = { campos, i: 0, botao: botoes.find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b))) || botoes[0] || null, bloco: det, preenchidos: [] };
+      perguntarCampoGuiado('Editando a oferta de ' + nomeFalado + '. Em cada campo, fala o novo valor ou "pular" pra manter.');
+    }, 300);
     return true;
   }
 
@@ -625,6 +669,15 @@
   }
 
   function processarGuiado(transcricao, t){
+    // No meio de um preenchimento, "marcar X" / "desmarcar X" / "editar a
+    // oferta do X" é comando novo, não resposta do campo — antes ficava
+    // preso no preenchimento anterior e o "marcar Mel" não fazia nada
+    if(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+\S/.test(t) || /^(editar|edita|mudar|muda|alterar|altera|ajustar|ajusta)\s+(a |o )?(oferta|promocao)\b/.test(t)){
+      const antes = guiado;
+      guiado = null;
+      if(tratarMarcarPorNome(t)) return;
+      guiado = antes;
+    }
     if(['cancelar', 'cancela', 'sair', 'deixa', 'esquece', 'para de preencher', 'parar de preencher'].includes(t)){
       guiado = null;
       falar('Tudo bem, parei de preencher. O que já foi preenchido ficou na tela.');

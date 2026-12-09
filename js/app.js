@@ -6081,7 +6081,14 @@ async function tratarPapoOuCompraNoIndex(transcricao, textoNormalizado){
       setTimeout(() => { window.location.href = 'vitrine.html?empresa=' + encodeURIComponent(emp.id); }, 1100);
       return true;
     }
-    falarVozIndex('Fala "comprar" ou "conversar".');
+    if(/\b(opcoes|opcao|o que mais|outras coisas|mais coisas)\b/.test(normalizarTexto(t))){
+      const emp = _estadoPessoaIndexVoz.empresa;
+      _estadoPessoaIndexVoz = null;
+      _empresaEmFocoIndex = emp;
+      falarVozIndex(_opcoesCompletasEmpresaFalaIndex(emp));
+      return true;
+    }
+    falarVozIndex('Fala "comprar", "conversar" ou "mais opções".');
     return true;
   }
 
@@ -6666,6 +6673,10 @@ async function processarComandoVozIndex(transcricao){
   function irAoProfissionalVoz(e, falaExtra){
     cadastroCompartilhadoId = e.id;
     _ultimoContatoVozIndex = e;
+    // Deixa esse contato "em foco": sem isso, "mais opções" (a pergunta que
+    // a própria voz faz logo abaixo) não sabia de quem era e virava busca de
+    // produto, indo pra Vitrine
+    _empresaEmFocoIndex = e;
     const campo = document.getElementById('search');
     if(campo) campo.value = e.name;
     render();
@@ -6681,7 +6692,7 @@ async function processarComandoVozIndex(transcricao){
       return;
     }
     _estadoPessoaIndexVoz = { empresa: e, etapa: 'compra_ou_conversar' };
-    falarVozIndex((falaExtra ? falaExtra + ' ' : '') + e.name + cat + cidade + '. Tem produto à venda. Quer comprar ou conversar no Papo?');
+    falarVozIndex((falaExtra ? falaExtra + ' ' : '') + e.name + cat + cidade + '. Tem produto à venda. Quer comprar, conversar no Papo, ou ouvir mais opções?');
   }
 
   function irAoMenuEmpresaVoz(e, termoProduto){
@@ -6783,6 +6794,15 @@ async function processarComandoVozIndex(transcricao){
         irAoProfissionalVoz(unicos[0], 'Só achei um resultado:');
         return;
       }
+    }
+    // Fala sobre o contato que acabou de ser mostrado ("opções daquele
+    // contato", "dele"...) não é produto — não manda pra Vitrine
+    if(cards.length === 0 && _empresaEmFocoIndex && /\b(opcoes|opcao|contato|dele|dela|daquele|daquela|desse|dessa|esse|essa|ele|ela)\b/.test(normalizarTexto(termoBuscaLocal))){
+      document.getElementById('search').value = _empresaEmFocoIndex.name || '';
+      render();
+      _focarEmpresaIndex(_empresaEmFocoIndex);
+      falarVozIndex(_empresaEmFocoIndex.name + '. ' + _opcoesCompletasEmpresaFalaIndex(_empresaEmFocoIndex));
+      return;
     }
     if(cards.length === 0){
       localStorage.setItem('retomarModoVozAoCarregar', '1');
@@ -6951,8 +6971,16 @@ async function tratarAcaoEmpresaEmFocoIndex(transcricao){
   const e = _empresaEmFocoIndex;
   if(!e) return false;
   const t = _limparFalaIndex(transcricao);
-  if(!t || t.split(' ').length > 6 || /codigo/.test(t)) return false;
+  if(!t || /codigo/.test(t)) return false;
   const dono = _ehDonoIndex(e);
+  // "Mais opções" vale mesmo em frase comprida ("eu quero ouvir mais opções
+  // daquele contato") — antes passava de 6 palavras, virava busca de
+  // produto e ia pra Vitrine
+  if(/\b(mais|outras|todas as|outra) (opcoes|opcao|coisas)\b|\bo que mais\b|\b(ouvir|ver|quero|me fala|fala) (as )?(opcoes|opcao)\b/.test(t)){
+    falarVozIndex(_opcoesCompletasEmpresaFalaIndex(e));
+    return true;
+  }
+  if(t.split(' ').length > 6) return false;
 
   if(/^(quais|que|o que) (sao as )?(opcoes|da pra fazer|posso fazer)|^(opcoes|ver opcoes|repete|repetir)$/.test(t)){
     falarVozIndex(e.name + '. ' + _opcoesEmpresaFalaIndex(e));

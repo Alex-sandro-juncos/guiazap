@@ -547,9 +547,9 @@ async function chamarUmEntregador(profissionalId){
   window.location.href = 'chat.html?empresa=' + profissionalId;
 }
 
-async function chamarTodosEntregadores(){
+async function chamarTodosEntregadores(jaConfirmado){
   const msgGeral = document.getElementById('frete-msg-geral');
-  if(!confirm(`Mandar esse chamado pra todos os ${entregadoresCompativeisCache.length} entregadores compatíveis? Quem pegar a corrida primeiro, responde no Papo.`)) return;
+  if(!jaConfirmado && !confirm(`Mandar esse chamado pra todos os ${entregadoresCompativeisCache.length} entregadores compatíveis? Quem pegar a corrida primeiro, responde no Papo.`)) return;
 
   msgGeral.style.color = '#888';
   msgGeral.textContent = 'Enviando chamado pra todos...';
@@ -677,6 +677,45 @@ function falarVozFrete(texto){
   }, Math.max(7000, (texto || '').length * 90));
 }
 
+// Pergunta o próximo campo vazio do endereço (retirada ou entrega); se o
+// endereço está completo, segue pro próximo passo
+function _perguntarProximoEnderecoFrete(qual, prefixo){
+  const pre = qual === 'retirada' ? 'ret' : 'ent';
+  const v = id => (document.getElementById(pre + '-' + id).value || '').trim();
+  const p = prefixo ? prefixo + ' ' : '';
+  const perguntas = [
+    ['rua', 'Qual a rua ' + (qual === 'retirada' ? 'de retirada' : 'da entrega') + '?'],
+    ['numero', 'Qual o número?'],
+    ['bairro', 'Qual o bairro?'],
+    ['cidade', 'Qual a cidade?'],
+    ['estado', 'Qual o estado? Tipo "Paraná".']
+  ];
+  const falta = perguntas.find(([c]) => !v(c));
+  if(falta){
+    _estadoVozFrete = { etapa: falta[0] + '_' + qual };
+    falarVozFrete(p + falta[1]);
+    return;
+  }
+  if(qual === 'retirada'){
+    _estadoVozFrete = { etapa: 'cep_entrega' };
+    falarVozFrete(p + 'Retirada anotada: ' + v('rua') + ', ' + v('numero') + ', ' + v('cidade') + '. Agora, qual o CEP de entrega? Se não souber, fala "não sei".');
+  } else {
+    _estadoVozFrete = { etapa: 'local_entrega' };
+    falarVozFrete(p + 'Entrega anotada: ' + v('rua') + ', ' + v('numero') + ', ' + v('cidade') + '. Vai entregar no portão, ou na porta (dentro do prédio, com acréscimo de 5 reais)?');
+  }
+}
+
+// "Paraná" → PR, "p r" → PR
+function _ufFaladaFrete(t){
+  const UF = { acre: 'AC', alagoas: 'AL', amapa: 'AP', amazonas: 'AM', bahia: 'BA', ceara: 'CE', 'distrito federal': 'DF', brasilia: 'DF', 'espirito santo': 'ES', goias: 'GO', maranhao: 'MA', 'mato grosso do sul': 'MS', 'mato grosso': 'MT', 'minas gerais': 'MG', minas: 'MG', para: 'PA', paraiba: 'PB', parana: 'PR', pernambuco: 'PE', piaui: 'PI', 'rio de janeiro': 'RJ', 'rio grande do norte': 'RN', 'rio grande do sul': 'RS', rondonia: 'RO', roraima: 'RR', 'santa catarina': 'SC', 'sao paulo': 'SP', sergipe: 'SE', tocantins: 'TO' };
+  const x = String(t || '').replace(/^(estado|e|é|do|da|de)\s+/, '').trim();
+  const nomes = Object.keys(UF).sort((a, b) => b.length - a.length);
+  const nome = nomes.find(n => x === n || x.includes(n));
+  if(nome) return UF[nome];
+  const sigla = x.replace(/[^a-z]/g, '').toUpperCase();
+  return Object.values(UF).includes(sigla) ? sigla : null;
+}
+
 function extrairApenasDigitosFrete(texto){
   return (texto.match(/\d+/g) || []).join('');
 }
@@ -703,7 +742,7 @@ async function processarComandoVozFrete(transcricao){
     return;
   }
 
-  const etapasDeDitadoLivre = ['rua_retirada', 'bairro_retirada', 'cidade_retirada', 'rua_entrega', 'bairro_entrega', 'cidade_entrega'];
+  const etapasDeDitadoLivre = ['rua_retirada', 'bairro_retirada', 'cidade_retirada', 'estado_retirada', 'rua_entrega', 'bairro_entrega', 'cidade_entrega', 'estado_entrega', 'tipo_carga', 'caracteristicas'];
   if(!etapasDeDitadoLivre.includes(estado.etapa) && typeof verificarNavegacaoUniversalPorVoz === 'function'){
     const destino = verificarNavegacaoUniversalPorVoz(t, 'chamar-frete.html');
     if(destino){
@@ -714,122 +753,40 @@ async function processarComandoVozFrete(transcricao){
     }
   }
 
-  if(estado.etapa === 'cep_retirada'){
-    if(ehPularVozFrete(t)){
-      estado.etapa = 'rua_retirada';
-      falarVozFrete('Sem problema. Fala o nome da rua de retirada.');
+  // ---- Endereços: pergunta só o que ainda falta (rua, número, bairro,
+  // cidade, estado). Antes não perguntava o estado (UF) e a busca falhava
+  // com "Preencha o endereço de retirada completo", sem a voz avisar.
+  const mEnd = estado.etapa.match(/^(cep|rua|numero|bairro|cidade|estado)_(retirada|entrega)$/);
+  if(mEnd){
+    const campo = mEnd[1], qual = mEnd[2], pre = qual === 'retirada' ? 'ret' : 'ent';
+    const el = id => document.getElementById(pre + '-' + id);
+    if(campo === 'cep'){
+      if(ehPularVozFrete(t) || ehNaoVozFrete(t)){ _perguntarProximoEnderecoFrete(qual, 'Sem problema.'); return; }
+      const digitos = extrairApenasDigitosFrete(transcricao) || (typeof extrairDigitosFaladosComum === 'function' ? extrairDigitosFaladosComum(transcricao) : '');
+      if(digitos.length === 8){
+        el('cep').value = digitos.slice(0,5) + '-' + digitos.slice(5);
+        await buscarCepFrete(pre);
+        _perguntarProximoEnderecoFrete(qual, el('rua').value ? 'CEP encontrado: ' + el('rua').value + ', ' + (el('cidade').value || '') + '.' : 'Não achei esse CEP, vou perguntar o endereço.');
+      } else {
+        falarVozFrete('Não entendi o CEP. Fala os 8 números, ou "não sei" pra falar o endereço.');
+      }
       return;
     }
-    const digitos = extrairApenasDigitosFrete(transcricao);
-    if(digitos.length === 8){
-      document.getElementById('ret-cep').value = digitos.slice(0,5) + '-' + digitos.slice(5);
-      await buscarCepFrete('ret');
-      estado.etapa = 'numero_retirada';
-      falarVozFrete('CEP encontrado: ' + (document.getElementById('ret-rua').value || 'endereço') + '. Qual o número?');
+    if(campo === 'numero'){
+      el('numero').value = extrairApenasDigitosFrete(transcricao) || (/sem numero|s n|nao tem/.test(t) ? 'S/N' : transcricao.trim());
+    } else if(campo === 'estado'){
+      const uf = _ufFaladaFrete(t);
+      if(!uf){ falarVozFrete('Não entendi o estado. Fala o nome, tipo "Paraná", ou a sigla, tipo "P R".'); return; }
+      el('estado').value = uf;
     } else {
-      falarVozFrete('Não entendi o CEP. Fala os 8 números de novo, ou "não sei" pra digitar o endereço na mão.');
+      el(campo).value = transcricao.trim().replace(/^(rua|bairro|cidade)\s+(e|é)\s+/i, '');
     }
-    return;
-  }
-
-  if(estado.etapa === 'rua_retirada'){
-    document.getElementById('ret-rua').value = transcricao.trim();
-    estado.etapa = 'numero_retirada';
-    falarVozFrete('Rua ' + transcricao.trim() + '. Qual o número?');
-    return;
-  }
-
-  if(estado.etapa === 'numero_retirada'){
-    const digitos = extrairApenasDigitosFrete(transcricao) || transcricao.trim();
-    document.getElementById('ret-numero').value = digitos;
-    if(!document.getElementById('ret-bairro').value){
-      estado.etapa = 'bairro_retirada';
-      falarVozFrete('Qual o bairro da retirada?');
-    } else {
-      estado.etapa = 'cep_entrega';
-      falarVozFrete('Retirada anotada. Agora, qual o CEP de entrega? Se não souber, fala "não sei".');
-    }
-    return;
-  }
-
-  if(estado.etapa === 'bairro_retirada'){
-    document.getElementById('ret-bairro').value = transcricao.trim();
-    if(!document.getElementById('ret-cidade').value){
-      estado.etapa = 'cidade_retirada';
-      falarVozFrete('Qual a cidade?');
-    } else {
-      estado.etapa = 'cep_entrega';
-      falarVozFrete('Retirada anotada. Agora, qual o CEP de entrega? Se não souber, fala "não sei".');
-    }
-    return;
-  }
-
-  if(estado.etapa === 'cidade_retirada'){
-    document.getElementById('ret-cidade').value = transcricao.trim();
-    estado.etapa = 'cep_entrega';
-    falarVozFrete('Retirada anotada. Agora, qual o CEP de entrega? Se não souber, fala "não sei".');
-    return;
-  }
-
-  if(estado.etapa === 'cep_entrega'){
-    if(ehPularVozFrete(t)){
-      estado.etapa = 'rua_entrega';
-      falarVozFrete('Sem problema. Fala o nome da rua de entrega.');
-      return;
-    }
-    const digitos = extrairApenasDigitosFrete(transcricao);
-    if(digitos.length === 8){
-      document.getElementById('ent-cep').value = digitos.slice(0,5) + '-' + digitos.slice(5);
-      await buscarCepFrete('ent');
-      estado.etapa = 'numero_entrega';
-      falarVozFrete('CEP encontrado: ' + (document.getElementById('ent-rua').value || 'endereço') + '. Qual o número?');
-    } else {
-      falarVozFrete('Não entendi o CEP. Fala os 8 números de novo, ou "não sei" pra digitar o endereço na mão.');
-    }
-    return;
-  }
-
-  if(estado.etapa === 'rua_entrega'){
-    document.getElementById('ent-rua').value = transcricao.trim();
-    estado.etapa = 'numero_entrega';
-    falarVozFrete('Rua ' + transcricao.trim() + '. Qual o número?');
-    return;
-  }
-
-  if(estado.etapa === 'numero_entrega'){
-    const digitos = extrairApenasDigitosFrete(transcricao) || transcricao.trim();
-    document.getElementById('ent-numero').value = digitos;
-    if(!document.getElementById('ent-bairro').value){
-      estado.etapa = 'bairro_entrega';
-      falarVozFrete('Qual o bairro da entrega?');
-    } else {
-      estado.etapa = 'local_entrega';
-      falarVozFrete('Entrega anotada. Vai entregar no portão, ou na porta (dentro do prédio, com acréscimo de 5 reais)?');
-    }
-    return;
-  }
-
-  if(estado.etapa === 'bairro_entrega'){
-    document.getElementById('ent-bairro').value = transcricao.trim();
-    if(!document.getElementById('ent-cidade').value){
-      estado.etapa = 'cidade_entrega';
-      falarVozFrete('Qual a cidade?');
-    } else {
-      estado.etapa = 'local_entrega';
-      falarVozFrete('Entrega anotada. Vai entregar no portão, ou na porta (dentro do prédio, com acréscimo de 5 reais)?');
-    }
-    return;
-  }
-
-  if(estado.etapa === 'cidade_entrega'){
-    document.getElementById('ent-cidade').value = transcricao.trim();
-    estado.etapa = 'local_entrega';
-    falarVozFrete('Entrega anotada. Vai entregar no portão, ou na porta (dentro do prédio, com acréscimo de 5 reais)?');
+    _perguntarProximoEnderecoFrete(qual);
     return;
   }
 
   if(estado.etapa === 'local_entrega'){
-    if(t.includes('porta') && !t.includes('portao') && !t.includes('portão')){
+    if(t.includes('porta') && !t.includes('portao')){
       document.getElementById('entrega-porta').checked = true;
     } else {
       document.getElementById('entrega-portao').checked = true;
@@ -843,43 +800,104 @@ async function processarComandoVozFrete(transcricao){
   if(estado.etapa === 'tipo_veiculo'){
     document.getElementById('tipo-moto').checked = t.includes('moto');
     document.getElementById('tipo-carro').checked = t.includes('carro');
+    estado.etapa = 'tipo_carga';
+    const opcoes = Array.from(document.getElementById('tipo-carga-select').options).filter(o => o.value).map(o => o.text.replace(/[^\p{L}\p{N} ]/gu, '').trim());
+    falarVozFrete('O que vai ser levado? ' + opcoes.join(', ') + '. Ou fala "qualquer".');
+    return;
+  }
+
+  if(estado.etapa === 'tipo_carga'){
+    const sel = document.getElementById('tipo-carga-select');
+    const mapa = [['comida', /comida|lanche|marmita|pizza|alimento/], ['documentos', /documento|papel|envelope|carta/], ['moveis', /move|sofa|geladeira|fogao|eletrodomestic|cama|armario/], ['construcao', /construcao|cimento|tijolo|areia|telha|material/], ['eletronicos', /eletronic|celular|computador|televis|tv|notebook/], ['geral', /compra|mercado|geral|sacola|item|coisa/]];
+    const achou = mapa.find(([, re]) => re.test(t));
+    sel.value = achou ? achou[0] : '';
+    estado.etapa = 'caracteristicas';
+    falarVozFrete((achou ? 'Anotado.' : 'Qualquer tipo.') + ' Precisa de alguma dessas? Baú, refrigerado, espaço grande, frágil, carroceria aberta, ou pesado. Pode falar mais de uma, ou "nenhuma".');
+    return;
+  }
+
+  if(estado.etapa === 'caracteristicas'){
+    const marcas = { 'carac-bau': /\bbau\b/, 'carac-refrigerado': /refrigera|gelad|congelad|frio/, 'carac-espaco-grande': /espaco|grande|volume/, 'carac-fragil': /fragil|quebra/, 'carac-carroceria-aberta': /carroceria|cacamba|aberta/, 'carac-pesado': /pesad/ };
+    const ditas = [];
+    Object.entries(marcas).forEach(([id, re]) => { const c = document.getElementById(id); if(c){ c.checked = re.test(t); if(c.checked) ditas.push(id); } });
     estado.etapa = 'valor';
-    falarVozFrete('Anotado. Qual valor você quer oferecer pelo frete? Fala o número, ou "calcular" pra eu sugerir um valor de carro.');
+    falarVozFrete((ditas.length ? 'Marquei ' + ditas.length + (ditas.length === 1 ? ' característica' : ' características') + '.' : 'Nenhuma característica.') + ' Qual valor você quer oferecer pelo frete? Fala o número, ou "calcular" pra eu sugerir um valor de carro.');
     return;
   }
 
   if(estado.etapa === 'valor'){
-    if(t.includes('calcular') || t.includes('sugerir') || t.includes('sugestao') || t.includes('sugestão')){
+    if(t.includes('calcular') || t.includes('sugerir') || t.includes('sugestao')){
       await calcularSugestaoFreteCarro();
       const valorAtual = document.getElementById('frete-valor').value;
+      if(!valorAtual){
+        const aviso = (document.getElementById('frete-valor-sugestao') || {}).textContent || '';
+        falarVozFrete('Não consegui calcular. ' + aviso + ' Fala o valor que você quer oferecer.');
+        return;
+      }
       estado.etapa = 'confirmar_final';
-      falarVozFrete('Calculei R$ ' + valorAtual + '. Posso já buscar os entregadores disponíveis? Fala sim ou não.');
+      falarVozFrete('Calculei ' + valorAtual + ' reais. Posso buscar os entregadores disponíveis? Fala sim ou não.');
       return;
     }
-    const numeroTexto = transcricao.replace(/[^\d,.]/g, '').replace(',', '.');
-    const numero = parseFloat(numeroTexto);
+    let numero = parseFloat(transcricao.replace(/[^\d,.]/g, '').replace(',', '.'));
+    if(isNaN(numero) && typeof extrairDigitosFaladosComum === 'function') numero = parseFloat(extrairDigitosFaladosComum(transcricao));
     if(!isNaN(numero) && numero > 0){
       document.getElementById('frete-valor').value = numero.toFixed(2).replace('.', ',');
       atualizarPreviewValorTotalFrete();
       estado.etapa = 'confirmar_final';
-      falarVozFrete('Valor de R$ ' + numero.toFixed(2).replace('.', ',') + ' anotado. Posso já buscar os entregadores disponíveis? Fala sim ou não.');
+      falarVozFrete('Valor de ' + numero.toFixed(2).replace('.', ',') + ' reais anotado. Posso buscar os entregadores disponíveis? Fala sim ou não.');
     } else {
-      falarVozFrete('Não entendi o valor. Fala só o número, tipo "vinte reais", ou "calcular" pra eu sugerir.');
+      falarVozFrete('Não entendi o valor. Fala só o número, tipo "trinta e cinco", ou "calcular" pra eu sugerir.');
     }
     return;
   }
 
   if(estado.etapa === 'confirmar_final'){
-    if(ehSimVozFrete(t)){
-      falarVozFrete('Buscando entregadores disponíveis...');
-      buscarEntregadoresCompativeis();
-      pararModoVozFrete();
+    if(ehSimVozFrete(t) || /buscar|procurar|ver/.test(t)){
+      // Não desliga mais aqui: espera o resultado e fala o que aconteceu
+      await buscarEntregadoresCompativeis();
+      const msg = (document.getElementById('frete-msg-geral') || {}).textContent || '';
+      if(/retirada completo/.test(msg)){ _perguntarProximoEnderecoFrete('retirada', 'Falta coisa no endereço de retirada.'); return; }
+      if(/entrega completo/.test(msg)){ _perguntarProximoEnderecoFrete('entrega', 'Falta coisa no endereço de entrega.'); return; }
+      if(/valor do frete/.test(msg)){ estado.etapa = 'valor'; falarVozFrete('Falta o valor do frete. Qual valor você quer oferecer?'); return; }
+      const lista = (typeof entregadoresCompativeisCache !== 'undefined' && entregadoresCompativeisCache) || [];
+      if(!lista.length){
+        estado.etapa = 'caracteristicas';
+        falarVozFrete((msg || 'Nenhum entregador encontrado.') + ' Quer mudar as características? Fala de novo o que precisa, ou "nenhuma".');
+        return;
+      }
+      estado.etapa = 'escolher_entregador';
+      const nomes = lista.slice(0, 6).map((e, i) => (i + 1) + ': ' + e.name + (e.cidade ? ', de ' + e.cidade : ''));
+      falarVozFrete('Achei ' + lista.length + (lista.length === 1 ? ' entregador: ' : ' entregadores: ') + nomes.join('; ') + '. Fala o número ou o nome pra chamar um, ou "todos" pra mandar pra todos.');
     } else if(ehNaoVozFrete(t)){
       falarVozFrete('Tudo bem, os dados ficaram preenchidos na tela. Toca em "Ver entregadores disponíveis" quando quiser.');
-      pararModoVozFrete();
+      setTimeout(pararModoVozFrete, 4000);
     } else {
       falarVozFrete('Não entendi. Fala sim pra buscar agora, ou não pra deixar só preenchido.');
     }
+    return;
+  }
+
+  if(estado.etapa === 'escolher_entregador'){
+    const lista = entregadoresCompativeisCache || [];
+    if(/\b(todos|todo mundo|geral|todas)\b/.test(t)){
+      falarVozFrete('Mandando o chamado pra todos os ' + lista.length + '...');
+      await chamarTodosEntregadores(true);
+      estado.etapa = 'fim';
+      falarVozFrete('Chamado enviado! Quando alguém responder, a conversa aparece no seu Papo. Fala "Papo" pra abrir, ou "parar".');
+      return;
+    }
+    const nums = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
+    const mN = t.match(/^(?:o |a |numero )?(\d|um|uma|dois|duas|tres|quatro|cinco|seis)$/);
+    let escolhido = mN ? lista[(/^\d$/.test(mN[1]) ? parseInt(mN[1], 10) : nums[mN[1]]) - 1] : null;
+    if(!escolhido){
+      const palavras = t.split(' ').filter(w => w.length > 2);
+      escolhido = lista.find(e => { const n = normalizarVozFrete(e.name); return palavras.some(w => n.includes(w)); }) || null;
+    }
+    if(!escolhido){ falarVozFrete('Não achei. Fala o número ou o nome do entregador, ou "todos".'); return; }
+    falarVozFrete('Chamando ' + escolhido.name + '. Vou abrir a conversa com ele no Papo...');
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    setTimeout(() => chamarUmEntregador(escolhido.id), 1500);
     return;
   }
 

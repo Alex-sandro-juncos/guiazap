@@ -61,6 +61,14 @@
   }
   .foto-produto-area { position: relative; }
   .card-produto img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #eee; display: block; }
+  /* Várias fotos no card: rolar pro lado */
+  .foto-carrossel { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .foto-carrossel::-webkit-scrollbar { display: none; }
+  .foto-carrossel > img, .foto-carrossel > video { flex: 0 0 100%; width: 100%; aspect-ratio: 1; object-fit: cover; background: #eee; display: block; scroll-snap-align: center; }
+  .foto-pontos { position: absolute; left: 0; right: 0; bottom: 8px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
+  .card-produto-oferta .foto-pontos { bottom: 36px; }
+  .foto-pontos span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,0.55); box-shadow: 0 0 3px rgba(0,0,0,0.45); }
+  .foto-pontos span.ativo { background: #fff; width: 9px; height: 9px; margin-top: -1px; }
   .foto-produto-area .icon-btn-favorito {
     position: absolute; top: 6px; right: 6px; z-index: 2;
     background: rgba(255,255,255,0.85); border-radius: 50%; width: 26px; height: 26px;
@@ -250,7 +258,7 @@
   .checkbox-18mais { display: flex; align-items: flex-start; gap: 8px; font-size: 0.85rem; cursor: pointer; }
   .checkbox-18mais input { margin-top: 3px; width: 16px; height: 16px; cursor: pointer; flex-shrink: 0; }
   .card-produto-18mais { position: relative; }
-  .card-produto-18mais .foto-produto-area img { filter: blur(20px); }
+  .card-produto-18mais .foto-produto-area img, .card-produto-18mais .foto-produto-area video { filter: blur(20px); }
   .card-produto-18mais .info { filter: blur(6px); pointer-events: none; user-select: none; }
   .overlay-18mais {
     position: absolute; inset: 0; z-index: 5;

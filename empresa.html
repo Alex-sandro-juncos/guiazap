@@ -2432,10 +2432,12 @@ async function empCarregarOferta(){
       <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div><div class="emp-item-meta" id="emp-oferta-ate-${p.id}">${emOferta ? empTextoOferta(p) : ''}</div></div>
       <div class="emp-item-valor" id="emp-oferta-valor-${p.id}">${empValorOfertaHtml(p)}</div>
     </label>
-    <div class="emp-oferta-detalhes" id="emp-oferta-det-${p.id}" data-voz-detalhes-de="emp-oferta-chk-${p.id}" style="display:${emOferta && !empOfertaSemDetalhes ? '' : 'none'}; padding:8px 10px 12px; margin:-4px 0 8px; background:#fff7ed; border-radius:0 0 10px 10px;">
+    <button type="button" class="emp-oferta-editar-btn" id="emp-oferta-editar-${p.id}" onclick="empAlternarEditarOferta('${p.id}')" style="display:${emOferta && !empOfertaSemDetalhes ? 'block' : 'none'}; margin:-6px 0 8px auto; padding:6px 12px; border-radius:8px; border:1px solid #e5e0d5; background:#fff; font-size:0.8rem; font-weight:700; color:#6a3fb5; cursor:pointer;">✏️ Editar oferta</button>
+    <div class="emp-oferta-detalhes" id="emp-oferta-det-${p.id}" data-voz-detalhes-de="emp-oferta-chk-${p.id}" style="display:none; padding:8px 10px 12px; margin:-4px 0 8px; background:#fff7ed; border-radius:0 0 10px 10px;">
       <div class="emp-linha"><input type="text" id="emp-oferta-preco-${p.id}" placeholder="Preço da oferta (vazio = preço normal)" inputmode="decimal" value="${p.preco_oferta ? empEscapar(empNumBR(p.preco_oferta)) : ''}"></div>
-      <div class="emp-linha"><input type="text" id="emp-oferta-dias-${p.id}" placeholder="Por quantos dias (padrão 7)" inputmode="numeric" value=""></div>
-      <div class="emp-linha"><input type="text" id="emp-oferta-unid-${p.id}" placeholder="Quantas unidades nesse preço (vazio = sem limite)" inputmode="numeric" value="${p.oferta_unidades ? p.oferta_unidades : ''}"></div>
+      <div class="emp-linha"><input type="text" id="emp-oferta-dias-${p.id}" placeholder="Por quantos dias (vazio = ${emOferta ? 'mantém até ' + new Date(p.oferta_ate).toLocaleDateString('pt-BR') : '7 dias'})" inputmode="numeric" value=""></div>
+      <div class="emp-linha"><input type="text" id="emp-oferta-unid-${p.id}" placeholder="Quantas unidades na oferta (vazio = sem limite)" inputmode="numeric" value="${p.oferta_unidades ? p.oferta_unidades : ''}"></div>
+      <button type="button" onclick="empAlternarEditarOferta('${p.id}', false)" style="width:100%; margin-bottom:8px; padding:8px; border-radius:8px; border:1px solid #e5e0d5; background:#fff; font-size:0.85rem; cursor:pointer;">Fechar</button>
       <button type="button" class="emp-btn full" onclick="empSalvarDetalhesOferta('${p.id}')">💾 Salvar oferta</button>
     </div>
   </div>`;
@@ -2507,6 +2509,8 @@ async function empMarcarOfertaVitrine(chk){
   const p = empOfertaProdutos[id] || (empOfertaProdutos[id] = { id, nome: chk.dataset.nome, preco: chk.dataset.preco });
   Object.assign(p, mudanca);
   empAtualizarLinhaOferta(id);
+  const btnEditar = document.getElementById('emp-oferta-editar-' + id);
+  if(btnEditar) btnEditar.style.display = (chk.checked && !empOfertaSemDetalhes) ? 'block' : 'none';
   if(detalhes){
     detalhes.style.display = (chk.checked && !empOfertaSemDetalhes) ? '' : 'none';
     if(chk.checked){
@@ -2520,8 +2524,29 @@ async function empMarcarOfertaVitrine(chk){
   // não fala por cima dele
   const marcadoPorVoz = window.__ofertaMarcadaPorVozGZ && Date.now() - window.__ofertaMarcadaPorVozGZ < 4000;
   if(!marcadoPorVoz && typeof window.falarModoVozGerenciamento === 'function'){
-    window.falarModoVozGerenciamento(chk.dataset.nome + (ate ? ' está em oferta na vitrine até ' + ate.toLocaleDateString('pt-BR') + '. Se quiser mudar o preço, os dias ou as unidades, fala "preencher".' : ' saiu da oferta.'));
+    window.falarModoVozGerenciamento(chk.dataset.nome + (ate ? ' está em oferta na vitrine até ' + ate.toLocaleDateString('pt-BR') + '. Pra mudar o preço, os dias ou as unidades, fala "editar a oferta do ' + chk.dataset.nome + '".' : ' saiu da oferta.'));
   }
+}
+
+// Botão "✏️ Editar oferta": abre/fecha os campos de preço, dias e unidades
+function empAlternarEditarOferta(id, abrir){
+  const det = document.getElementById('emp-oferta-det-' + id);
+  if(!det) return;
+  const vaiAbrir = abrir === undefined ? det.style.display === 'none' : abrir;
+  det.style.display = vaiAbrir ? '' : 'none';
+  if(vaiAbrir){
+    const p = empOfertaProdutos[id] || {};
+    const preco = document.getElementById('emp-oferta-preco-' + id);
+    const unid = document.getElementById('emp-oferta-unid-' + id);
+    if(preco) preco.value = p.preco_oferta ? empNumBR(p.preco_oferta) : '';
+    if(unid) unid.value = p.oferta_unidades ? String(p.oferta_unidades) : '';
+    document.getElementById('emp-oferta-dias-' + id).value = '';
+    if(preco) preco.focus();
+  }
+}
+
+function empAvisoOferta(texto){
+  if(!(typeof window.falarModoVozGerenciamento === 'function' && window.falarModoVozGerenciamento(texto))) alert(texto);
 }
 
 async function empSalvarDetalhesOferta(id){
@@ -2534,27 +2559,40 @@ async function empSalvarDetalhesOferta(id){
 
   const precoNormal = empPrecoParaNumero(p.preco);
   let precoOferta = precoTxt ? empPrecoParaNumero(precoTxt) : null;
-  if(precoTxt && !(precoOferta > 0)){ alert('O preço da oferta não ficou certo. Ex: 9,90'); return; }
+  if(precoTxt && !(precoOferta > 0)){ empAvisoOferta('O preço da oferta não ficou certo. Ex: 9,90'); return; }
+  // Oferta tem que ser mais barata — antes perguntava com uma janela de
+  // confirmação, que travava o modo voz (e um preço errado tipo 1559 passava)
   if(precoOferta && precoNormal > 0 && precoOferta >= precoNormal){
-    if(!confirm('O preço da oferta (R$ ' + empNumBR(precoOferta) + ') não é menor que o normal (R$ ' + empNumBR(precoNormal) + '). Salvar assim mesmo?')) return;
+    empAvisoOferta('O preço da oferta (' + empNumBR(precoOferta) + ' reais) tem que ser menor que o normal, que é ' + empNumBR(precoNormal) + ' reais. Corrige o preço da oferta.');
+    const campoPreco = document.getElementById('emp-oferta-preco-' + id);
+    if(campoPreco) campoPreco.focus();
+    return;
   }
-  const diasNum = diasTxt ? parseInt(diasTxt.replace(/\D/g, ''), 10) : 7;
-  if(!(diasNum >= 1 && diasNum <= 90)){ alert('Os dias têm que ser de 1 a 90.'); return; }
-  const unidNum = unidTxt ? parseInt(unidTxt.replace(/\D/g, ''), 10) : null;
-  if(unidTxt && !(unidNum >= 1)){ alert('As unidades têm que ser um número, tipo 10.'); return; }
+  // Lê o número de verdade ("3,00" é 3, não 300)
+  const numInteiro = txt => { const n = empPrecoParaNumero(txt); return isFinite(n) ? Math.round(n) : NaN; };
+  // Dias vazio: editando uma oferta que já vale, mantém a data; senão 7 dias
+  const jaValendo = empEmOferta(p);
+  const diasNum = diasTxt ? numInteiro(diasTxt) : null;
+  if(diasTxt && !(diasNum >= 1 && diasNum <= 90)){ empAvisoOferta('Os dias têm que ser de 1 a 90.'); return; }
+  const unidNum = unidTxt ? numInteiro(unidTxt) : null;
+  if(unidTxt && !(unidNum >= 1)){ empAvisoOferta('As unidades têm que ser um número, tipo 10.'); return; }
 
-  const ate = new Date(Date.now() + diasNum * 24 * 3600 * 1000);
+  const ate = diasNum ? new Date(Date.now() + diasNum * 24 * 3600 * 1000) : (jaValendo ? new Date(p.oferta_ate) : new Date(Date.now() + 7 * 24 * 3600 * 1000));
   const mudanca = {
     oferta_ate: ate.toISOString(),
     preco_oferta: precoOferta ? Math.round(precoOferta * 100) / 100 : null,
     oferta_unidades: unidNum || null,
-    oferta_vendidas: 0
+    // Editando a mesma oferta com o mesmo limite: mantém quantas já vendeu
+    oferta_vendidas: (jaValendo && (unidNum || null) === (p.oferta_unidades || null)) ? (p.oferta_vendidas || 0) : 0
   };
   const { error } = await supabaseClientEmp.from('produtos').update(mudanca).eq('id', id).eq('profissional_id', empEmpresaAtual);
   if(error){ alert('Não consegui salvar a oferta: ' + error.message); return; }
   Object.assign(p, mudanca);
   chk.checked = true;
   empAtualizarLinhaOferta(id);
+  empAlternarEditarOferta(id, false);
+  const btnEd = document.getElementById('emp-oferta-editar-' + id);
+  if(btnEd) btnEd.style.display = 'block';
   const fala = chk.dataset.nome + ' em oferta'
     + (mudanca.preco_oferta ? ' por ' + empNumBR(mudanca.preco_oferta) + ' reais' : '')
     + ' até ' + ate.toLocaleDateString('pt-BR')

@@ -574,10 +574,9 @@ function renderProdutos(){
           </div>
         </div>
       ` : ''}
-      <div class="foto-produto-area" onclick="abrirGaleriaProduto('${p.id}')" style="cursor:pointer; position:relative;">
-        <img src="${p.foto ? escapeHtmlV(p.foto) : 'https://api.dicebear.com/7.x/shapes/svg?seed=' + encodeURIComponent(p.nome)}" alt="${escapeHtmlV(p.nome)}" loading="lazy">
+      <div class="foto-produto-area" onclick="_abrirGaleriaDoCardV(this, '${p.id}')" style="cursor:pointer; position:relative;">
+        ${_htmlFotosCardV(p)}
         ${produtoEmOfertaV(p) ? '<div class="faixa-oferta-foto">🔥 Oferta da semana</div>' : ''}
-        ${p.midias_extra && p.midias_extra.length > 0 ? `<span style="position:absolute; bottom:${produtoEmOfertaV(p) ? '34' : '6'}px; right:6px; background:rgba(0,0,0,0.6); color:white; font-size:0.7rem; font-weight:700; padding:2px 8px; border-radius:50px;">📷 +${p.midias_extra.length}</span>` : ''}
         <button class="icon-btn-favorito" title="Favoritar" onclick="toggleFavoritoProduto('${p.id}', event)">${favoritosProdutos.has(p.id) ? '❤️' : '🤍'}</button>
         ${isDono ? `<span class="owner-actions">
           <button class="icon-btn" title="Editar" onclick="event.stopPropagation(); editarProduto('${p.id}')">✎</button>
@@ -1256,7 +1255,43 @@ async function enviarMidiaExtraProduto(event, tipo){
 let _galeriaMidias = [];
 let _galeriaIndiceAtual = 0;
 
-function abrirGaleriaProduto(produtoId){
+// ---------- FOTOS DO CARD: ROLAR PRO LADO ----------
+// Produto com mais de uma foto/vídeo: as fotos ficam lado a lado no próprio
+// card, é só arrastar o dedo pro lado (com bolinhas mostrando qual é).
+// Tocar ainda abre a foto grande, já na que estava aparecendo.
+function _midiasDoProdutoV(p){
+  const lista = [];
+  if(p.foto) lista.push({ tipo: 'foto', url: p.foto });
+  (p.midias_extra || []).forEach(m => { if(m && m.url) lista.push(m); });
+  return lista;
+}
+function _htmlFotosCardV(p){
+  const midias = _midiasDoProdutoV(p);
+  const nome = escapeHtmlV(p.nome);
+  if(midias.length <= 1){
+    const url = midias[0] ? midias[0].url : 'https://api.dicebear.com/7.x/shapes/svg?seed=' + encodeURIComponent(p.nome);
+    return `<img src="${escapeHtmlV(url)}" alt="${nome}" loading="lazy">`;
+  }
+  const slides = midias.map((m, i) => m.tipo === 'video'
+    ? `<video src="${escapeHtmlV(m.url)}" muted playsinline preload="metadata" aria-label="Vídeo ${i + 1} de ${nome}"></video>`
+    : `<img src="${escapeHtmlV(m.url)}" alt="${nome} — foto ${i + 1} de ${midias.length}" loading="lazy">`).join('');
+  const pontos = midias.map((_, i) => `<span class="${i === 0 ? 'ativo' : ''}"></span>`).join('');
+  return `<div class="foto-carrossel" onscroll="_atualizarPontosCarrosselV(this)">${slides}</div><div class="foto-pontos">${pontos}</div>`;
+}
+function _indiceCarrosselV(c){
+  return c && c.clientWidth ? Math.round(c.scrollLeft / c.clientWidth) : 0;
+}
+function _atualizarPontosCarrosselV(c){
+  const i = _indiceCarrosselV(c);
+  const pontos = c.parentElement ? c.parentElement.querySelectorAll('.foto-pontos span') : [];
+  pontos.forEach((el, n) => el.classList.toggle('ativo', n === i));
+}
+function _abrirGaleriaDoCardV(area, produtoId){
+  const c = area.querySelector('.foto-carrossel');
+  abrirGaleriaProduto(produtoId, c ? _indiceCarrosselV(c) : 0);
+}
+
+function abrirGaleriaProduto(produtoId, indiceInicial){
   const p = produtos.find(x => x.id === produtoId);
   if(!p) return;
 
@@ -1268,10 +1303,30 @@ function abrirGaleriaProduto(produtoId){
     _galeriaMidias.push({ tipo: 'foto', url: 'https://api.dicebear.com/7.x/shapes/svg?seed=' + encodeURIComponent(p.nome) });
   }
 
-  _galeriaIndiceAtual = 0;
+  _galeriaIndiceAtual = (indiceInicial > 0 && indiceInicial < _galeriaMidias.length) ? indiceInicial : 0;
   document.getElementById('overlay-galeria-produto').style.display = 'flex';
+  _prepararArrastarGaleriaV();
   renderGaleriaMiniaturas();
   mostrarMidiaGaleriaAtual();
+}
+
+// Na foto grande também: arrastar o dedo pro lado passa pra próxima/anterior
+function _prepararArrastarGaleriaV(){
+  const ov = document.getElementById('overlay-galeria-produto');
+  if(!ov || ov._arrastarPronto) return;
+  ov._arrastarPronto = true;
+  let x0 = null, y0 = null;
+  ov.addEventListener('touchstart', ev => {
+    if(ev.target.closest('#galeria-miniaturas')) { x0 = null; return; }
+    const t = ev.touches[0]; x0 = t.clientX; y0 = t.clientY;
+  }, { passive: true });
+  ov.addEventListener('touchend', ev => {
+    if(x0 === null || _galeriaMidias.length < 2) return;
+    const t = ev.changedTouches[0];
+    const dx = t.clientX - x0, dy = t.clientY - y0;
+    x0 = null;
+    if(Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) navegarGaleriaProduto(dx < 0 ? 1 : -1);
+  }, { passive: true });
 }
 
 function fecharGaleriaProduto(){
@@ -2649,6 +2704,145 @@ function renderAcoesPropostasCardapio(resumo){
   `;
 }
 
+// ---------- LOJA PELO NOME (voz) ----------
+// "Som" da palavra, pra "bocozão" bater com "bocosão" (z/s/ç, acento, letra dobrada)
+function _somV(w){
+  return normalizarTextoV(w).replace(/[^a-z0-9 ]/g, ' ').replace(/ç/g, 's').replace(/z/g, 's').replace(/ss+/g, 's').replace(/(.)\1+/g, '$1').replace(/ph/g, 'f').replace(/y/g, 'i').replace(/w/g, 'v').trim();
+}
+// Acha a loja quando as palavras faladas são o nome dela (e não o nome de
+// um produto). Devolve { id, name, produtos } ou null.
+function _lojaPeloNomeFaladoV(palavrasBusca){
+  const faladas = (palavrasBusca || []).map(_somV).filter(w => w.length >= 3);
+  if(!faladas.length) return null;
+  const lojas = {};
+  produtosDaCidadeV().forEach(p => {
+    const e = p.profissionais;
+    if(!e || !e.name) return;
+    if(!lojas[e.id]) lojas[e.id] = { id: e.id, name: e.name, produtos: [] };
+    lojas[e.id].produtos.push(p);
+  });
+  const candidatas = Object.values(lojas).filter(l => {
+    const nomeSom = ' ' + _somV(l.name) + ' ';
+    return faladas.every(w => nomeSom.includes(' ' + w + ' ') || nomeSom.includes(w));
+  });
+  if(candidatas.length !== 1) return null;
+  // Se as palavras também são nome de produto (ex: loja "Pastel do Zé" e
+  // falou "pastel"), deixa a busca normal de produto
+  const ehProduto = produtosDaCidadeV().some(p => { const n = ' ' + _somV(p.nome) + ' '; return faladas.every(w => n.includes(w)); });
+  if(ehProduto) return null;
+  return candidatas[0];
+}
+
+let _lojaVozEscolhaV = null;
+function _abrirLojaPorVozV(loja){
+  empresaFiltroId = loja.id;
+  produtoFiltroId = null;
+  const campo = document.getElementById('v-search');
+  if(campo) campo.value = '';
+  try{ history.replaceState({}, '', 'vitrine.html?empresa=' + encodeURIComponent(loja.id)); } catch(e){}
+  renderProdutos();
+  const card = document.querySelector('.card-produto');
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  _lojaVozEscolhaV = loja;
+  const n = loja.produtos.length;
+  falarVozVitrine(loja.name + ', com ' + n + (n === 1 ? ' produto' : ' produtos') + '. O que você quer: ouvir o cardápio, ouvir as categorias, procurar um produto dela, ou falar com a loja?');
+}
+function _listaProdutosLojaFalaV(lista, inicio){
+  inicio = inicio || 0;
+  const pedaco = lista.slice(inicio, inicio + 8).map((p, i) => (inicio + i + 1) + ': ' + descreverProdutoVoz(p).replace(/, na [^,]+$/, ''));
+  const resto = lista.length - inicio - pedaco.length;
+  return pedaco.join('; ') + (resto > 0 ? '. Tem mais ' + resto + ', fala "mais" pra continuar.' : '.') + ' Fala o número ou o nome do que você quer.';
+}
+async function tratarEscolhaLojaVozV(transcricao){
+  const loja = _lojaVozEscolhaV;
+  if(!loja) return false;
+  const t = normalizarTextoV(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const lista = loja.produtos;
+
+  if(/^(mais|continua|continuar|proximos|outros)$/.test(t) && loja.lidos){
+    const ini = loja.lidos;
+    loja.lidos = ini + 8;
+    _ultimosVariosProdutosV = null;
+    falarVozVitrine(_listaProdutosLojaFalaV(lista, ini));
+    loja.listaNum = lista;
+    return true;
+  }
+  if(/\b(cardapio|menu|produtos|tudo|lista|ouvir|ver)\b/.test(t) && !/\b(categoria|meus|minhas|carrinho)/.test(t)){
+    loja.lidos = 8;
+    loja.listaNum = lista;
+    falarVozVitrine(_listaProdutosLojaFalaV(lista, 0));
+    return true;
+  }
+  if(/\bcategoria/.test(t)){
+    const cats = [...new Set(lista.map(p => (p.categoria || '').trim()).filter(Boolean))];
+    if(!cats.length){ loja.lidos = 8; loja.listaNum = lista; falarVozVitrine('Essa loja não separou por categoria. ' + _listaProdutosLojaFalaV(lista, 0)); return true; }
+    loja.categorias = cats;
+    falarVozVitrine('Categorias de ' + loja.name + ': ' + cats.join(', ') + '. Fala uma delas.');
+    return true;
+  }
+  if(/\b(falar|contato|conversar|papo|chat|whats|whatsapp|zap|ligar|mensagem)\b/.test(t)){
+    _lojaVozEscolhaV = null;
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozVitrine('Abrindo a conversa com ' + loja.name + ' no Papo...');
+    setTimeout(() => { window.location.href = 'chat.html?empresa=' + encodeURIComponent(loja.id); }, 1400);
+    return true;
+  }
+  if(/^(sair|cancelar|cancela|voltar|volta|todas as lojas|ver tudo|limpar)$/.test(t)){
+    _lojaVozEscolhaV = null;
+    empresaFiltroId = null;
+    try{ history.replaceState({}, '', 'vitrine.html'); } catch(e){}
+    renderProdutos();
+    falarVozVitrine('Voltei pra Vitrine toda. O que você procura?');
+    return true;
+  }
+  // Categoria falada
+  if(loja.categorias){
+    const cat = loja.categorias.find(c => { const n = normalizarTextoV(c); return n && (t.includes(n) || n.includes(t)); });
+    if(cat){
+      const daCat = lista.filter(p => (p.categoria || '').trim() === cat);
+      loja.categorias = null;
+      loja.lidos = 8; loja.listaNum = daCat;
+      falarVozVitrine(cat + ': ' + _listaProdutosLojaFalaV(daCat, 0));
+      return true;
+    }
+  }
+  // Número da lista que foi lida
+  const numMapa = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10 };
+  const mNum = t.match(/^(?:o |a |numero |opcao )?(\d{1,2}|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)$/);
+  if(mNum && loja.listaNum){
+    const n = /^\d+$/.test(mNum[1]) ? parseInt(mNum[1], 10) : numMapa[mNum[1]];
+    const p = loja.listaNum[n - 1];
+    if(p){
+      _lojaVozEscolhaV = null;
+      _focarProdutoVozV(p);
+      falarVozVitrine(descreverProdutoVoz(p) + '. ' + _opcoesProdutoFalaV(p));
+      return true;
+    }
+  }
+  // Nome de um produto da loja
+  const palavras = t.split(' ').filter(w => w.length > 2 && !/^(quero|comprar|compra|ver|tem|voces|voce|uma|uns|umas)$/.test(w));
+  if(palavras.length){
+    const achados = lista.filter(p => { const n = _somV(p.nome); return palavras.every(w => n.includes(_somV(w))); });
+    if(achados.length === 1){
+      _lojaVozEscolhaV = null;
+      _focarProdutoVozV(achados[0]);
+      const querComprar = /\b(quero|comprar|compra|coloca|adiciona)\b/.test(t);
+      if(querComprar){ adicionarAoCarrinho(achados[0].id); falarVozVitrine(descreverProdutoVoz(achados[0]) + '. Coloquei no carrinho. Quer mais alguma coisa, ou fala "finalizar"?'); }
+      else falarVozVitrine(descreverProdutoVoz(achados[0]) + '. ' + _opcoesProdutoFalaV(achados[0]));
+      return true;
+    }
+    if(achados.length > 1){
+      loja.lidos = 8; loja.listaNum = achados;
+      falarVozVitrine('Tem ' + achados.length + ': ' + _listaProdutosLojaFalaV(achados, 0));
+      return true;
+    }
+  }
+  // Não é com a loja: solta e deixa o resto do modo voz entender
+  _lojaVozEscolhaV = null;
+  return false;
+}
+
 let _cardapioVozAguardandoV = false;
 async function tratarComandoCardapioPorVozV(transcricao){
   const overlay = document.getElementById('overlay-comando-cardapio');
@@ -3811,8 +4005,12 @@ function _escolherPorOrdinalV(texto){
   const t = _limparFalaV(texto);
   const ord = { primeiro: 1, primeira: 1, segundo: 2, segunda: 2, terceiro: 3, terceira: 3, quarto: 4, quarta: 4, quinto: 5, quinta: 5, ultimo: -1, ultima: -1 };
   let n = null;
-  const d = t.match(/^(o |a |numero |opcao )?(\d)$/);
+  const d = t.match(/^(o |a |numero |opcao |o numero |a opcao )?(\d)$/);
   if(d) n = parseInt(d[2], 10);
+  // número por extenso sozinho: "quatro", "o dois", "número três"
+  const CARD = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5 };
+  const c = t.match(/^(o |a |numero |opcao |o numero |a opcao )?(um|uma|dois|duas|tres|quatro|cinco)$/);
+  if(!n && c) n = CARD[c[2]];
   if(!n) for(const w of t.split(' ')){ if(ord[w]){ n = ord[w]; break; } }
   if(n === -1) n = Math.min(lista.length, 5);
   return n && lista[n - 1] ? lista[n - 1] : null;
@@ -4626,6 +4824,8 @@ async function _processarComandoVozVitrineInterno(transcricao){
   // dela (ex: "preço do mel para 35") — antes ia pra busca da Vitrine e
   // virava "não achei a empresa mel para 35"
   if(await tratarComandoCardapioPorVozV(transcricao)) return;
+  // Loja aberta pela voz: ouvir cardápio, categorias, número, nome do produto
+  if(await tratarEscolhaLojaVozV(transcricao)) return;
 
   if(!_estadoCadastroProdutoVoz && !_estadoEdicaoProdutoVoz && !_estadoConfigurarPinVoz && tratarExcluirCarrinhoPorVozV(transcricao)) return;
 
@@ -4765,6 +4965,21 @@ async function _processarComandoVozVitrineInterno(transcricao){
   }
 
   if(/\b(mais barat|mais car|o mais em conta)/.test(normalizarTextoV(transcricao))) _recuperarOpcoesV();
+  // Respondeu só o número depois de "Achei mais de um: 1..., 2..." e nenhum
+  // fluxo pegou: antes caía na IA e ela respondia "não entendi"
+  if(_ultimosVariosProdutosV && _ultimosVariosProdutosV.length && !_ultimaBuscaVozVitrineComOpcoes){
+    const tOrd = _limparFalaV(transcricao);
+    if(/^(o |a |numero |opcao |o numero |a opcao )?(\d|um|uma|dois|duas|tres|quatro|cinco|primeiro|primeira|segundo|segunda|terceiro|terceira|quarto|quarta|quinto|quinta|ultimo|ultima)$/.test(tOrd)){
+      const p = _escolherPorOrdinalV(transcricao);
+      if(p){
+        _ultimosVariosProdutosV = null;
+        _focarProdutoVozV(p);
+        falarVozVitrine(descreverProdutoVozExterno(p) + '. ' + _opcoesProdutoFalaV(p));
+        return;
+      }
+    }
+  }
+
   if(_ultimaBuscaVozVitrineComOpcoes){
     const t = normalizarTextoV(transcricao);
     const opcoes = _ultimaBuscaVozVitrineComOpcoes;
@@ -5247,6 +5462,14 @@ async function _processarComandoVozVitrineInterno(transcricao){
     const cs = cidadesComProdutosV().slice(0, 4).map(x => x.cidade).join(', ');
     falarVozVitrine('Antes, em qual cidade você está? Assim eu mostro o que tem perto. Tem lojas em ' + cs + '. Fala o nome da cidade, "localização" pra eu usar o GPS, ou "todas as cidades".');
     return;
+  }
+
+  // Falou o nome de uma LOJA ("irmãos bocozão"), não de um produto: antes
+  // lia a lista inteira de produtos dela. Agora mostra só a loja e pergunta
+  // o que a pessoa quer (ouvir o cardápio, procurar algo, falar com a loja)
+  if(termoLimpo.length >= 3 && !querAdicionar){
+    const loja = _lojaPeloNomeFaladoV(palavrasBusca);
+    if(loja){ _abrirLojaPorVozV(loja); return; }
   }
 
   if(termoLimpo.length >= 2){
@@ -5750,6 +5973,20 @@ function tratarRespostaOpcoesBuscaV(transcricao){
     _ultimaBuscaVozVitrineComOpcoes = null;
     falarVozVitrine('Tudo bem, não coloquei nada no carrinho.');
     return true;
+  }
+
+  // Número sozinho ("quatro", "o 4", "número dois"): é a posição na lista
+  const soNumero = t.match(/^(?:o |a |opcao |numero |o numero |a opcao )?(\d|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito)$/);
+  if(soNumero){
+    const n = /^\d$/.test(soNumero[1]) ? parseInt(soNumero[1], 10) : _NUMEROS_OPCOES_V[soNumero[1]];
+    if(n && listados[n - 1]){
+      const p = listados[n - 1];
+      _ultimaBuscaVozVitrineComOpcoes = null;
+      _produtoEmFocoVozV = p;
+      adicionarAoCarrinho(p.id);
+      falarVozVitrine(descreverProdutoVozExterno(p) + '. Coloquei no carrinho. Quer mais alguma coisa, ou fala "finalizar" pra fechar o pedido?');
+      return true;
+    }
   }
 
   // Pelo VALOR: "um de 10", "o de vinte e cinco reais", "só tenho 10 reais"

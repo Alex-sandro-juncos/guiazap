@@ -87,7 +87,7 @@
 <div class="emp-conteudo">
   <div id="pdv-gate" class="emp-card" style="display:none;">
     <h3>🔑 Acesso do caixa</h3>
-    <p style="font-size:0.85rem; color:#666; margin-top:0;">Pede pro dono/gerente o código de acesso do caixa (aba Estoque &gt; "Acesso do caixa" no Gerenciamento). Esse código só abre o PDV pra vender — não dá acesso ao Gerenciamento.</p>
+    <p style="font-size:0.85rem; color:#666; margin-top:0;">Pede pro dono/gerente o código de acesso do caixa (Gerenciar empresa &gt; quadro "Caixas / PDV"). Esse código só abre o PDV pra vender — não dá acesso ao Gerenciamento.</p>
     <div class="emp-linha">
       <input type="text" id="pdv-gate-empresa" placeholder="Código da empresa (ID)">
     </div>
@@ -104,13 +104,20 @@
     <button type="button" class="emp-btn secundario emp-btn-icone" id="pdv-sair-btn" style="display:none;" onclick="pdvSairDoTerminal()" title="Trocar código / sair">🔓</button>
   </div>
 
+  <div id="pdv-fechado" class="emp-card" style="display:none; text-align:center;">
+    <h3 style="justify-content:center;">🔒 Caixa fechado</h3>
+    <div id="pdv-fechado-resumo" style="font-size:0.95rem; margin:8px 0 14px;"></div>
+    <button type="button" class="emp-btn full" onclick="pdvReabrirCaixa()" style="font-size:1.05rem; padding:14px;">🔓 Abrir o caixa de novo</button>
+    <button type="button" class="emp-btn secundario full" onclick="pdvSairDoTerminal('Saiu deste aparelho. Pra voltar, entra com os códigos ou abre o link do caixa de novo.')" style="margin-top:8px;">Sair deste aparelho (trocar código)</button>
+  </div>
+
   <div id="pdv-corpo" style="display:none;">
-    <input type="text" id="pdv-scan-input" placeholder="Passa o leitor ou digita o código e Enter" autocomplete="off" inputmode="text">
+    <input type="text" id="pdv-scan-input" placeholder="Passa o leitor, ou digita o código ou o nome e Enter" autocomplete="off" inputmode="text">
     <div id="pdv-scan-status"></div>
 
     <div class="emp-card">
       <h3>🔎 Ou busca por nome</h3>
-      <input type="text" id="pdv-busca-nome" placeholder="Nome do produto...">
+      <input type="text" id="pdv-busca-nome" placeholder="Nome do produto..." autocomplete="off" style="width:100%; box-sizing:border-box; padding:12px 14px; border-radius:10px; border:1px solid #e5e0d5; font-size:16px; min-height:46px;">
       <div id="pdv-busca-resultados"></div>
     </div>
 
@@ -407,6 +414,10 @@ function pdvSairDoTerminal(motivo){
   pdvProfissionalId = null;
   pdvCodigoAcesso = null;
   document.getElementById('pdv-corpo').style.display = 'none';
+  localStorage.removeItem('pdv_caixa_fechado');
+  localStorage.removeItem('pdv_caixa_fechado_resumo');
+  const telaFechado = document.getElementById('pdv-fechado');
+  if(telaFechado) telaFechado.style.display = 'none';
   document.getElementById('pdv-select-filial').style.display = 'none';
   document.getElementById('pdv-sair-btn').style.display = 'none';
   document.getElementById('pdv-gate').style.display = 'block';
@@ -456,6 +467,13 @@ async function pdvIniciarSessao(){
 
   document.getElementById('pdv-cliente').innerHTML = '<option value="">Cliente (opcional)</option>' + pdvClientes.map(c => `<option value="${c.id}">${pdvEscapar(c.nome)}</option>`).join('');
 
+  // Caixa fechado no fim do turno: mostra a tela de "caixa fechado" em vez
+  // da tela de venda, até alguém abrir de novo
+  if(localStorage.getItem('pdv_caixa_fechado') === '1'){
+    pdvMostrarCaixaFechado(localStorage.getItem('pdv_caixa_fechado_resumo') || '');
+    return;
+  }
+  document.getElementById('pdv-fechado').style.display = 'none';
   document.getElementById('pdv-corpo').style.display = 'block';
   pdvCarrinho = [];
   pdvRenderCarrinho();
@@ -467,6 +485,10 @@ async function pdvIniciarSessao(){
   await pdvCarregarVendasHoje();
 
   const scanInput = document.getElementById('pdv-scan-input');
+  // Ao reabrir o caixa a sessão começa de novo: não liga os mesmos eventos
+  // duas vezes (senão cada leitura do código entrava em dobro)
+  if(scanInput._eventosProntos){ scanInput.focus(); return; }
+  scanInput._eventosProntos = true;
   scanInput.addEventListener('keydown', e => {
     if(e.key === 'Enter'){
       e.preventDefault();
@@ -521,10 +543,41 @@ async function pdvProcessarCodigo(codigoBruto){
   }
 
   if(!produto){
-    pdvMostrarStatus(`Nenhum produto com o código "${codigoLimpo}" — cadastra na Vitrine/Estoque ou gera um código interno.`, 'erro');
+    // Escreveu o NOME no campo do código (ex: "Bolo"): em vez de dar erro,
+    // procura pelo nome. Achou um só, já põe no carrinho; achou vários,
+    // mostra a lista pra escolher
+    if(/[a-zA-ZÀ-ú]/.test(codigo)){
+      const achou = await pdvBuscarNomeDoCampoCodigo(codigo);
+      if(achou) return;
+    }
+    pdvMostrarStatus(`Nenhum produto com o código ou nome "${codigo}" — cadastra na Vitrine/Estoque ou gera um código interno.`, 'erro');
     return;
   }
   pdvAdicionarAoCarrinho(produto);
+}
+
+async function pdvBuscarNomeDoCampoCodigo(termo){
+  let produtos = [];
+  try{
+    const resultado = await pdvChamar('produtosPorNome', { termo });
+    produtos = resultado.produtos || [];
+  } catch(e){
+    const t = termo.toLowerCase();
+    produtos = pdvLerCatalogoCache().filter(p => (p.nome || '').toLowerCase().includes(t)).slice(0, 8);
+  }
+  if(!produtos.length) return false;
+  const exato = produtos.filter(p => (p.nome || '').trim().toLowerCase() === termo.trim().toLowerCase());
+  if(produtos.length === 1 || exato.length === 1){
+    pdvAdicionarAoCarrinho(exato.length === 1 ? exato[0] : produtos[0]);
+    return true;
+  }
+  // Vários: mostra na lista da busca por nome
+  const campoNome = document.getElementById('pdv-busca-nome');
+  campoNome.value = termo;
+  await pdvBuscarPorNome(termo);
+  pdvMostrarStatus(`Achei ${produtos.length} com "${termo}" — toca no certo logo abaixo.`, '');
+  campoNome.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return true;
 }
 
 async function pdvBuscarPorNome(termo){
@@ -845,10 +898,32 @@ async function pdvFecharCaixa(){
   }
 
   const furo = resultado.diferenca < 0;
-  const msg = furo
-    ? `⚠️ FURO de ${pdvFmt(Math.abs(resultado.diferenca))}\n\nEsperado em dinheiro: ${pdvFmt(resultado.valorEsperado)}\nContado: ${pdvFmt(resultado.valorContado)}`
-    : `✅ Sobra de ${pdvFmt(Math.abs(resultado.diferenca))}\n\nEsperado em dinheiro: ${pdvFmt(resultado.valorEsperado)}\nContado: ${pdvFmt(resultado.valorContado)}`;
-  alert(msg);
+  const igual = Math.abs(resultado.diferenca) < 0.005;
+  const titulo = igual ? '✅ Bateu certinho' : furo ? `⚠️ FURO de ${pdvFmt(Math.abs(resultado.diferenca))}` : `✅ Sobra de ${pdvFmt(Math.abs(resultado.diferenca))}`;
+  const resumo = `<b style="font-size:1.1rem;">${titulo}</b><br>Esperado em dinheiro: ${pdvFmt(resultado.valorEsperado)}<br>Contado: ${pdvFmt(resultado.valorContado)}<br><span style="color:#888; font-size:0.85rem;">Fechado em ${new Date().toLocaleString('pt-BR')}</span>`;
+  // Antes só mostrava um aviso e o caixa continuava aberto pra vender.
+  // Agora fecha de verdade: some a tela de venda até alguém abrir de novo
+  // (os códigos continuam salvos, não precisa digitar tudo amanhã)
+  localStorage.setItem('pdv_caixa_fechado', '1');
+  localStorage.setItem('pdv_caixa_fechado_resumo', resumo);
+  pdvCarrinho = [];
+  pdvMostrarCaixaFechado(resumo);
+  const fala = 'Caixa fechado. ' + (igual ? 'Bateu certinho.' : furo ? 'Deu furo de ' + pdvFmt(Math.abs(resultado.diferenca)) + '.' : 'Sobrou ' + pdvFmt(Math.abs(resultado.diferenca)) + '.') + ' Pra vender de novo, fala "abrir o caixa de novo".';
+  if(!(typeof window.falarModoVozGerenciamento === 'function' && window.falarModoVozGerenciamento(fala))){ /* sem voz: a tela já mostra */ }
+}
+
+function pdvMostrarCaixaFechado(resumo){
+  document.getElementById('pdv-corpo').style.display = 'none';
+  document.getElementById('pdv-fechado-resumo').innerHTML = resumo || 'Esse caixa foi fechado.';
+  document.getElementById('pdv-fechado').style.display = 'block';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function pdvReabrirCaixa(){
+  localStorage.removeItem('pdv_caixa_fechado');
+  localStorage.removeItem('pdv_caixa_fechado_resumo');
+  document.getElementById('pdv-fechado').style.display = 'none';
+  pdvIniciarSessao();
 }
 
 initPdv();
