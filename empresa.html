@@ -301,6 +301,15 @@
             </optgroup>
           </select>
         </div>
+        <div class="emp-linha" id="emp-imposto-ativ-linha" style="display:none;">
+          <select id="emp-imposto-ativ" aria-label="Atividade da empresa" onchange="empImpostoTrocouAtividade()">
+            <option value="I">🛒 Comércio (Simples Anexo I)</option>
+            <option value="II">🏭 Indústria (Anexo II)</option>
+            <option value="III">🔧 Serviço (Anexo III — maioria)</option>
+            <option value="IV">🧹 Serviço (Anexo IV — obra, limpeza, vigilância)</option>
+            <option value="V">💼 Serviço (Anexo V — técnico/intelectual)</option>
+          </select>
+        </div>
         <div class="emp-linha" id="emp-imposto-uf-linha" style="display:none;">
           <select id="emp-imposto-uf" aria-label="Estado do ICMS" onchange="empImpostoTrocouUf()"></select>
         </div>
@@ -721,26 +730,35 @@ function empFmt(v){
 // Só registra o que a pessoa informa (ou o que a % dá) — as dicas de
 // alíquota são referência geral; o certo de cada empresa é com o contador.
 var EMP_IMPOSTOS = {
-  das: { nome: 'Simples (DAS)', dica: 'Sobre o faturamento do mês. A % depende do anexo e da faixa (começa em 4% no comércio).', sobre: 'outro_valor' },
-  das_mei: { nome: 'DAS MEI', dica: 'Valor fixo por mês (INSS + ICMS/ISS). Marca "é o pagamento do imposto".', sobre: 'proprio' },
-  icms: { nome: 'ICMS', dica: 'Sobre a venda de mercadoria. Já vem a % geral do estado — alguns produtos têm outra (cesta básica, combustível, energia). No Simples, o ICMS já vem dentro do DAS.' },
-  iss: { nome: 'ISS', dica: 'Sobre o serviço prestado. De 2% a 5%, depende da cidade.' },
-  pis: { nome: 'PIS', dica: 'Sobre o faturamento: 0,65% (lucro presumido) ou 1,65% (lucro real).', sobre: 'outro_valor' },
-  cofins: { nome: 'COFINS', dica: 'Sobre o faturamento: 3% (lucro presumido) ou 7,6% (lucro real).', sobre: 'outro_valor' },
-  ipi: { nome: 'IPI', dica: 'Só pra indústria. A % depende do produto (tabela TIPI).' },
-  cbs_ibs: { nome: 'CBS/IBS', dica: 'Impostos novos da reforma tributária, entrando aos poucos a partir de 2026.' },
-  inss_patronal: { nome: 'INSS patronal', dica: 'Fora do Simples, em geral 20% sobre a folha de salários.', aliquota: 20, sobre: 'outro_valor' },
-  inss_funcionario: { nome: 'INSS do funcionário', dica: 'Descontado do salário pela tabela de 2026 (7,5% a 14% por faixa, teto R$ 8.475,55). Coloca o salário no Valor que eu calculo.', tabela: 'inss' },
-  fgts: { nome: 'FGTS', dica: '8% sobre o salário (2% pra jovem aprendiz).', aliquota: 8 },
-  irrf_salario: { nome: 'IRRF salário', dica: 'Tabela de 2026: até R$ 5.000 de salário não paga; de R$ 5.000 a R$ 7.350 paga menos; acima, até 27,5%. Coloca o salário no Valor que eu calculo (sem dependentes).', tabela: 'irrf' },
-  inss_prolabore: { nome: 'INSS pró-labore', dica: '11% sobre o pró-labore do sócio.', aliquota: 11 },
-  irpj: { nome: 'IRPJ', dica: '15% sobre o lucro (+10% sobre o que passar de R$ 20 mil/mês).', aliquota: 15, sobre: 'outro_valor' },
-  csll: { nome: 'CSLL', dica: '9% sobre o lucro (na maioria das empresas).', aliquota: 9, sobre: 'outro_valor' },
-  iptu: { nome: 'IPTU', dica: 'Valor do carnê da prefeitura.', sobre: 'proprio' },
-  ipva: { nome: 'IPVA', dica: 'Valor do carnê do veículo.', sobre: 'proprio' },
-  taxas: { nome: 'Taxas', dica: 'Alvará, bombeiros, licenças — valor do boleto.', sobre: 'proprio' },
+  das: { nome: 'Simples (DAS)', dica: 'A % sai do faturamento dos últimos 12 meses e do anexo da sua atividade (alíquota efetiva).', auto: 'das', atividade: true },
+  das_mei: { nome: 'DAS MEI', dica: 'Valor fixo por mês em 2026: R$ 82,05 (comércio/indústria), R$ 86,05 (serviço) ou R$ 87,05 (os dois).', sobre: 'proprio', auto: 'mei', atividade: true },
+  icms: { nome: 'ICMS', dica: 'A % geral do estado já vem preenchida — alguns produtos têm outra (cesta básica, combustível, energia).', simples: true },
+  iss: { nome: 'ISS', dica: 'Veio 5% (o máximo). Se sua cidade cobra menos (mínimo 2%), troque a %.', aliquota: 5, simples: true },
+  pis: { nome: 'PIS', dica: 'Lucro presumido: 0,65%. Se for lucro real, troque pra 1,65%.', aliquota: 0.65, simples: true },
+  cofins: { nome: 'COFINS', dica: 'Lucro presumido: 3%. Se for lucro real, troque pra 7,6%.', aliquota: 3, simples: true },
+  ipi: { nome: 'IPI', dica: 'Só pra indústria e depende do produto (tabela TIPI) — digite a % do seu produto.' },
+  cbs_ibs: { nome: 'CBS/IBS', dica: 'Em 2026 é o ano de teste da reforma: 0,9% de CBS + 0,1% de IBS = 1%, e pode ser compensado com PIS/COFINS.', aliquota: 1 },
+  inss_patronal: { nome: 'INSS patronal', dica: '20% sobre o salário (fora do Simples). Coloca o salário no Valor.', aliquota: 20 },
+  inss_funcionario: { nome: 'INSS do funcionário', dica: 'Tabela de 2026 (7,5% a 14% por faixa, teto R$ 8.475,55). Coloca o salário no Valor.', tabela: 'inss' },
+  fgts: { nome: 'FGTS', dica: '8% sobre o salário (2% pra jovem aprendiz). Coloca o salário no Valor.', aliquota: 8 },
+  irrf_salario: { nome: 'IRRF salário', dica: 'Tabela de 2026: até R$ 5.000 não paga; de R$ 5.000 a R$ 7.350 paga menos; acima, até 27,5% (sem dependentes). Coloca o salário no Valor.', tabela: 'irrf' },
+  inss_prolabore: { nome: 'INSS pró-labore', dica: '11% sobre o pró-labore do sócio. Coloca o pró-labore no Valor.', aliquota: 11 },
+  irpj: { nome: 'IRPJ', dica: 'Lucro presumido, sobre a venda: 1,2% no comércio/indústria (15% de 8%) ou 4,8% em serviço (15% de 32%).', auto: 'irpj', atividade: true, simples: true },
+  csll: { nome: 'CSLL', dica: 'Lucro presumido, sobre a venda: 1,08% no comércio/indústria (9% de 12%) ou 2,88% em serviço (9% de 32%).', auto: 'csll', atividade: true, simples: true },
+  iptu: { nome: 'IPTU', dica: 'Coloca o valor do carnê no Valor.', sobre: 'proprio' },
+  ipva: { nome: 'IPVA', dica: 'Coloca o valor do carnê no Valor.', sobre: 'proprio' },
+  taxas: { nome: 'Taxas', dica: 'Alvará, bombeiros, licenças — coloca o valor do boleto no Valor.', sobre: 'proprio' },
   outro: { nome: 'Outro imposto', dica: '' }
 };
+// Simples Nacional (LC 123/2006, tabelas de 2018 em vigor): [até RBT12, alíquota nominal %, parcela a deduzir]
+var EMP_SIMPLES_ANEXOS = {
+  I:   [[180000, 4, 0], [360000, 7.3, 5940], [720000, 9.5, 13860], [1800000, 10.7, 22500], [3600000, 14.3, 87300], [4800000, 19, 378000]],
+  II:  [[180000, 4.5, 0], [360000, 7.8, 5940], [720000, 10, 13860], [1800000, 11.2, 22500], [3600000, 14.7, 85500], [4800000, 30, 720000]],
+  III: [[180000, 6, 0], [360000, 11.2, 9360], [720000, 13.5, 17640], [1800000, 16, 35640], [3600000, 21, 125640], [4800000, 33, 648000]],
+  IV:  [[180000, 4.5, 0], [360000, 9, 8100], [720000, 10.2, 12420], [1800000, 14, 39780], [3600000, 22, 183780], [4800000, 33, 828000]],
+  V:   [[180000, 15.5, 0], [360000, 18, 4500], [720000, 19.5, 9900], [1800000, 20.5, 17100], [3600000, 23, 62100], [4800000, 30.5, 540000]]
+};
+var empRbt12Cache = null, empRegimeCache = undefined;
 var empImpostoUltimo = null;
 
 function empAlternarImposto(){
@@ -749,28 +767,101 @@ function empAlternarImposto(){
   if(ligado){ empRenderTabelaImpostos(); empCalcImposto(); }
 }
 
-function empImpostoTrocouTipo(){
-  const t = EMP_IMPOSTOS[document.getElementById('emp-imposto-tipo').value];
-  document.getElementById('emp-imposto-dica').textContent = t && t.dica ? '💡 ' + t.dica + ' Confirme com seu contador.' : '';
-  if(t && t.sobre){ document.getElementById('emp-imposto-sobre').value = t.sobre; empImpostoTrocouSobre(true); }
-  const campoAliq = document.getElementById('emp-imposto-aliquota');
+function empAtividade(){
+  try{ const a = localStorage.getItem('gz-emp-anexo'); if(EMP_SIMPLES_ANEXOS[a]) return a; }catch(e){}
+  return 'I';
+}
+function empImpostoTrocouAtividade(){
+  try{ localStorage.setItem('gz-emp-anexo', document.getElementById('emp-imposto-ativ').value); }catch(e){}
+  empImpostoTrocouTipo(true);
+}
+async function empRegimeTrib(){
+  if(empRegimeCache !== undefined) return empRegimeCache;
+  try{
+    const { data } = await supabaseClientEmp.from('profissionais').select('regime_tributario').eq('id', empEmpresaAtual).maybeSingle();
+    empRegimeCache = data ? data.regime_tributario : null;
+  }catch(e){ empRegimeCache = null; }
+  return empRegimeCache;
+}
+// Receita dos últimos 12 meses (RBT12), pra achar a alíquota efetiva do Simples
+async function empRbt12(){
+  if(empRbt12Cache && empRbt12Cache.emp === empEmpresaAtual) return empRbt12Cache.valor;
+  let total = 0;
+  try{
+    const ini = new Date(); ini.setMonth(ini.getMonth() - 12);
+    const iniStr = ini.getFullYear() + '-' + String(ini.getMonth() + 1).padStart(2, '0') + '-01';
+    const { data } = await supabaseClientEmp.from('empresa_caixa').select('valor, status_pagamento').eq('profissional_id', empEmpresaAtual).eq('tipo', 'receita').gte('data', iniStr).limit(10000);
+    total = (data || []).filter(l => l.status_pagamento !== 'pendente').reduce((s, l) => s + Number(l.valor || 0), 0);
+  }catch(e){}
+  empRbt12Cache = { emp: empEmpresaAtual, valor: total };
+  return total;
+}
+function empAliquotaSimples(rbt12, anexo){
+  const faixas = EMP_SIMPLES_ANEXOS[anexo] || EMP_SIMPLES_ANEXOS.I;
+  const f = faixas.find(([lim]) => rbt12 <= lim) || faixas[faixas.length - 1];
+  if(!(rbt12 > 0)) return { efetiva: f[1], nominal: f[1], faixa: 1 };
+  const ef = (rbt12 * f[1] / 100 - f[2]) / rbt12 * 100;
+  return { efetiva: Math.round(ef * 100) / 100, nominal: f[1], faixa: faixas.indexOf(f) + 1 };
+}
+function empFmtPct(n){ return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+
+// Escolheu o imposto: já preenche a % (ou o valor) e calcula quanto deu em R$
+async function empImpostoTrocouTipo(soAtividade){
   const tipoSel = document.getElementById('emp-imposto-tipo').value;
-  const linhaUf = document.getElementById('emp-imposto-uf-linha');
-  linhaUf.style.display = tipoSel === 'icms' ? '' : 'none';
+  const t = EMP_IMPOSTOS[tipoSel];
+  const campoAliq = document.getElementById('emp-imposto-aliquota');
+  const campoValorImp = document.getElementById('emp-caixa-imposto');
+  const dica = document.getElementById('emp-imposto-dica');
+  let notaExtra = '';
+  dica.textContent = t && t.dica ? '💡 ' + t.dica : '';
+  document.getElementById('emp-imposto-uf-linha').style.display = tipoSel === 'icms' ? '' : 'none';
+  document.getElementById('emp-imposto-ativ-linha').style.display = t && t.atividade ? '' : 'none';
+  if(t && t.atividade && soAtividade !== true) document.getElementById('emp-imposto-ativ').value = empAtividade();
+  const anexo = document.getElementById('emp-imposto-ativ').value || 'I';
+  const servico = ['III', 'IV', 'V'].includes(anexo);
+  if(soAtividade !== true){
+    document.getElementById('emp-imposto-sobre').value = (t && t.sobre) || 'lancamento';
+    empImpostoTrocouSobre(true);
+  }
+  campoValorImp.value = '';
+  campoAliq.value = '';
+  empImpostoUltimo = null;
+  if(!t){ empCalcImposto(); return; }
+
+  const pct = n => { campoAliq.value = empFmtPct(n); empImpostoUltimo = 'aliquota'; };
   if(tipoSel === 'icms'){
     const selUf = document.getElementById('emp-imposto-uf');
-    if(!selUf.options.length) selUf.innerHTML = Object.keys(EMP_ICMS_UF).sort().map(uf => `<option value="${uf}">${uf} — ICMS geral ${String(EMP_ICMS_UF[uf]).replace('.', ',')}%${EMP_ICMS_FCP[uf] ? ' (' + EMP_ICMS_FCP[uf] + ')' : ''}</option>`).join('');
+    if(!selUf.options.length) selUf.innerHTML = Object.keys(EMP_ICMS_UF).sort().map(uf => `<option value="${uf}">${uf} — ICMS geral ${empFmtPct(EMP_ICMS_UF[uf])}%${EMP_ICMS_FCP[uf] ? ' (' + EMP_ICMS_FCP[uf] + ')' : ''}</option>`).join('');
     selUf.value = empUfDaEmpresa();
-    campoAliq.value = String(EMP_ICMS_UF[selUf.value]).replace('.', ',');
-    empImpostoUltimo = 'aliquota';
-  } else if(t && t.tabela){
-    campoAliq.value = '';
-    document.getElementById('emp-caixa-imposto').value = '';
-    empImpostoUltimo = null;
-  } else if(t && t.aliquota){ campoAliq.value = String(t.aliquota).replace('.', ','); empImpostoUltimo = 'aliquota'; }
-  // Se o lançamento é o pagamento de um imposto, sugere a categoria "Impostos"
+    pct(EMP_ICMS_UF[selUf.value]);
+  } else if(t.auto === 'das'){
+    dica.textContent = '💡 Calculando pela sua receita dos últimos 12 meses…';
+    const rbt = await empRbt12();
+    const r = empAliquotaSimples(rbt, anexo);
+    pct(r.efetiva);
+    dica.textContent = `💡 Receita dos últimos 12 meses: ${empFmt(rbt)} → faixa ${r.faixa} do Anexo ${anexo} (${empFmtPct(r.nominal)}% nominal) → alíquota efetiva ${empFmtPct(r.efetiva)}%. Se o lançamento for o boleto do DAS, troque pra "é o pagamento do imposto".`;
+  } else if(t.auto === 'mei'){
+    const v = servico ? 86.05 : 82.05;
+    const campoValor = document.getElementById('emp-caixa-valor');
+    if(!campoValor.value) campoValor.value = empFmtPct(v).replace(/,(\d)$/, ',$10');
+    document.getElementById('emp-caixa-tipo').value = 'despesa';
+  } else if(t.auto === 'irpj'){
+    pct(servico ? 4.8 : 1.2);
+  } else if(t.auto === 'csll'){
+    pct(servico ? 2.88 : 1.08);
+  } else if(t.aliquota != null){
+    pct(t.aliquota);
+  }
+
+  if(t.simples){
+    const reg = await empRegimeTrib();
+    if(reg === 'simples_nacional' || reg === 'simples_nacional_excesso' || reg === 'mei'){
+      notaExtra = ' ⚠️ Sua empresa está no ' + (reg === 'mei' ? 'MEI' : 'Simples') + ': esse imposto já vai dentro do ' + (reg === 'mei' ? 'DAS MEI' : 'DAS') + ' — lançar separado conta em dobro.';
+      dica.textContent += notaExtra;
+    }
+  }
   const cat = document.getElementById('emp-caixa-categoria');
-  if(t && document.getElementById('emp-imposto-sobre').value === 'proprio' && !cat.value) cat.value = 'Impostos';
+  if(document.getElementById('emp-imposto-sobre').value === 'proprio' && !cat.value) cat.value = 'Impostos';
   empCalcImposto();
 }
 
@@ -825,6 +916,10 @@ function empCalcImposto(origem){
   } else if(base && valor && empImpostoUltimo === 'valor'){
     campoAliq.value = (Math.round((valor / base) * 10000) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
   }
+  if(!base && sobre === 'lancamento' && empParseValor(campoAliq.value) != null){
+    resumo.innerHTML = '👆 Coloca o <b>Valor</b> do lançamento lá em cima que eu calculo o imposto em R$ na hora.';
+    return;
+  }
   const a2 = empParseValor(campoAliq.value), v2 = empParseValor(campoValor.value);
   if(v2 && base) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b> = ${String(a2 != null ? a2 : '').replace('.', ',')}% sobre ${empFmt(base)}`;
   else if(v2) resumo.innerHTML = `${empEscapar(nomeT)}: <b>${empFmt(v2)}</b>`;
@@ -849,7 +944,8 @@ function empImpostoTrocouUf(){
   const uf = document.getElementById('emp-imposto-uf').value;
   try{ localStorage.setItem('gz-emp-uf', uf); }catch(e){}
   const aliq = EMP_ICMS_UF[uf];
-  if(aliq){ document.getElementById('emp-imposto-aliquota').value = String(aliq).replace('.', ','); empImpostoUltimo = 'aliquota'; }
+  if(aliq){ document.getElementById('emp-imposto-aliquota').value = empFmtPct(aliq); empImpostoUltimo = 'aliquota'; }
+  document.getElementById('emp-caixa-imposto').value = '';
   empCalcImposto();
 }
 
@@ -937,6 +1033,8 @@ function empLimparImposto(){
   document.getElementById('emp-imposto-sobre').value = 'lancamento';
   document.getElementById('emp-imposto-dica').textContent = '';
   document.getElementById('emp-imposto-uf-linha').style.display = 'none';
+  document.getElementById('emp-imposto-ativ-linha').style.display = 'none';
+  empRbt12Cache = null;
   document.getElementById('emp-imposto-resumo').innerHTML = '';
   empImpostoUltimo = null;
   empImpostoTrocouSobre(true);
