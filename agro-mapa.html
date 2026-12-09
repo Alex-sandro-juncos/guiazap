@@ -512,7 +512,7 @@ async function salvarPoligono(d, pts){
     const fora = pts.filter(p => !dentroDoPoligono(p, mapaFazenda)).length;
     if(fora > pts.length * 0.3) aviso = ' Atenção: boa parte desse talhão ficou fora do contorno da fazenda.';
   }
-  const payload = { nome: d.nome, area_hectares: Number(ha.toFixed(2)), contorno: geo, latitude: c[0], longitude: c[1] };
+  const payload = { nome: d.nome, area_hectares: Number(ha.toFixed(4)), contorno: geo, latitude: c[0], longitude: c[1] };
   let error;
   if(d.talhaoId) ({ error } = await sbMapa.from('agro_talhoes').update(payload).eq('id', d.talhaoId));
   else ({ error } = await sbMapa.from('agro_talhoes').insert({ ...payload, propriedade_id: mapaPropAtual }));
@@ -659,7 +659,7 @@ async function mapaImportarArquivo(input){
       const nomeT = (p.nome && p.nome.length < 60 ? p.nome : '') || ('Talhão ' + (mapaTalhoes.length + i + 1));
       const c = centro(p.pontos);
       const { error } = await sbMapa.from('agro_talhoes').insert({
-        propriedade_id: mapaPropAtual, nome: nomeT, area_hectares: Number(areaHa(p.pontos).toFixed(2)),
+        propriedade_id: mapaPropAtual, nome: nomeT, area_hectares: Number(areaHa(p.pontos).toFixed(4)),
         contorno: paraGeoJSON(p.pontos), latitude: c[0], longitude: c[1]
       });
       if(!error) criados++;

@@ -1782,10 +1782,45 @@ async function agroAdicionarDocumento(){
 // Talhões — hoje o Zeca já cria um talhão sozinho pelo chat
 // ("cadastrar_talhao"), mas não tinha nenhuma tela pra listar, renomear
 // ou desativar um — essa seção cobre isso.
+// Área do talhão desenhado = a que o mapa calcula (mesma conta do agro-mapa.html),
+// pra não ficar uma medida aqui e outra lá. Se a guardada estiver diferente,
+// corrige no banco também (Zeca e relatórios leem area_hectares).
+function agroAreaDoContorno(g){
+  if(!g) return null;
+  if(typeof g === 'string'){ try{ g = JSON.parse(g); }catch(e){ return null; } }
+  let anel = null;
+  if(g.type === 'Polygon') anel = g.coordinates[0];
+  else if(g.type === 'MultiPolygon') anel = g.coordinates[0][0];
+  if(!anel || anel.length < 4) return null;
+  const pts = anel.map(c => [c[1], c[0]]);
+  pts.pop();
+  if(pts.length < 3) return null;
+  const R = 6378137, rad = Math.PI / 180;
+  let soma = 0;
+  for(let i = 0; i < pts.length; i++){
+    const [la1, lo1] = pts[i], [la2, lo2] = pts[(i + 1) % pts.length];
+    soma += (lo2 - lo1) * rad * (2 + Math.sin(la1 * rad) + Math.sin(la2 * rad));
+  }
+  return Math.abs(soma * R * R / 2) / 10000;
+}
+function agroSincronizarAreaDoMapa(){
+  agroTalhoes.forEach(t => {
+    const ha = agroAreaDoContorno(t.contorno);
+    if(ha == null || !(ha > 0)) return;
+    t._doMapa = true;
+    const certo = Number(ha.toFixed(4));
+    if(Math.abs((Number(t.area_hectares) || 0) - certo) > 0.0001){
+      t.area_hectares = certo;
+      supabaseClientAgro.from('agro_talhoes').update({ area_hectares: certo }).eq('id', t.id).then(() => {}, () => {});
+    }
+  });
+}
+
 async function agroCarregarTalhoes(){
   document.getElementById('agro-lista-talhoes').innerHTML = '<div class="agro-vazio">Carregando...</div>';
   const { data } = await supabaseClientAgro.from('agro_talhoes').select('*').eq('propriedade_id', agroPropriedadeAtual).eq('ativo', true).order('nome');
   agroTalhoes = data || [];
+  agroSincronizarAreaDoMapa();
   agroRenderTalhoes();
   agroPreencherSelectsTalhao();
   agroRenderResultadoTalhoes();
@@ -1801,7 +1836,7 @@ function agroRenderTalhoes(){
     <div class="agro-lista-icone">🗺️</div>
     <div class="agro-lista-info">
       <div class="agro-lista-desc">${agroEscapar(t.nome)}</div>
-      <div class="agro-lista-meta">${t.area_hectares ? agroAreaFmt(t.area_hectares) : 'área não informada'}</div>
+      <div class="agro-lista-meta">${t.area_hectares ? agroAreaFmt(t.area_hectares) : 'área não informada'}${t._doMapa ? ' · 🛰️ medida do mapa' : ''}</div>
     </div>
     ${(t.latitude && t.longitude)
       ? `<a class="agro-lista-apagar" href="https://www.google.com/maps?q=${t.latitude},${t.longitude}" target="_blank" title="Ver localização no mapa" style="color:#2a6a9a; text-decoration:none;">📍</a>`
@@ -1839,6 +1874,14 @@ async function agroEditarTalhao(id){
   const novoNome = prompt('Nome do talhão:', talhao.nome);
   if(novoNome === null) return; // cancelou
   if(!novoNome.trim()){ alert('O nome não pode ficar vazio.'); return; }
+  // Talhão desenhado no mapa: a área é a do desenho, só troca o nome
+  if(talhao._doMapa){
+    const { error } = await supabaseClientAgro.from('agro_talhoes').update({ nome: novoNome.trim() }).eq('id', id);
+    if(error){ alert('Erro ao editar: ' + error.message); return; }
+    alert('Nome trocado. A área (' + agroAreaFmt(talhao.area_hectares) + ') vem do desenho no mapa — pra mudar, redesenha o talhão no Mapa.');
+    agroCarregarTalhoes();
+    return;
+  }
   const med = agroMedida();
   const novaAreaTexto = prompt('Área em ' + med.plural + ' (deixe vazio se não souber):', talhao.area_hectares ? String(Number((talhao.area_hectares / med.fator).toFixed(2))).replace('.', ',') : '');
   if(novaAreaTexto === null) return;
