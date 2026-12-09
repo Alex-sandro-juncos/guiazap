@@ -27,6 +27,36 @@ function hashSenhaGerencial(senha, profissionalId){
   return crypto.createHash('sha256').update(pepper + ':pdv:' + senha + ':' + profissionalId).digest('hex');
 }
 
+// ---------- PIX AUTOMÁTICO PELA CONTA MERCADO PAGO DA LOJA ----------
+// A loja conecta a conta dela (botão "Conectar Mercado Pago", que já existia
+// — tabela mp_conexoes). Aqui o PDV cria a cobrança Pix NA CONTA DA LOJA
+// e fica perguntando se foi paga: quando o Mercado Pago diz "aprovado", a
+// venda fecha sozinha, sem ninguém conferir app de banco.
+async function tokenMpDaLoja(SUPABASE_URL, headers, profissionalId){
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${profissionalId}&select=mp_access_token,mp_refresh_token,mp_token_expira_em,conectado`, { headers });
+  const c = r.ok ? (await r.json())[0] : null;
+  if (!c || !c.conectado || !c.mp_access_token) return null;
+  const expirado = c.mp_token_expira_em && new Date(c.mp_token_expira_em) < new Date(Date.now() + 60000);
+  if (!expirado) return c.mp_access_token;
+  try {
+    const rr = await fetch('https://api.mercadopago.com/oauth/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_id: process.env.MP_CLIENT_ID, client_secret: process.env.MP_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: c.mp_refresh_token })
+    });
+    const d = await rr.json();
+    if (!rr.ok || !d.access_token) return null;
+    await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${profissionalId}`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ mp_access_token: d.access_token, mp_refresh_token: d.refresh_token, mp_token_expira_em: new Date(Date.now() + (d.expires_in || 15552000) * 1000).toISOString(), updated_at: new Date().toISOString() })
+    });
+    return d.access_token;
+  } catch (e) { console.error('renovar token MP da loja', e); return null; }
+}
+async function pagamentoPixMp(token, paymentId){
+  const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: `Bearer ${token}` } });
+  return r.ok ? r.json() : null;
+}
+
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') {
@@ -88,7 +118,58 @@ exports.handler = async function (event) {
         const pixData = pixResp.ok ? await pixResp.json() : [];
         if (pixData[0] && pixData[0].pix_chave) pix = { chave: pixData[0].pix_chave, nome: pixData[0].pix_nome || empresa.name, cidade: pixData[0].cidade || '' };
       } catch (e) { /* sem Pix configurado */ }
-      return { statusCode: 200, body: JSON.stringify({ empresaNome: empresa.name, caixaPdvId, caixaNome: caixaAtual.nome, filiais, clientes, pix }) };
+      let pixAutomatico = false;
+      try {
+        const cResp = await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${profissionalId}&select=conectado`, { headers });
+        const cData = cResp.ok ? await cResp.json() : [];
+        pixAutomatico = !!(cData[0] && cData[0].conectado);
+      } catch (e) { /* sem conexão MP */ }
+      return { statusCode: 200, body: JSON.stringify({ empresaNome: empresa.name, caixaPdvId, caixaNome: caixaAtual.nome, filiais, clientes, pix, pixAutomatico }) };
+    }
+
+    // ---------- PIX AUTOMÁTICO (Mercado Pago da loja) ----------
+    if (action === 'criarPixMp') {
+      const valor = Math.round(Number(body.valor) * 100) / 100;
+      if (!(valor >= 0.01) || valor > 100000) return { statusCode: 400, body: JSON.stringify({ error: 'valor inválido' }) };
+      const token = await tokenMpDaLoja(SUPABASE_URL, headers, profissionalId);
+      if (!token) return { statusCode: 400, body: JSON.stringify({ error: 'A conta do Mercado Pago da loja não está conectada (ou a conexão venceu). O dono conecta de novo em "Conectar Mercado Pago".' }) };
+      const expira = new Date(Date.now() + 30 * 60000).toISOString().replace('Z', '-00:00');
+      const r = await fetch('https://api.mercadopago.com/v1/payments', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({
+          transaction_amount: valor,
+          description: `Compra no caixa - ${empresa.name}`.slice(0, 250),
+          payment_method_id: 'pix',
+          payer: { email: `cliente.caixa.${String(caixaPdvId).slice(0, 8)}@guiazap.shop` },
+          date_of_expiration: expira,
+          external_reference: `pdv:${caixaPdvId}`
+        })
+      });
+      const d = await r.json().catch(() => ({}));
+      const tx = d && d.point_of_interaction && d.point_of_interaction.transaction_data;
+      if (!r.ok || !tx || !tx.qr_code) {
+        console.error('criar Pix MP', r.status, d && (d.message || d.error));
+        return { statusCode: 502, body: JSON.stringify({ error: 'O Mercado Pago não gerou o Pix agora' + (d && d.message ? ': ' + d.message : '') + '.' }) };
+      }
+      return { statusCode: 200, body: JSON.stringify({ paymentId: String(d.id), qrCode: tx.qr_code, qrBase64: tx.qr_code_base64 || null, valor }) };
+    }
+
+    if (action === 'statusPixMp' || action === 'cancelarPixMp') {
+      const paymentId = String(body.paymentId || '').replace(/\D/g, '');
+      if (!paymentId) return { statusCode: 400, body: JSON.stringify({ error: 'pagamento inválido' }) };
+      const token = await tokenMpDaLoja(SUPABASE_URL, headers, profissionalId);
+      if (!token) return { statusCode: 400, body: JSON.stringify({ error: 'Mercado Pago da loja não conectado.' }) };
+      const pag = await pagamentoPixMp(token, paymentId);
+      // Só vale cobrança criada por ESTE caixa
+      if (!pag || pag.external_reference !== `pdv:${caixaPdvId}`) return { statusCode: 404, body: JSON.stringify({ error: 'cobrança não encontrada' }) };
+      if (action === 'cancelarPixMp') {
+        if (pag.status === 'pending') {
+          await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'cancelled' }) });
+        }
+        return { statusCode: 200, body: JSON.stringify({ ok: true }) };
+      }
+      return { statusCode: 200, body: JSON.stringify({ status: pag.status, valor: pag.transaction_amount }) };
     }
 
     // ---------- BUSCA DE PRODUTO ----------
@@ -151,6 +232,16 @@ exports.handler = async function (event) {
       const parcelas = formaPagamento === 'cartao_credito_parcelado' ? (parseInt(body.parcelas, 10) || null) : null;
       const cpfCnpjCliente = (body.cpfCnpjCliente || '').replace(/\D/g, '') || null;
       const valorTotal = itens.reduce((s, i) => s + Number(i.quantidade) * Number(i.valorUnitario), 0);
+
+      // Pix automático: só fecha se o Mercado Pago confirma que ESSE Pix,
+      // desse caixa, foi aprovado no valor da venda
+      if (formaPagamento === 'pix' && body.pixMpPaymentId) {
+        const token = await tokenMpDaLoja(SUPABASE_URL, headers, profissionalId);
+        const pag = token ? await pagamentoPixMp(token, String(body.pixMpPaymentId).replace(/\D/g, '')) : null;
+        if (!pag || pag.external_reference !== `pdv:${caixaPdvId}` || pag.status !== 'approved' || Math.abs(Number(pag.transaction_amount) - valorTotal) > 0.01) {
+          return { statusCode: 400, body: JSON.stringify({ error: 'O Mercado Pago ainda não confirmou esse Pix no valor da venda.' }) };
+        }
+      }
 
       // Fiado/promissória ("na conta do cliente", "na notinha") não é
       // dinheiro na mão — vira uma conta a RECEBER, reaproveitando a

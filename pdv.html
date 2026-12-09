@@ -208,6 +208,9 @@ let pdvFilialAtual = '';
 let pdvPix = (() => { try{ return JSON.parse(localStorage.getItem('pdv_pix_loja') || 'null'); } catch(e){ return null; } })();
 let pdvClientes = [];
 let pdvUltimoDinheiro = null;
+let pdvPixAutomatico = false;
+let pdvPixMp = null; // { paymentId, valor, qrCode }
+let _pdvPixMpTimer = null, _pdvPixMpGerando = false, _pdvPixMpDebounce = null;
 let pdvCarrinho = []; // { produtoId, nome, quantidade, valorUnitario, unidadeMedida }
 
 function pdvEscapar(str){
@@ -476,6 +479,7 @@ async function pdvIniciarSessao(){
   // Pix da loja: guarda no aparelho pra o QR funcionar mesmo sem internet
   // (o QR é desenhado por um site, mas o "copia e cola" funciona offline)
   pdvPix = bootstrap.pix || null;
+  pdvPixAutomatico = !!bootstrap.pixAutomatico;
   try{ localStorage.setItem('pdv_pix_loja', JSON.stringify(pdvPix)); } catch(e){}
   document.getElementById('pdv-nome-caixa-topo').textContent = pdvCaixaNome ? ` — ${pdvCaixaNome}` : '';
 
@@ -708,6 +712,7 @@ function pdvAoMudarPagamento(){
   document.getElementById('pdv-bloco-pix').style.display = forma === 'pix' ? 'block' : 'none';
   if(forma === 'dinheiro'){ pdvRenderNotasRapidas(); pdvAtualizarTroco(); document.getElementById('pdv-valor-recebido').focus(); }
   if(forma === 'pix') pdvMostrarQrPix();
+  else pdvPararPixMp(true);
   pdvAtualizarConfirmacaoPagamento();
 }
 
@@ -730,6 +735,15 @@ function pdvAtualizarConfirmacaoPagamento(){
   const btnFinalizar = document.getElementById('pdv-finalizar-btn');
   const forma = document.getElementById('pdv-pagamento').value;
   const precisa = pdvPagamentoPrecisaConfirmar() && pdvTotalCarrinho() > 0;
+  // Pix automático em andamento: quem confirma é o Mercado Pago
+  if(precisa && forma === 'pix' && pdvPixMp && !pdvPagamentoEstaConfirmado()){
+    bloco.style.display = 'block';
+    document.getElementById('pdv-confirmar-pag-texto').textContent = '⏳ Esperando o Pix cair — a venda fecha sozinha. Não precisa conferir o banco.';
+    document.getElementById('pdv-confirmar-pag-btn').style.display = 'none';
+    bloco.style.background = '#eff6ff'; bloco.style.borderColor = '#bfdbfe';
+    btnFinalizar.style.opacity = '0.5';
+    return;
+  }
   if(!precisa){
     bloco.style.display = 'none';
     btnFinalizar.style.opacity = '';
@@ -818,7 +832,79 @@ function pdvMontarPixCopiaCola(chave, nome, cidade, valor){
   return payload + _pixCrc16(payload);
 }
 let _pdvPixCopiaCola = '';
+// ---------- PIX AUTOMÁTICO (Mercado Pago da loja) ----------
+// Gera a cobrança na conta da loja e fica perguntando a cada 3 segundos se
+// foi paga. Quando o Mercado Pago diz "aprovado", a venda fecha sozinha —
+// ninguém precisa conferir app de banco no caixa.
+function pdvPararPixMp(cancelar){
+  clearInterval(_pdvPixMpTimer); _pdvPixMpTimer = null;
+  clearTimeout(_pdvPixMpDebounce);
+  if(cancelar && pdvPixMp && pdvPixMp.paymentId && !pdvPixMp.pago){
+    pdvChamar('cancelarPixMp', { paymentId: pdvPixMp.paymentId }).catch(() => {});
+  }
+  if(cancelar) pdvPixMp = null;
+}
+async function pdvGerarPixMp(){
+  const box = document.getElementById('pdv-pix-qr');
+  const info = document.getElementById('pdv-pix-info');
+  const btn = document.getElementById('pdv-pix-copiar');
+  const total = pdvTotalCarrinho();
+  if(!(total > 0)){ pdvPararPixMp(true); box.innerHTML = ''; btn.style.display = 'none'; info.textContent = 'Põe os produtos no carrinho que o QR aparece com o valor.'; return; }
+  if(pdvPixMp && Math.abs(pdvPixMp.valor - total) < 0.005) return; // já tem cobrança desse valor
+  if(_pdvPixMpGerando) return;
+  pdvPararPixMp(true);
+  _pdvPixMpGerando = true;
+  box.innerHTML = '<div style="padding:30px; color:#666;">Gerando o Pix...</div>';
+  info.textContent = '';
+  btn.style.display = 'none';
+  try{
+    const r = await pdvChamar('criarPixMp', { valor: total });
+    pdvPixMp = { paymentId: r.paymentId, valor: r.valor, qrCode: r.qrCode, pago: false };
+    _pdvPixCopiaCola = r.qrCode;
+    const src = r.qrBase64 ? 'data:image/png;base64,' + r.qrBase64 : 'https://api.qrserver.com/v1/create-qr-code/?size=460x460&margin=0&data=' + encodeURIComponent(r.qrCode);
+    box.innerHTML = `<img alt="QR code Pix de ${pdvFmt(r.valor)}" style="width:230px; height:230px; background:#fff; padding:8px; border-radius:12px; border:1px solid #eee;" src="${src}">`;
+    info.innerHTML = `<b style="font-size:1.05rem;">${pdvFmt(r.valor)}</b><br>⏳ Esperando o cliente pagar — <b>a venda fecha sozinha</b> quando o Pix cair.`;
+    btn.style.display = 'inline-block';
+    _pdvPixMpTimer = setInterval(pdvConferirPixMp, 3000);
+  } catch(e){
+    // Sem internet ou Mercado Pago fora: volta pro QR pela chave + conferência manual
+    pdvPixMp = null;
+    info.innerHTML = '⚠️ ' + pdvEscapar(e.message || 'Não deu pra gerar o Pix automático.') + ' Usando o QR da chave Pix (aí precisa conferir na mão).';
+    pdvMostrarQrPixChave();
+  } finally {
+    _pdvPixMpGerando = false;
+    pdvAtualizarConfirmacaoPagamento();
+  }
+}
+async function pdvConferirPixMp(){
+  if(!pdvPixMp || pdvPixMp.pago) return;
+  let r;
+  try{ r = await pdvChamar('statusPixMp', { paymentId: pdvPixMp.paymentId }); } catch(e){ return; }
+  if(r.status === 'approved' && Math.abs(Number(r.valor) - pdvPixMp.valor) < 0.01){
+    pdvPixMp.pago = true;
+    clearInterval(_pdvPixMpTimer); _pdvPixMpTimer = null;
+    pdvPagamentoConfirmado = { forma: 'pix', valor: pdvPixMp.valor };
+    document.getElementById('pdv-pix-info').innerHTML = '<b style="font-size:1.15rem; color:#065f46;">✅ Pix recebido! Fechando a venda...</b>';
+    pdvAtualizarConfirmacaoPagamento();
+    pdvFinalizarVenda();
+  } else if(['cancelled', 'rejected', 'expired'].includes(r.status)){
+    clearInterval(_pdvPixMpTimer); _pdvPixMpTimer = null;
+    pdvPixMp = null;
+    document.getElementById('pdv-pix-info').innerHTML = '⚠️ Esse Pix expirou ou foi cancelado. <button type="button" class="emp-btn secundario" onclick="pdvGerarPixMp()">Gerar outro</button>';
+  }
+}
+
 function pdvMostrarQrPix(){
+  if(pdvPixAutomatico && navigator.onLine){
+    // espera o carrinho "assentar" (várias leituras seguidas) antes de gerar
+    clearTimeout(_pdvPixMpDebounce);
+    _pdvPixMpDebounce = setTimeout(pdvGerarPixMp, 600);
+    return;
+  }
+  pdvMostrarQrPixChave();
+}
+
+function pdvMostrarQrPixChave(){
   const box = document.getElementById('pdv-pix-qr');
   const info = document.getElementById('pdv-pix-info');
   const btn = document.getElementById('pdv-pix-copiar');
@@ -875,7 +961,8 @@ async function pdvFinalizarVenda(){
   let ficouOffline = false;
   try{
     resultado = await pdvChamar('finalizarVenda', {
-      itens: pdvCarrinho, clienteId, formaPagamento, parcelas, cpfCnpjCliente, filialId: pdvFilialAtual || null
+      itens: pdvCarrinho, clienteId, formaPagamento, parcelas, cpfCnpjCliente, filialId: pdvFilialAtual || null,
+      pixMpPaymentId: (formaPagamento === 'pix' && pdvPixMp && pdvPixMp.pago) ? pdvPixMp.paymentId : null
     });
   } catch(e){
     if(e.offline){
@@ -923,6 +1010,10 @@ async function pdvFinalizarVenda(){
   document.getElementById('pdv-cpf-cnpj-cliente').value = '';
   document.getElementById('pdv-valor-recebido').value = ''; document.getElementById('pdv-troco').style.display = 'none';
   pdvPagamentoConfirmado = null;
+  pdvPararPixMp(false);
+  pdvPixMp = null;
+  document.getElementById('pdv-pix-qr').innerHTML = '';
+  document.getElementById('pdv-pix-info').textContent = '';
   pdvAtualizarConfirmacaoPagamento();
   pdvAoMudarPagamento();
   pdvAtualizarBadgeConexao();

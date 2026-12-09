@@ -464,6 +464,12 @@
         <div class="emp-linha"><input type="text" id="emp-pix-nome" placeholder="Nome de quem recebe (como no banco)" maxlength="25"></div>
         <button type="button" class="emp-btn full" onclick="empSalvarPixLoja()">💾 Salvar chave Pix</button>
         <div id="emp-pix-msg" style="font-size:0.8rem; margin-top:6px;"></div>
+        <div style="margin-top:12px; padding:10px 12px; border-radius:10px; background:#eff6ff; border:1px solid #bfdbfe;">
+          <b style="font-size:0.88rem;">⚡ Pix que confirma sozinho</b>
+          <div class="emp-vazio" style="padding:4px 0 8px; text-align:left;">Conectando a conta do Mercado Pago da loja, o caixa gera o Pix na sua conta e a venda <b>fecha sozinha</b> quando o cliente paga — ninguém precisa conferir o banco. O dinheiro cai direto na sua conta do Mercado Pago (com a taxa do Mercado Pago).</div>
+          <div id="emp-mp-status" style="font-size:0.85rem; margin-bottom:8px;"></div>
+          <button type="button" class="emp-btn full" id="emp-mp-conectar-btn" onclick="empConectarMercadoPago()">💳 Conectar Mercado Pago</button>
+        </div>
       </div>
     </div>
 
@@ -2213,6 +2219,7 @@ async function empCarregarCaixasPdv(){
   empCaixasPdv = data || [];
   empRenderCaixasPdv();
   empCarregarPixLoja();
+  empCarregarStatusMp();
 }
 
 async function empCarregarPixLoja(){
@@ -2221,6 +2228,35 @@ async function empCarregarPixLoja(){
   if(error){ if(msg){ msg.style.color = '#a4402f'; msg.textContent = 'Falta rodar o sql/pix-loja.sql no Supabase pra usar o Pix no caixa.'; } return; }
   document.getElementById('emp-pix-chave').value = (data && data.pix_chave) || '';
   document.getElementById('emp-pix-nome').value = (data && (data.pix_nome || data.name)) || '';
+}
+
+async function empCarregarStatusMp(){
+  const st = document.getElementById('emp-mp-status');
+  const btn = document.getElementById('emp-mp-conectar-btn');
+  if(!st) return;
+  const { data } = await supabaseClientEmp.from('mp_conexoes').select('conectado').eq('profissional_id', empEmpresaAtual).maybeSingle();
+  if(data && data.conectado){
+    st.innerHTML = '✅ <b>Conectado.</b> No caixa, escolhendo Pix, a venda fecha sozinha quando o pagamento cair.';
+    btn.textContent = '🔄 Conectar outra conta / reconectar';
+  } else {
+    st.textContent = 'Ainda não conectado — no caixa, o Pix usa a chave acima e precisa conferir na mão.';
+    btn.textContent = '💳 Conectar Mercado Pago';
+  }
+}
+
+async function empConectarMercadoPago(){
+  try{
+    const { data: { session } } = await supabaseClientEmp.auth.getSession();
+    const resp = await fetch('/.netlify/functions/mp-oauth-iniciar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ profissionalId: empEmpresaAtual })
+    });
+    const data = await resp.json();
+    if(!resp.ok || !data.url){ alert('Erro ao conectar: ' + (data.error || 'tenta de novo')); return; }
+    if(typeof falarModoVozGerenciamento === 'function') falarModoVozGerenciamento('Abrindo o Mercado Pago. Entra com a conta da loja e toca em autorizar.');
+    window.location.href = data.url;
+  } catch(e){ alert('Erro ao conectar com o Mercado Pago. Tenta de novo.'); }
 }
 
 async function empSalvarPixLoja(){
