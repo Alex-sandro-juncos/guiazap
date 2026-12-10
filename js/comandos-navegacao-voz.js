@@ -1004,7 +1004,26 @@ if(typeof window !== 'undefined' && typeof navigator !== 'undefined' && /Android
 // estiver na frente, cobre a tela com um botão gigante e pede um toque.
 function abrirWhatsappGuiaZap(url){
   const destino = _converterLinkWhatsapp(url) || url;
-  try{ window.location.href = destino; } catch(e){}
+  // Sem toque na tela, o "intent://" do Android desiste do app e cai no
+  // link reserva (a página do WhatsApp no navegador, com "Abrir app").
+  // Então a tentativa automática usa "whatsapp://", que não tem reserva:
+  // se não abrir, a página continua aqui e aparece o botão grande pra tocar.
+  let automatico = destino;
+  if(/Android/i.test(navigator.userAgent)){
+    const mi = String(destino).match(/^intent:\/\/send\/\?([^#]*)#Intent/);
+    if(mi) automatico = 'whatsapp://send?' + mi[1];
+    else {
+      try{
+        const u = new URL(destino, location.href);
+        if(/(^|\.)wa\.me$/.test(u.hostname) || /api\.whatsapp\.com$/.test(u.hostname)){
+          const num = /(^|\.)wa\.me$/.test(u.hostname) ? u.pathname.replace(/\D/g, '') : (u.searchParams.get('phone') || '').replace(/\D/g, '');
+          const txt = u.searchParams.get('text') || '';
+          automatico = 'whatsapp://send?' + (num ? 'phone=' + num + (txt ? '&' : '') : '') + (txt ? 'text=' + encodeURIComponent(txt) : '');
+        }
+      }catch(e){}
+    }
+  }
+  try{ window.location.href = automatico; } catch(e){}
   setTimeout(() => {
     if(document.visibilityState !== 'visible' || document.getElementById('tela-abrir-whatsapp')) return;
     const tela = document.createElement('a');

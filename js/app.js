@@ -5679,6 +5679,22 @@ async function iniciarConfigAtendimentoPorVoz(){
   }
 }
 
+// Na pergunta "qual empresa?", a pessoa falou outra coisa: cancelar ou ir
+// pra outra tela. Antes ficava presa repetindo "não achei essa empresa".
+function _saiuDaPerguntaDeEmpresaIndex(t){
+  if(/^(cancelar|cancela|sair|deixa|esquece|nenhuma|nao|parar|voltar)\b/.test(t)) return true;
+  try{ if(typeof verificarNavegacaoUniversalPorVoz === 'function' && verificarNavegacaoUniversalPorVoz(t, 'index.html')) return true; }catch(e){}
+  // Falou o nome de um botão que está na tela ("filtrar", "trocar senha"...)
+  try{
+    const limpo = x => normalizarTexto(String(x || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const alvo = limpo(t);
+    const naTela = Array.from(document.querySelectorAll('button, a, [role="button"]')).some(b => b.offsetParent !== null && limpo(b.innerText || b.textContent) === alvo);
+    if(alvo && naTela) return true;
+  }catch(e){}
+  // Comandos comuns da página inicial
+  return /\b(filtrar|filtro|buscar|procurar|pesquisar|vitrine|pedidos|papo|chat|zeca|stories|novidades|videos|ler|ajuda|inicio|gerenciar|financeiro|lar|agro|painel|carrinho)\b/.test(t);
+}
+
 async function processarEtapaAtendimentoVoz(transcricao){
   const estado = _estadoAtendimentoVoz;
   const textoNorm = normalizarTexto(transcricao);
@@ -5686,7 +5702,13 @@ async function processarEtapaAtendimentoVoz(transcricao){
   if(estado.etapa === 'empresa'){
     const minhas = minhasEmpresasVendasParaVoz();
     const encontrada = minhas.find(e => normalizarTexto(e.name).includes(textoNorm) || textoNorm.includes(normalizarTexto(e.name)));
-    if(!encontrada){ falarVozIndex('Não achei essa empresa. Fala o nome de novo.'); return; }
+    if(!encontrada){
+      // Mudou de assunto ("vitrine", "cancelar"...): sai daqui em vez de travar
+      if(_saiuDaPerguntaDeEmpresaIndex(textoNorm)){ _estadoAtendimentoVoz = null; return false; }
+      estado.erros = (estado.erros || 0) + 1;
+      if(estado.erros >= 2){ _estadoAtendimentoVoz = null; falarVozIndex('Não achei a empresa, então deixei pra lá. Pode falar outro comando.'); return; }
+      falarVozIndex('Não achei essa empresa. Fala o nome dela: ' + minhas.map(e => e.name).join(', ') + '. Ou fala "cancelar".'); return;
+    }
 
     estado.profissionalId = encontrada.id;
     estado.etapa = 'ativar';
@@ -5925,7 +5947,12 @@ async function processarComandoMotoboysVoz(transcricao){
   if(estado.etapa === 'empresa'){
     const minhas = entries.filter(e => e.user_id === currentUser.id && e.plano === 'vendas');
     const encontrada = minhas.find(e => normalizarTexto(e.name).includes(textoNorm) || textoNorm.includes(normalizarTexto(e.name)));
-    if(!encontrada){ falarVozIndex('Não achei essa empresa. Fala o nome de novo.'); return; }
+    if(!encontrada){
+      if(_saiuDaPerguntaDeEmpresaIndex(textoNorm)){ _estadoMotoboysVoz = null; return false; }
+      estado.erros = (estado.erros || 0) + 1;
+      if(estado.erros >= 2){ _estadoMotoboysVoz = null; falarVozIndex('Não achei a empresa, então deixei pra lá. Pode falar outro comando.'); return; }
+      falarVozIndex('Não achei essa empresa. Fala o nome dela: ' + minhas.map(e => e.name).join(', ') + '. Ou fala "cancelar".'); return;
+    }
     estado.profissionalId = encontrada.id;
     estado.etapa = 'aguardando_comando';
     falarVozIndex('Fala "ler motoboys" ou "repasses pendentes".');
@@ -6484,16 +6511,18 @@ async function processarComandoVozIndex(transcricao){
   }
 
   if(_estadoAtendimentoVoz){
-    await processarEtapaAtendimentoVoz(transcricao);
-    return;
+    if(await processarEtapaAtendimentoVoz(transcricao) !== false) return;
+    if(/^(cancelar|cancela|sair|deixa|esquece|nenhuma|nao|parar)\b/.test(textoNormalizado)){ falarVozIndex('Ok, cancelei.'); return; }
+    return processarComandoVozIndex(transcricao); // saiu da pergunta: roda o comando do zero
   }
 
   if(await tratarPapoOuCompraNoIndex(transcricao, textoNormalizado)) return;
   if(await tratarDesambiguacaoNomeIndex(transcricao, textoNormalizado)) return;
 
   if(_estadoMotoboysVoz){
-    await processarComandoMotoboysVoz(transcricao);
-    return;
+    if(await processarComandoMotoboysVoz(transcricao) !== false) return;
+    if(/^(cancelar|cancela|sair|deixa|esquece|nenhuma|nao|parar)\b/.test(textoNormalizado)){ falarVozIndex('Ok, cancelei.'); return; }
+    return processarComandoVozIndex(transcricao); // saiu da pergunta: roda o comando do zero
   }
 
   if(_estadoChamarFreteVoz){
@@ -6855,6 +6884,14 @@ async function processarComandoVozIndex(transcricao){
       return;
     }
     if(cards.length === 0){
+      // Nenhum contato E nenhum produto com esse nome: provavelmente é o
+      // nome de uma pessoa. Antes mandava pra Vitrine achando que era produto.
+      const qProd = normalizarTexto(termoBuscaLocal);
+      const temProduto = (produtosParaBuscaPrincipal || []).some(p => normalizarTexto(p.nome).includes(qProd) || normalizarTexto(p.marca).includes(qProd) || normalizarTexto(p.categoria).includes(qProd));
+      if(!temProduto){
+        falarVozIndex('Não achei ninguém chamado ' + termoBuscaLocal + ' entre as empresas e profissionais do GuiaZap. Se é uma pessoa do Papo, fala "conversar com ' + termoBuscaLocal + '". Se é um produto, fala "procurar ' + termoBuscaLocal + ' na vitrine".');
+        return;
+      }
       localStorage.setItem('retomarModoVozAoCarregar', '1');
       localStorage.setItem('guiazap_busca_vitrine', termoBuscaLocal);
       falarVozIndex('Isso parece produto. Levando você pra vitrine, procurar ' + termoBuscaLocal + '.');

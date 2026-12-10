@@ -2378,6 +2378,35 @@ function fecharImportarPlanilha(){
   _produtosDaPlanilha = [];
 }
 
+// Planilha gerada aqui mesmo (antes era um link pra um arquivo que não
+// existia no site, e o celular baixava uma página em vez da planilha)
+const _COLUNAS_PLANILHA_V = ['Nome', 'Preço', 'Categoria', 'Descrição', 'Foto (link, opcional)', 'Código Externo (opcional)'];
+function _salvarPlanilhaV(linhas, nomeArquivo){
+  if(typeof XLSX === 'undefined'){ alert('Não consegui montar a planilha agora (a internet bloqueou o leitor de planilhas). Recarrega a página e tenta de novo.'); return; }
+  const ws = XLSX.utils.aoa_to_sheet([_COLUNAS_PLANILHA_V, ...linhas]);
+  ws['!cols'] = [{ wch: 32 }, { wch: 10 }, { wch: 18 }, { wch: 40 }, { wch: 30 }, { wch: 20 }];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Produtos');
+  XLSX.writeFile(wb, nomeArquivo);
+}
+function baixarModeloPlanilhaProdutos(){
+  _salvarPlanilhaV([
+    ['X-Tudo', '25,90', 'Lanches', 'Pão, 2 carnes, queijo, presunto, ovo, bacon e salada', '', ''],
+    ['Coca-Cola 2L', '12,00', 'Bebidas', '', '', '7894900011517']
+  ], 'modelo-produtos-guiazap.xlsx');
+}
+function baixarMeusProdutosPlanilha(){
+  if(!currentUserV){ alert('Entra na sua conta pra baixar seus produtos.'); return; }
+  const sel = document.getElementById('planilha-empresa');
+  const empId = sel && sel.value;
+  const meus = meusProdutosParaVoz().filter(p => !empId || (p.profissionais && p.profissionais.id === empId) || p.profissional_id === empId);
+  if(!meus.length){ alert('Essa empresa ainda não tem produtos na Vitrine. Baixa a planilha modelo pra começar.'); return; }
+  const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(n) ? n.toFixed(2).replace('.', ',') : ''; };
+  const foto = p => Array.isArray(p.fotos) && p.fotos[0] ? p.fotos[0] : (p.foto_url || p.foto || '');
+  const nomeEmp = (sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'loja').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-').toLowerCase() || 'loja';
+  _salvarPlanilhaV(meus.map(p => [p.nome || '', num(p.preco), p.categoria || '', p.descricao || '', foto(p), p.codigo_externo || '']), 'produtos-' + nomeEmp + '.xlsx');
+}
+
 function processarPlanilhaProdutos(event){
   const file = event.target.files[0];
   if(!file) return;
@@ -4899,6 +4928,14 @@ async function _processarComandoVozVitrineInterno(transcricao){
     // "editar pêssego em calda", "alterar o bolo", "mudar o preço do mel":
     // edita o PRÓPRIO produto (antes virava uma busca na Vitrine inteira)
     if(await tratarEditarMeuProdutoPorFalaV(transcricao)) return;
+    // "baixar a planilha dos meus produtos" / "baixar planilha modelo"
+    if(/\b(baixar|baixa|exportar|exporta|gerar|gera|quero)\b.*\b(planilha|excel)\b/.test(_tV)){
+      if(/\bmodelo\b/.test(_tV)){ baixarModeloPlanilhaProdutos(); falarVozVitrine('Baixei a planilha modelo. Ela fica nos downloads do celular.'); return; }
+      if(!currentUserV || !meusProdutosParaVoz().length){ baixarModeloPlanilhaProdutos(); falarVozVitrine('Você ainda não tem produtos, então baixei a planilha modelo pra preencher.'); return; }
+      baixarMeusProdutosPlanilha();
+      falarVozVitrine('Baixei a planilha com os seus produtos. Ela fica nos downloads do celular.');
+      return;
+    }
     // Respondendo à lista de opções parecidas ("todos", "o segundo"...)
     if(tratarRespostaOpcoesBuscaV(transcricao)) return;
     if(/(buscar|busca|procurar|pesquisar|pesquisa|achar)\s+(por|pela|com|com uma|pela)?\s*(foto|imagem|camera|câmera)|tirar (uma )?foto pra (buscar|procurar|pesquisar)|(foto|imagem) (pra|para) (buscar|procurar|pesquisar)/.test(_tV) && typeof destacarBotaoBuscaPorImagem === 'function'){
@@ -5153,7 +5190,8 @@ async function _processarComandoVozVitrineInterno(transcricao){
   }
 
   if(_estadoEdicaoProdutoVoz){
-    await processarEtapaEdicaoProdutoVoz(transcricao);
+    // false = a fala era outro comando: roda de novo, já sem a edição aberta
+    if(await processarEtapaEdicaoProdutoVoz(transcricao) === false) return processarComandoVozVitrine(transcricao);
     return;
   }
 
@@ -6246,9 +6284,18 @@ async function tratarEditarMeuProdutoPorFalaV(transcricao){
   if(mc){ campo = mc[1] === 'valor' ? 'preco' : mc[1]; resto = mc[2]; }
   resto = resto.replace(/^(o |a |os |as |do |da |meu |minha |produto )+/, '').trim();
   if(!resto || resto === 'produto') return false;
-  if(!currentUserV){ falarVozVitrine('Pra editar produto, entra na sua conta primeiro.'); return true; }
+  // Nome de botão/ferramenta da tela ("editar cardápio por voz", "alterar o
+  // atendimento"...) não é produto: deixa o resto do modo voz cuidar
+  if(/\b(cardapio|menu|atendimento|robo|categorias|perfil|empresa|loja|cadastro|conta|voz|texto|planilha|sincronizacao)\b/.test(resto)) return false;
+  if(!currentUserV) return false;
   const meus = meusProdutosParaVoz();
-  if(!meus.length){ falarVozVitrine('Você não tem produtos cadastrados nessa conta pra editar.'); return true; }
+  // Só assume que é edição se o que foi falado bate com um produto SEU;
+  // senão segue o caminho normal (antes travava em "não achei esse produto")
+  const limpa = x => normalizarTextoV(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const bate = (n, w) => n.includes(w) || (w.length > 3 && /s$/.test(w) && n.includes(w.slice(0, -1)));
+  const palavras = limpa(resto).split(' ').filter(w => w.length > 1 && !/^(de|do|da|o|a|os|as|um|uma|e|com|em)$/.test(w));
+  const algum = palavras.length && meus.some(p => { const n = ' ' + limpa(p.nome) + ' '; return palavras.every(w => bate(n, w)); });
+  if(!algum) return false;
   _estadoEdicaoProdutoVoz = { etapa: 'buscar' };
   await processarEtapaEdicaoProdutoVoz(resto);
   // Já falou o campo junto: pula a pergunta "o que você quer mudar?"
@@ -6296,6 +6343,17 @@ async function processarEtapaEdicaoProdutoVoz(transcricao){
     }
 
     if(encontrados.length === 0){
+      // Não era nome de produto: cancelou ou pediu outra coisa ("editar
+      // cardápio por voz", "vitrine", "carrinho"...). Sai da edição e deixa o
+      // comando acontecer — antes ficava preso em "não achei esse produto".
+      const tSai = termoBusca.replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+      if(/^(cancelar|cancela|sair|deixa|esquece|parar|nao|nenhum|voltar)\b/.test(tSai)){ _estadoEdicaoProdutoVoz = null; falarVozVitrine('Ok, saí da edição.'); return; }
+      let navega = false;
+      try{ navega = typeof verificarNavegacaoUniversalPorVoz === 'function' && !!verificarNavegacaoUniversalPorVoz(tSai, 'vitrine.html'); }catch(e){}
+      if(navega || _pareceOutroComandoV(tSai) || /\b(cardapio|atendimento|robo|planilha|sincroniz|cadastrar|buscar|procurar|categoria|preco|favoritos)\b/.test(tSai)){
+        _estadoEdicaoProdutoVoz = null;
+        return false;
+      }
       estado.erros = (estado.erros || 0) + 1;
       if(estado.erros >= 2){
         const nomes = meus.slice(0, 6).map(p => p.nome).join(', ');
