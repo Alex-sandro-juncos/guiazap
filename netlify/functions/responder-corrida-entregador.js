@@ -55,6 +55,31 @@ exports.handler = async function (event) {
     if (acao === 'recusar') {
       if (corrida.status !== 'pendente') return resp(400, { error: 'essa corrida já foi respondida' });
       await patch(`id=eq.${corridaId}&status=eq.pendente`, { status: 'recusada', respondido_em: agora });
+      // Avisa a loja que chamou: quem recusou e quantos ainda podem aceitar
+      if (corrida.pedido_id) {
+        try {
+          const [rp, rr, rn] = await Promise.all([
+            fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${corrida.pedido_id}&select=total,profissionais(user_id)`, { headers }),
+            fetch(`${SUPABASE_URL}/rest/v1/corridas_motoboy?pedido_id=eq.${corrida.pedido_id}&status=eq.pendente&select=id`, { headers }),
+            corrida.entregador_profissional_id ? fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${corrida.entregador_profissional_id}&select=name`, { headers }) : Promise.resolve(null)
+          ]);
+          const ped = rp.ok ? (await rp.json())[0] : null;
+          const restam = rr.ok ? (await rr.json()).length : 0;
+          const nome = rn && rn.ok ? ((await rn.json())[0] || {}).name : null;
+          const donoId = ped && ped.profissionais ? ped.profissionais.user_id : null;
+          if (donoId) {
+            await fetch(`${process.env.URL || 'https://guiazap.shop'}/.netlify/functions/enviar-push`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-internal-secret': process.env.INTERNAL_FUNCTIONS_SECRET || '' },
+              body: JSON.stringify({
+                titulo: '❌ Entregador recusou',
+                mensagem: `${nome || 'Um entregador'} recusou a entrega do pedido de R$ ${Number(ped.total || 0).toFixed(2).replace('.', ',')}. ` + (restam ? `Ainda esperando ${restam}.` : 'Ninguém mais foi chamado — chame outro em Pedidos.'),
+                url: '/pedidos.html', userIds: [donoId]
+              })
+            });
+          }
+        } catch (e) { console.error('push recusa', e); }
+      }
       return resp(200, { ok: true, status: 'recusada' });
     }
 

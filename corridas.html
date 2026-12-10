@@ -360,6 +360,19 @@ async function responderCorrida(corridaId, palavra){
 
   await supabaseClientCorridas.from('conversas').update({ ultima_mensagem_em: new Date().toISOString() }).eq('id', corrida.conversa_id);
 
+  // Notificação pra quem chamou o frete: aceitou ou recusou
+  if(palavra === 'aceito' || palavra === 'recuso'){
+    try{
+      const { data: { session } } = await supabaseClientCorridas.auth.getSession();
+      fetch('/.netlify/functions/notificar-nova-mensagem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
+        body: JSON.stringify({ conversaId: corrida.conversa_id, remetenteUserId: currentUserCorridas.id,
+          texto: palavra === 'aceito' ? '✅ Aceitou a sua corrida — já está a caminho' : '❌ Recusou a sua corrida. Chame outro entregador no Chamar Frete.' })
+      }).catch(() => {});
+    }catch(e){}
+  }
+
   setTimeout(carregarCorridas, 800);
 }
 
