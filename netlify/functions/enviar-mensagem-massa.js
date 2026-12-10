@@ -64,7 +64,11 @@ exports.handler = async function (event) {
     const conversas = await conversasResp.json();
 
     if (!conversas || conversas.length === 0) {
-      return { statusCode: 200, body: JSON.stringify({ ok: true, total: 0 }) };
+      // Explica por que ninguém recebeu (e não gasta o limite de 24h)
+      const todasResp = await fetch(`${SUPABASE_URL}/rest/v1/conversas?profissional_id=eq.${profissionalId}&select=aceita_mensagens_massa`, { headers });
+      const todas = todasResp.ok ? await todasResp.json() : [];
+      const sairam = todas.filter(c => c.aceita_mensagens_massa === false).length;
+      return { statusCode: 200, body: JSON.stringify({ ok: true, total: 0, conversas: todas.length, sairam }) };
     }
 
     const agora = new Date().toISOString();

@@ -207,6 +207,7 @@
       <div class="emp-card-total despesa"><div class="emp-label">Despesas</div><div class="emp-valor" id="emp-caixa-despesa">R$ 0,00</div></div>
       <div class="emp-card-total saldo"><div class="emp-label">Saldo</div><div class="emp-valor" id="emp-caixa-saldo">R$ 0,00</div></div>
     </div>
+    <div class="emp-card-total despesa" id="emp-card-total-perdas" style="display:none; margin-bottom:8px;"><div class="emp-label">🗑️ Perdas no período</div><div class="emp-valor" id="emp-caixa-perdas-total">R$ 0,00</div><div id="emp-caixa-perdas-detalhe" style="text-align:left; margin-top:8px; font-size:0.82rem;"></div></div>
     <div class="emp-card-total despesa" id="emp-card-total-impostos" style="display:none; margin-bottom:8px;"><div class="emp-label">Impostos no período (lançados)</div><div class="emp-valor" id="emp-caixa-imposto-total">R$ 0,00</div><div id="emp-caixa-imposto-detalhe" style="text-align:left; margin-top:8px; font-size:0.82rem;"></div></div>
     <div class="emp-card-total despesa" id="emp-card-total-retiradas" style="display:none; margin-bottom:16px;"><div class="emp-label">Retiradas de sócio (pró-labore) — fora da despesa operacional</div><div class="emp-valor" id="emp-caixa-retiradas-total">R$ 0,00</div></div>
     <div class="emp-totais" id="emp-card-contas-pendentes" style="display:none; margin-bottom:16px;">
@@ -341,6 +342,14 @@
           <summary style="cursor:pointer; color:#7a2f22; font-weight:600;">📋 Ver a % de cada imposto</summary>
           <div id="emp-imposto-tabela" style="margin-top:6px;"></div>
         </details>
+      </div>
+      <label style="display:flex; align-items:center; gap:6px; font-size:0.85rem; color:#333; margin:2px 0 8px;">
+        <input type="checkbox" id="emp-caixa-eh-perda" style="width:auto;" onchange="empAlternarPerdaCaixa()">
+        🗑️ É uma perda (vencido, estragado, quebrado, furto...)
+      </label>
+      <div id="emp-caixa-perda-bloco" style="display:none; background:#fbf1ef; border:1px solid #ecd6d0; border-radius:12px; padding:10px; margin:0 0 10px;">
+        <div class="emp-linha"><select id="emp-caixa-perda-tipo" aria-label="Tipo de perda"></select></div>
+        <div style="font-size:0.76rem; color:#7a4a3f;">Entra como despesa "Desperdício/Perda" e aparece separada por tipo. Pra também tirar do estoque, use o 🗑️ do produto na aba Estoque.</div>
       </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:#555; margin:-2px 0 8px;">
         <input type="checkbox" id="emp-caixa-retirada-socio" style="width:auto;">
@@ -609,6 +618,9 @@
     <div class="emp-card">
       <h3>Lista da semana</h3>
       <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Marca os produtos que quer destacar essa semana. <b>Na hora que você marca</b>, o produto ganha a faixa <b>🔥 Oferta da semana</b> em cima da foto na Vitrine e passa na frente dos outros — por 7 dias, ou até desmarcar. Ao marcar, dá pra pôr o <b>preço da oferta</b>, <b>por quantos dias</b> e <b>quantas unidades</b> nesse preço (acabou as unidades, volta pro preço normal sozinho). Depois, se quiser, monta a mensagem e manda pra todo mundo que já falou com você no <a href="chat.html" style="color:#6a3fb5; font-weight:700;">GuiaPapo</a> de uma vez — cada contato pode parar de receber quando quiser, e só dá pra mandar 1x por dia.</div>
+      <div class="emp-linha" style="position:sticky; top:0; z-index:5; background:#fff; padding:6px 0;">
+        <input type="search" id="emp-oferta-busca" placeholder="🔍 Buscar produto: nome ou código de barras" oninput="empFiltrarOferta()" autocomplete="off">
+      </div>
       <div id="emp-oferta-produtos"></div>
       <button type="button" class="emp-btn secundario full" id="emp-oferta-gerar-btn" onclick="empGerarTextoOferta()" style="margin:10px 0;">📝 Montar mensagem com os marcados</button>
       <textarea id="emp-oferta-texto" rows="6" placeholder="A mensagem aparece aqui pra você revisar/editar antes de mandar (até 500 caracteres)." style="width:100%; padding:10px; border-radius:8px; border:1px solid #e5e0d5; font-size:16px; font-family:inherit; resize:vertical;"></textarea>
@@ -1302,6 +1314,23 @@ function empRenderCaixaTotais(){
     cardImposto.style.display = 'none';
   }
 
+  // Perdas (despesa "Desperdício/Perda"), separadas por tipo
+  const perdas = efetivados.filter(l => l.tipo === 'despesa' && /desperd|perda/i.test(l.categoria || ''));
+  const cardPerdas = document.getElementById('emp-card-total-perdas');
+  const totalPerdas = perdas.reduce((s, l) => s + Number(l.valor), 0);
+  if(totalPerdas > 0){
+    cardPerdas.style.display = 'block';
+    document.getElementById('emp-caixa-perdas-total').textContent = empFmt(totalPerdas);
+    const porTipo = {};
+    perdas.forEach(l => { const t = empTipoDaPerda(l.descricao); porTipo[t] = (porTipo[t] || 0) + Number(l.valor); });
+    document.getElementById('emp-caixa-perdas-detalhe').innerHTML = Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, v]) => {
+      const ic = (EMP_TIPOS_PERDA.find(x => x.id === t) || { ic: '❓' }).ic;
+      return `<div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-top:1px dashed #eee;"><span>${ic} ${empEscapar(t)} <span style="color:#999;">(${Math.round(v / totalPerdas * 100)}%)</span></span><b>${empFmt(v)}</b></div>`;
+    }).join('') + (totalReceita > 0 ? `<div style="color:#7a2f22; margin-top:6px;">Perdas = <b>${(totalPerdas / totalReceita * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b> das receitas do período</div>` : '');
+  } else {
+    cardPerdas.style.display = 'none';
+  }
+
   const cardRetiradas = document.getElementById('emp-card-total-retiradas');
   if(totalRetiradas > 0){
     cardRetiradas.style.display = 'block';
@@ -1593,10 +1622,27 @@ async function empAnalisarFotosNota(){
   }
 }
 
+function empAlternarPerdaCaixa(){
+  const ligado = document.getElementById('emp-caixa-eh-perda').checked;
+  document.getElementById('emp-caixa-perda-bloco').style.display = ligado ? '' : 'none';
+  const sel = document.getElementById('emp-caixa-perda-tipo');
+  if(!sel.options.length) sel.innerHTML = EMP_TIPOS_PERDA.map(t => `<option value="${t.id}">${t.ic} ${t.id}</option>`).join('');
+  if(ligado){
+    document.getElementById('emp-caixa-tipo').value = 'despesa';
+    document.getElementById('emp-caixa-categoria').value = 'Desperdício/Perda';
+  }
+}
+
 async function empAdicionarCaixa(){
-  const tipo = document.getElementById('emp-caixa-tipo').value;
-  const categoria = document.getElementById('emp-caixa-categoria').value.trim();
-  const descricao = document.getElementById('emp-caixa-descricao').value.trim();
+  let tipo = document.getElementById('emp-caixa-tipo').value;
+  let categoria = document.getElementById('emp-caixa-categoria').value.trim();
+  let descricao = document.getElementById('emp-caixa-descricao').value.trim();
+  const ehPerda = document.getElementById('emp-caixa-eh-perda') && document.getElementById('emp-caixa-eh-perda').checked;
+  if(ehPerda && descricao){
+    tipo = 'despesa';
+    categoria = 'Desperdício/Perda';
+    descricao = `Perda: ${document.getElementById('emp-caixa-perda-tipo').value} — ${descricao}`;
+  }
   const valor = empParseValor(document.getElementById('emp-caixa-valor').value);
   const impostoDet = empDadosImposto(valor);
   const valorImposto = impostoDet ? impostoDet.valor : null;
@@ -1658,6 +1704,7 @@ async function empAdicionarCaixa(){
   document.getElementById('emp-caixa-valor').value = '';
   document.getElementById('emp-caixa-imposto').value = '';
   empLimparImposto();
+  if(document.getElementById('emp-caixa-eh-perda')){ document.getElementById('emp-caixa-eh-perda').checked = false; empAlternarPerdaCaixa(); }
   document.getElementById('emp-caixa-retirada-socio').checked = false;
   document.getElementById('emp-caixa-pendente').checked = false;
   document.getElementById('emp-caixa-vencimento').value = '';
@@ -3077,7 +3124,7 @@ async function empCarregarOferta(){
   const filtro = q => q.eq('profissional_id', empEmpresaAtual).eq('disponivel_venda', true).neq('visivel_guiazap', false).order('nome');
   // Tenta com as colunas novas (preço/unidades da oferta); se o SQL
   // sql/oferta-preco-unidades.sql ainda não rodou, cai pro que já existia
-  let { data, error } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate, preco_oferta, oferta_unidades, oferta_vendidas'));
+  let { data, error } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate, preco_oferta, oferta_unidades, oferta_vendidas, codigo_barras, codigo_interno'));
   empOfertaSemDetalhes = !!error;
   if(error) ({ data, error } = await filtro(supabaseClientEmp.from('produtos').select('id, nome, preco, oferta_ate')));
   // Coluna oferta_ate ainda não criada no banco (falta rodar o SQL): funciona sem a faixa
@@ -3094,7 +3141,7 @@ async function empCarregarOferta(){
   }
   container.innerHTML = produtos.map(p => {
     const emOferta = empEmOferta(p);
-    return `<div class="emp-oferta-item">
+    return `<div class="emp-oferta-item" data-busca="${empEscapar(String(p.nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') + ' ' + (p.codigo_barras || '') + ' ' + (p.codigo_interno || ''))}">
     <label class="emp-item" style="cursor:pointer;">
       <input type="checkbox" class="emp-oferta-check" id="emp-oferta-chk-${p.id}" value="${p.id}" data-nome="${empEscapar(p.nome)}" data-preco="${p.preco || ''}" ${emOferta ? 'checked' : ''} onchange="empMarcarOfertaVitrine(this)" style="width:20px; height:20px; flex-shrink:0;">
       <div class="emp-item-info"><div class="emp-item-nome">${empEscapar(p.nome)}</div><div class="emp-item-meta" id="emp-oferta-ate-${p.id}">${emOferta ? empTextoOferta(p) : ''}</div></div>
@@ -3110,6 +3157,30 @@ async function empCarregarOferta(){
     </div>
   </div>`;
   }).join('');
+  empFiltrarOferta();
+}
+
+// Busca na lista da Oferta: só esconde os que não batem (não recarrega, pra
+// não perder o que já foi marcado/digitado)
+function empFiltrarOferta(){
+  const termo = String((document.getElementById('emp-oferta-busca') || {}).value || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const pedacos = termo.split(/\s+/).filter(Boolean);
+  let visiveis = 0;
+  document.querySelectorAll('#emp-oferta-produtos .emp-oferta-item').forEach(item => {
+    const alvo = item.dataset.busca || '';
+    const ok = !pedacos.length || pedacos.every(p => alvo.includes(p));
+    item.style.display = ok ? '' : 'none';
+    if(ok) visiveis++;
+  });
+  let aviso = document.getElementById('emp-oferta-busca-vazio');
+  if(!aviso){
+    aviso = document.createElement('div');
+    aviso.id = 'emp-oferta-busca-vazio';
+    aviso.className = 'emp-vazio';
+    document.getElementById('emp-oferta-produtos').insertAdjacentElement('afterend', aviso);
+  }
+  aviso.style.display = pedacos.length && !visiveis ? '' : 'none';
+  aviso.textContent = `Nenhum produto com "${termo}".`;
 }
 
 let empOfertaSemColuna = false;
@@ -3310,7 +3381,14 @@ async function empEnviarOferta(){
     const resultado = await resp.json();
     btn.disabled = false; btn.textContent = '📢 Enviar pra todos os contatos do Papo';
     if(!resp.ok){ alert(resultado.error || 'Erro ao enviar.'); return; }
-    alert(`✅ Mensagem enviada pra ${resultado.total} contato${resultado.total === 1 ? '' : 's'}!`);
+    if(!resultado.total){
+      const nome = ((empEmpresas || []).find(e => e.id === empEmpresaAtual) || {}).name || 'esta loja';
+      alert(resultado.conversas
+        ? `⚠️ Ninguém recebeu: das ${resultado.conversas} conversa${resultado.conversas > 1 ? 's' : ''} de "${nome}" no Papo, ${resultado.sairam === resultado.conversas ? (resultado.conversas > 1 ? 'todas pediram' : 'ela pediu') : resultado.sairam + ' pediram'} pra não receber avisos ("Parar de receber"). Só o próprio contato pode voltar a aceitar. O limite de 24h não foi gasto.`
+        : `⚠️ Ninguém recebeu: "${nome}" ainda não tem nenhuma conversa no Papo. O aviso vai pra quem já conversou com ESTE cadastro de loja (conversas com outro cadastro seu não contam). O limite de 24h não foi gasto.`);
+    } else {
+      alert(`✅ Mensagem enviada pra ${resultado.total} contato${resultado.total === 1 ? '' : 's'}!`);
+    }
     document.getElementById('emp-oferta-texto').value = '';
     document.querySelectorAll('.emp-oferta-check:checked').forEach(c => c.checked = false);
   } catch(e){
