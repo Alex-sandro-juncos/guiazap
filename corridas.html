@@ -177,7 +177,7 @@ async function carregarCorridas(){
   const idsPedidos = [...new Set(corridas.map(c => c.pedido_id).filter(Boolean))];
   let pedidosPorId = {};
   if(idsPedidos.length > 0){
-    const { data: pedidos } = await supabaseClientCorridas.from('pedidos').select('id, profissional_id, endereco_entrega, total, taxa_entrega').in('id', idsPedidos);
+    const { data: pedidos } = await supabaseClientCorridas.from('pedidos').select('id, profissional_id, endereco_entrega, total, taxa_entrega, latitude_entrega, longitude_entrega').in('id', idsPedidos);
     (pedidos || []).forEach(p => { pedidosPorId[p.id] = p; });
   }
 
@@ -247,20 +247,23 @@ function abrirRotaNoMapa(corridaId){
   const c = todasCorridas.find(x => x.id === corridaId);
   if(!c) return;
 
-  const destino = c.pedido ? c.pedido.endereco_entrega : c.endereco_manual;
+  // Ponto do mapa (GPS do cliente) vale mais que o endereço escrito: endereço
+  // rural ("Área Rural, 00") o Google não acha e não traça a rota.
+  const temPonto = c.pedido && c.pedido.latitude_entrega && c.pedido.longitude_entrega;
+  const destino = temPonto ? `${c.pedido.latitude_entrega},${c.pedido.longitude_entrega}` : (c.pedido ? c.pedido.endereco_entrega : c.endereco_manual);
   if(!destino){ alert('Esse chamado não tem endereço de entrega registrado.'); return; }
 
   const origem = c.pedido ? null : c.retirada_manual; // pedido do robô: retirada é a própria empresa, o app de mapa já sabe partir de onde você está
 
   navigator.geolocation.getCurrentPosition((pos) => {
     const minhaPosicao = `${pos.coords.latitude},${pos.coords.longitude}`;
-    let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destino)}`;
+    let url = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(destino)}`;
     if(origem) url += `&waypoints=${encodeURIComponent(origem)}`;
     url += `&origin=${minhaPosicao}`;
     window.open(url, '_blank');
   }, () => {
     // Sem GPS liberado, ainda assim abre a rota (só sem partir da localização atual)
-    let url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destino)}`;
+    let url = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(destino)}`;
     if(origem) url += `&origin=${encodeURIComponent(origem)}`;
     window.open(url, '_blank');
   });
@@ -368,30 +371,28 @@ async function confirmarEntregaFrete(corridaId){
 }
 
 async function confirmarEntregaComCodigo(corridaId){
-  const codigo = prompt('Digite o código de confirmação que a pessoa te passou:');
+  const cc = todasCorridas.find(c => c.id === corridaId);
+  const qual = cc && cc.pedido ? ' do pedido de R$ ' + Number(cc.pedido.total || 0).toFixed(2).replace('.', ',') + (cc.pedido.endereco_entrega ? ' (' + String(cc.pedido.endereco_entrega).slice(0, 40) + ')' : '') : '';
+  const codigo = prompt('Digite o código de confirmação' + qual + ' que o cliente te passou:');
   if(!codigo || !codigo.trim()) return;
   const corrida = todasCorridas.find(c => c.id === corridaId);
   if(corrida && !corrida.conversa_id && corrida.pedido_id){
-    // Sem conversa: o banco confere o código e conclui o pedido; depois a corrida vira "entregue"
-    const { data: resultado, error } = await supabaseClientCorridas.rpc('confirmar_entrega_pedido', { p_pedido: corrida.pedido_id, p_codigo: codigo.trim() });
-    if(error){ _avisoCorridas('⚠️ Erro ao confirmar: ' + error.message, '#a4402f'); return; }
-    const ok = resultado === true || (resultado && (resultado.ok === true || resultado.sucesso === true));
-    if(!ok){ _avisoCorridas('❌ Código não confere. ' + (resultado && (resultado.erro || resultado.error || resultado.mensagem) ? (resultado.erro || resultado.error || resultado.mensagem) : 'Confere com o cliente.'), '#a4402f'); return; }
-    await _responderCorridaServidor(corridaId, 'finalizar');
+    // Sem conversa: o servidor confere o código do pedido e conclui
+    await _responderCorridaServidor(corridaId, 'entregar', codigo.trim());
     return;
   }
   await responderCorrida(corridaId, codigo.trim());
 }
 
-async function _responderCorridaServidor(corridaId, acao){
-  const textos = { aceitar: '⏳ Aceitando…', recusar: '⏳ Recusando…', finalizar: '⏳ Finalizando…' };
+async function _responderCorridaServidor(corridaId, acao, codigo){
+  const textos = { aceitar: '⏳ Aceitando…', recusar: '⏳ Recusando…', finalizar: '⏳ Finalizando…', entregar: '⏳ Conferindo o código…' };
   _avisoCorridas(textos[acao], '#555');
   try{
     const { data: { session } } = await supabaseClientCorridas.auth.getSession();
     const r = await fetch('/.netlify/functions/responder-corrida-entregador', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` },
-      body: JSON.stringify({ corridaId, acao })
+      body: JSON.stringify({ corridaId, acao, codigo: codigo || null })
     });
     const data = await r.json().catch(() => ({}));
     if(!r.ok || !data.ok){
@@ -405,7 +406,8 @@ async function _responderCorridaServidor(corridaId, acao){
     } else if(acao === 'recusar'){
       _avisoCorridas('Corrida recusada.', '#555');
     } else {
-      _avisoCorridas('🏁 Entrega confirmada! Valeu.', '#166534');
+      _avisoCorridas('🏁 Entrega confirmada!' + (data.valor ? ' R$ ' + Number(data.valor).toFixed(2).replace('.', ',') + ' do frete ficou como "a receber".' : ' Valeu.'), '#166534');
+      trocarAbaCorridas('historico');
     }
     await carregarCorridas();
     return true;

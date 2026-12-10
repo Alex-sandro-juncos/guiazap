@@ -11,12 +11,14 @@ exports.handler = async function (event) {
       return { statusCode: 405, body: JSON.stringify({ error: 'method not allowed' }) };
     }
 
-    const { profissionalId, mensagem } = JSON.parse(event.body || '{}');
+    const { profissionalId, mensagem, produtoIds } = JSON.parse(event.body || '{}');
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const idsProdutos = [...new Set((Array.isArray(produtoIds) ? produtoIds : []).map(String))].filter(id => UUID.test(id)).slice(0, 6);
     if (!profissionalId || !mensagem || !mensagem.trim()) {
       return { statusCode: 400, body: JSON.stringify({ error: 'profissionalId e mensagem são obrigatórios' }) };
     }
-    if (mensagem.length > 500) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Mensagem muito longa (máximo 500 caracteres).' }) };
+    if (mensagem.length > 700) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Mensagem muito longa (máximo 700 caracteres).' }) };
     }
 
     const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -67,23 +69,55 @@ exports.handler = async function (event) {
 
     const agora = new Date().toISOString();
 
-    const mensagens = conversas.map(c => ({
-      conversa_id: c.id,
-      remetente_user_id: empresa.user_id,
-      tipo: 'texto',
-      texto: `📢 *${empresa.name}*\n\n${mensagem.trim()}\n\n_Não quer mais receber avisos como esse? https://guiazap.shop/cancelar-avisos.html?conversa=${c.id}_`,
-      lida: false,
-      enviado_por_bot: false
-    }));
+    // Produtos marcados na oferta: vão como FOTO que abre o produto na
+    // Vitrine (antes só ia texto, e o único link da mensagem era o de
+    // "parar de receber avisos").
+    let produtos = [];
+    if (idsProdutos.length) {
+      const pr = await fetch(`${SUPABASE_URL}/rest/v1/produtos?id=in.(${idsProdutos.join(',')})&profissional_id=eq.${profissionalId}&select=id,nome,preco,preco_oferta,oferta_ate,foto`, { headers });
+      produtos = pr.ok ? await pr.json() : [];
+      produtos.sort((a, b) => idsProdutos.indexOf(a.id) - idsProdutos.indexOf(b.id));
+    }
+    const fmt = v => 'R$ ' + Number(String(v).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.') || 0).toFixed(2).replace('.', ',');
+    const legenda = p => {
+      const emOferta = p.preco_oferta && p.oferta_ate && new Date(p.oferta_ate) > new Date();
+      if (emOferta) return `🔥 ${p.nome} — de ${fmt(p.preco)} por ${fmt(p.preco_oferta)}`;
+      return `🛍️ ${p.nome}${p.preco ? ' — ' + fmt(p.preco) : ''}`;
+    };
+
+    // Ordem na conversa: texto → fotos dos produtos → link de sair (por último, separado)
+    const base = Date.now();
+    const mensagens = [];
+    conversas.forEach(c => {
+      let k = 0;
+      const em = () => new Date(base + (k++) * 5).toISOString();
+      mensagens.push({ conversa_id: c.id, remetente_user_id: empresa.user_id, tipo: 'texto', texto: `📢 *${empresa.name}*\n\n${mensagem.trim()}`, lida: false, enviado_por_bot: false, created_at: em() });
+      produtos.forEach(p => {
+        const link = `https://guiazap.shop/vitrine.html?produto=${p.id}`;
+        if (p.foto) {
+          // arquivo_nome "produto:<id>" faz o Papo mostrar como cartão do produto (foto + botão)
+          mensagens.push({ conversa_id: c.id, remetente_user_id: empresa.user_id, tipo: 'imagem', arquivo_url: p.foto, arquivo_nome: 'produto:' + p.id, texto: legenda(p), lida: false, enviado_por_bot: false, created_at: em() });
+        } else {
+          mensagens.push({ conversa_id: c.id, remetente_user_id: empresa.user_id, tipo: 'link', arquivo_url: link, arquivo_nome: legenda(p), lida: false, enviado_por_bot: false, created_at: em() });
+        }
+      });
+      mensagens.push({ conversa_id: c.id, remetente_user_id: empresa.user_id, tipo: 'texto', texto: `_Não quer mais receber avisos como esse? Toque aqui: https://guiazap.shop/cancelar-avisos.html?conversa=${c.id}_`, lida: false, enviado_por_bot: false, created_at: em() });
+    });
 
     // Insere em lotes de 100 pra não estourar limite de tamanho da requisição
     for (let i = 0; i < mensagens.length; i += 100) {
       const lote = mensagens.slice(i, i + 100);
-      await fetch(`${SUPABASE_URL}/rest/v1/mensagens_chat`, {
+      let r = await fetch(`${SUPABASE_URL}/rest/v1/mensagens_chat`, {
         method: 'POST',
         headers,
         body: JSON.stringify(lote)
       });
+      if (!r.ok) {
+        // Sem a coluna created_at liberada pra escrever: manda sem ela
+        console.error('massa (lote)', await r.text());
+        r = await fetch(`${SUPABASE_URL}/rest/v1/mensagens_chat`, { method: 'POST', headers, body: JSON.stringify(lote.map(({ created_at, ...m }) => m)) });
+        if (!r.ok) console.error('massa (lote sem data)', await r.text());
+      }
     }
 
     // Atualiza "ultima_mensagem_em" de todas as conversas de uma vez

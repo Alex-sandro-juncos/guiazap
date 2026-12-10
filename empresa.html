@@ -3138,7 +3138,7 @@ function empGerarTextoOferta(){
     return `• ${chk.dataset.nome}${chk.dataset.preco ? ` — R$ ${chk.dataset.preco}` : ''}`;
   });
   const texto = `🔥 Oferta da semana:\n${linhas.join('\n')}\n\nChama aqui no Papo pra pedir!`;
-  document.getElementById('emp-oferta-texto').value = texto.slice(0, 500);
+  document.getElementById('emp-oferta-texto').value = texto.slice(0, 700);
 }
 
 async function empEnviarOferta(){
@@ -3146,7 +3146,8 @@ async function empEnviarOferta(){
   if(!texto){ alert('Monta ou escreve a mensagem primeiro.'); return; }
   const empresaAtualObj = empEmpresas.find(e => e.id === empEmpresaAtual);
   const nomeEmpresa = empresaAtualObj ? empresaAtualObj.name : 'sua empresa';
-  if(!confirm(`Vai mandar essa mensagem pra todos os contatos que já falaram com "${nomeEmpresa}" no Papo:\n\n"${texto}"\n\nSó dá pra mandar de novo depois de 24h. Confirma?`)) return;
+  const nFotos = Math.min(6, document.querySelectorAll('.emp-oferta-check:checked').length);
+  if(!confirm(`Vai mandar essa mensagem pra todos os contatos que já falaram com "${nomeEmpresa}" no Papo:\n\n"${texto}"\n\n${nFotos ? '+ ' + nFotos + ' foto' + (nFotos > 1 ? 's' : '') + ' de produto (tocando, abre o produto na Vitrine).\n\n' : ''}Só dá pra mandar de novo depois de 24h. Confirma?`)) return;
 
   const btn = document.getElementById('emp-oferta-enviar-btn');
   btn.disabled = true; btn.textContent = 'Enviando...';
@@ -3159,7 +3160,7 @@ async function empEnviarOferta(){
     const resp = await fetch('/.netlify/functions/enviar-mensagem-massa', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ profissionalId: empEmpresaAtual, mensagem: texto })
+      body: JSON.stringify({ profissionalId: empEmpresaAtual, mensagem: texto, produtoIds: Array.from(document.querySelectorAll('.emp-oferta-check:checked')).map(c => c.value).slice(0, 6) })
     });
     const resultado = await resp.json();
     btn.disabled = false; btn.textContent = '📢 Enviar pra todos os contatos do Papo';

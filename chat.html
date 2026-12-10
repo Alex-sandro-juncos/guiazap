@@ -2254,6 +2254,16 @@ function conteudoDaMensagem(m, minha){
   if(m.tipo === 'apagada'){
     return '<i style="color:#999;">🚫 Mensagem apagada</i>';
   }
+  if(m.tipo === 'imagem' && /^produto:[0-9a-f-]{36}$/i.test(m.arquivo_nome || '')){
+    // Foto de produto mandada num aviso/oferta: tocando abre o produto na Vitrine
+    const linkProd = 'vitrine.html?produto=' + m.arquivo_nome.slice(8);
+    return `
+      <a href="${linkProd}" style="display:block; text-decoration:none; color:inherit; max-width:240px;">
+        <img src="${escapeHtmlChat(m.arquivo_url)}" class="midia-chat" style="display:block; width:100%; border-radius:10px;">
+        ${m.texto ? `<div style="font-weight:700; font-size:0.88rem; margin-top:6px;">${escapeHtmlChat(m.texto)}</div>` : ''}
+        <div style="margin-top:6px; background:#25d366; color:#fff; text-align:center; padding:8px; border-radius:8px; font-weight:800; font-size:0.85rem;">🛒 Ver produto</div>
+      </a>`;
+  }
   if(m.tipo === 'imagem'){
     return `
       <div class="imagem-chat-wrap">

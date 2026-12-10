@@ -14,9 +14,9 @@ const resp = (code, obj) => ({ statusCode: code, body: JSON.stringify(obj) });
 exports.handler = async function (event) {
   try {
     if (event.httpMethod !== 'POST') return resp(405, { error: 'method not allowed' });
-    const { corridaId, acao } = JSON.parse(event.body || '{}');
+    const { corridaId, acao, codigo } = JSON.parse(event.body || '{}');
     if (!UUID.test(String(corridaId || ''))) return resp(400, { error: 'corrida inválida' });
-    if (!['aceitar', 'recusar', 'finalizar'].includes(acao)) return resp(400, { error: 'ação inválida' });
+    if (!['aceitar', 'recusar', 'finalizar', 'entregar'].includes(acao)) return resp(400, { error: 'ação inválida' });
 
     const SUPABASE_URL = process.env.SUPABASE_URL;
     const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
@@ -89,6 +89,63 @@ exports.handler = async function (event) {
         }
       }
       return resp(200, { ok: true, status: 'aceita' });
+    }
+
+    // entregar: confere o código do cliente AQUI (no servidor, com o código
+    // guardado no pedido) e conclui. Antes dependia de outra função do banco
+    // que respondia "código incorreto" mesmo com o código certo.
+    if (acao === 'entregar') {
+      if (corrida.status !== 'aceita') return resp(400, { error: 'essa corrida não está em andamento' });
+      if (!corrida.pedido_id) return resp(400, { error: 'corrida sem pedido' });
+      const digitado = String(codigo || '').replace(/\D/g, '');
+      if (!digitado) return resp(400, { error: 'digite o código' });
+
+      // Limite: 5 erros em 15 min bloqueiam por 15 min (mesma regra do robô)
+      const desde = new Date(Date.now() - 15 * 60000).toISOString();
+      const tResp = await fetch(`${SUPABASE_URL}/rest/v1/codigo_tentativas_erradas?corrida_id=eq.${corridaId}&criado_em=gt.${desde}&select=id`, { headers });
+      const tentativas = tResp.ok ? await tResp.json() : [];
+      if (tentativas.length >= 5) return resp(429, { error: 'muitas tentativas erradas — espera 15 minutos e confere o código com o cliente' });
+
+      const pr = await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${corrida.pedido_id}&select=id,status,codigo_confirmacao,taxa_entrega,profissional_id,total`, { headers });
+      if (!pr.ok) { console.error('ler pedido', await pr.text()); return resp(500, { error: 'não consegui ler o pedido' }); }
+      const ped = (await pr.json())[0];
+      if (!ped) return resp(404, { error: 'pedido não encontrado' });
+      if (ped.status === 'concluido') {
+        await patch(`id=eq.${corridaId}&status=eq.aceita`, { status: 'finalizada', respondido_em: agora });
+        return resp(200, { ok: true, status: 'finalizada', jaConcluido: true });
+      }
+      const certo = String(ped.codigo_confirmacao || '').replace(/\D/g, '');
+      if (!certo || certo !== digitado) {
+        await fetch(`${SUPABASE_URL}/rest/v1/codigo_tentativas_erradas`, { method: 'POST', headers, body: JSON.stringify({ corrida_id: corridaId }) }).catch(() => {});
+        // Dica: o código é de outra entrega que essa pessoa também está fazendo?
+        let dica = '';
+        const outras = await fetch(`${SUPABASE_URL}/rest/v1/corridas_motoboy?status=eq.aceita&id=neq.${corridaId}&or=(entregador_profissional_id.eq.${corrida.entregador_profissional_id || '00000000-0000-0000-0000-000000000000'},motoboy_id.eq.${corrida.motoboy_id || '00000000-0000-0000-0000-000000000000'})&select=pedido_id`, { headers });
+        const idsOutras = (outras.ok ? await outras.json() : []).map(c => c.pedido_id).filter(Boolean);
+        if (idsOutras.length) {
+          const op = await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=in.(${idsOutras.join(',')})&select=id,total,codigo_confirmacao`, { headers });
+          const achou = (op.ok ? await op.json() : []).find(p => String(p.codigo_confirmacao || '').replace(/\D/g, '') === digitado);
+          if (achou) dica = ` Esse é o código da OUTRA entrega (pedido de R$ ${Number(achou.total || 0).toFixed(2).replace('.', ',')}) — confirma naquela.`;
+        }
+        return resp(400, { error: 'código não confere.' + (dica || ' Confere com o cliente (é o código do pedido de R$ ' + Number(ped.total || 0).toFixed(2).replace('.', ',') + ').') });
+      }
+
+      // Código certo: conclui o pedido pelo mesmo caminho do robô do Papo
+      const rpc = await fetch(`${SUPABASE_URL}/rest/v1/rpc/guiazap_concluir_pedido_da_corrida`, { method: 'POST', headers, body: JSON.stringify({ p_corrida_id: corridaId }) });
+      if (!rpc.ok) {
+        console.error('concluir pedido (rpc)', await rpc.text());
+        return resp(500, { error: 'código certo, mas não consegui concluir o pedido (falta rodar o sql/robo-conclui-pedido.sql?)' });
+      }
+      // Entregador do GuiaZap (não é motoboy da loja): o repasse do frete fica pra ele
+      if (Number(ped.taxa_entrega || 0) > 0) {
+        const rr = await fetch(`${SUPABASE_URL}/rest/v1/repasses_motoboy?pedido_id=eq.${ped.id}&select=id`, { headers });
+        const ja = rr.ok ? await rr.json() : [];
+        if (!ja.length) {
+          await fetch(`${SUPABASE_URL}/rest/v1/repasses_motoboy`, { method: 'POST', headers, body: JSON.stringify({ motoboy_user_id: usuario.id, pedido_id: ped.id, profissional_id: ped.profissional_id, valor: ped.taxa_entrega, status: 'pendente' }) })
+            .then(async r => { if (!r.ok) console.error('repasse', await r.text()); }).catch(() => {});
+        }
+      }
+      await patch(`id=eq.${corridaId}&status=eq.aceita`, { status: 'finalizada', respondido_em: agora });
+      return resp(200, { ok: true, status: 'finalizada', valor: Number(ped.taxa_entrega || 0) });
     }
 
     // finalizar

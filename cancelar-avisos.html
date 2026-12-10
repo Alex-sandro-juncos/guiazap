@@ -48,15 +48,21 @@ async function init(){
     btn.disabled = true;
     btn.textContent = 'Confirmando...';
 
-    // Função própria no banco que só desliga os avisos dessa conversa (antes
-    // era um update direto na tabela, que exigia deixar a tabela aberta).
-    const { data: okCancelar, error: erroRpc } = await supabaseClientCancelar.rpc('cancelar_avisos_conversa', { p_conversa: conversaId });
-    const error = erroRpc || (okCancelar === false ? { message: 'conversa não encontrada' } : null);
+    // Quem desliga é o servidor (só o "aceita avisos" dessa conversa).
+    let error = null;
+    try{
+      const r = await fetch('/.netlify/functions/cancelar-avisos', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversa: conversaId })
+      });
+      const data = await r.json().catch(() => ({}));
+      if(!r.ok || !data.ok) error = { message: data.error || 'erro' };
+    }catch(e){ error = { message: 'sem conexão' }; }
 
     const msg = document.getElementById('msg-resultado');
     if(error){
       msg.style.color = '#a4402f';
-      msg.textContent = 'Erro ao processar. Tenta de novo.';
+      msg.textContent = 'Erro ao processar (' + error.message + '). Tenta de novo.';
       btn.disabled = false;
       btn.textContent = 'Confirmar, não quero mais receber';
     } else {
