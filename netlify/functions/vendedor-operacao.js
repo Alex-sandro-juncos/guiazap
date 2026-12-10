@@ -25,7 +25,10 @@ exports.handler = async function (event) {
     }
 
     const body = JSON.parse(event.body || '{}');
-    const { action, profissionalId, codigoAcesso } = body;
+    const { action, profissionalId } = body;
+    // Código é hexadecimal (0-9 e A-F): tira espaço, põe maiúsculo e troca a
+    // letra O pelo zero — erro mais comum de quem digita o código
+    const codigoAcesso = String(body.codigoAcesso || '').toUpperCase().replace(/\s+/g, '').replace(/O/g, '0');
     if (!action || !profissionalId || !codigoAcesso) {
       return { statusCode: 400, body: JSON.stringify({ error: 'action, profissionalId e codigoAcesso são obrigatórios' }) };
     }

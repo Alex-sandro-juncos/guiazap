@@ -1084,7 +1084,7 @@ async function initEmpresa(){
   }
   empUsuario = session.user;
 
-  const { data: empresasTodas, error: empErroLer } = await supabaseClientEmp.from('profissionais').select('id, name, matriz_id, regiao, plano').eq('user_id', empUsuario.id).eq('status_pagamento', 'ativo');
+  const { data: empresasTodas, error: empErroLer } = await supabaseClientEmp.from('profissionais').select('id, name, matriz_id, regiao, plano, created_at, cat').eq('user_id', empUsuario.id).eq('status_pagamento', 'ativo');
   if(empErroLer) console.error('Empresa — erro ao ler profissionais:', empErroLer);
   const todasAtivas = empresasTodas || [];
   if(!todasAtivas.length){
@@ -1099,13 +1099,20 @@ async function initEmpresa(){
     document.querySelector('.emp-conteudo').innerHTML = '<div class="emp-vazio">O Gerenciamento de Empresa (caixa, estoque, PDV, nota fiscal...) é exclusivo do pacote <strong>Vendas</strong>. <a href="pacotes.html">Veja os pacotes</a> pra fazer upgrade.</div>';
     return;
   }
+  // Mais de uma loja na conta: a mais antiga primeiro (é a original, com os
+  // produtos), e lembra a última escolhida. Antes pegava a primeira que o
+  // banco devolvia — com um cadastro novo, abria uma loja vazia.
+  empEmpresas.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  let lembrada = null;
+  try{ lembrada = localStorage.getItem('gz-emp-atual'); }catch(e){}
   if(empEmpresas.length > 1){
     const select = document.getElementById('emp-select-empresa');
-    select.innerHTML = empEmpresas.map(e => `<option value="${e.id}">${empEscapar(e.name)}</option>`).join('');
+    select.innerHTML = empEmpresas.map(e => `<option value="${e.id}">${empEscapar(e.name)}${e.cat ? ' — ' + empEscapar(e.cat) : ''}${e.created_at ? ' (desde ' + new Date(e.created_at).toLocaleDateString('pt-BR') + ')' : ''}</option>`).join('');
     select.style.display = 'block';
-    select.onchange = () => { empEmpresaAtual = select.value; empRecarregarTudo(); };
+    select.onchange = () => { empEmpresaAtual = select.value; try{ localStorage.setItem('gz-emp-atual', select.value); }catch(e){} empRecarregarTudo(); empCarregarAbaAtual && empCarregarAbaAtual(); };
   }
-  empEmpresaAtual = empEmpresas[0].id;
+  empEmpresaAtual = (lembrada && empEmpresas.some(e => e.id === lembrada)) ? lembrada : empEmpresas[0].id;
+  if(empEmpresas.length > 1) document.getElementById('emp-select-empresa').value = empEmpresaAtual;
   document.getElementById('emp-select-filial').onchange = () => {
     empFilialAtual = document.getElementById('emp-select-filial').value;
     empCarregarAbaAtual();
@@ -1793,7 +1800,9 @@ function empRemoverLinhaItem(botao){
 async function empSalvarPedido(){
   const clienteId = document.getElementById('emp-pedido-cliente').value || null;
   const formaPagamento = document.getElementById('emp-pedido-pagamento').value.trim();
-  const linhas = Array.from(document.querySelectorAll('.emp-pedido-item-linha'));
+  // Só as linhas DESTE formulário: a aba Compras usa a mesma classe de linha,
+  // e a linha de lá (sem o campo de nome daqui) travava o salvar sem aviso.
+  const linhas = Array.from(document.querySelectorAll('#emp-pedido-itens .emp-pedido-item-linha'));
   const itens = linhas.map(linha => {
     const nome = linha.querySelector('.emp-item-nome-input').value.trim();
     const qtd = empParseValor(linha.querySelector('.emp-item-qtd-input').value) || 1;
@@ -2561,16 +2570,57 @@ async function empAlternarVendedorExterno(vendedorId){
 
 function empMostrarCodigoVendedor(nomeVendedor, codigo){
   const linkPronto = `${window.location.origin}/vendedor.html?empresa=${empEmpresaAtual}&codigo=${codigo}`;
-  document.getElementById('emp-vendedor-codigo-resultado').innerHTML = `
-    <div class="emp-vazio" style="text-align:left; padding:10px 0 0;">
-      <strong>${empEscapar(nomeVendedor)} — código:</strong> ${empEscapar(codigo)}<br>
+  const caixa = document.getElementById('emp-vendedor-codigo-resultado');
+  const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  caixa.innerHTML = `
+    <div style="text-align:left; padding:12px; margin-top:10px; background:rgba(46,125,50,0.08); border:1px solid rgba(46,125,50,0.35); border-radius:12px; font-size:0.92rem; line-height:1.5;">
+      ✅ <strong>Código novo gerado às ${hora}</strong> — o anterior já não funciona.<br>
+      <strong>${empEscapar(nomeVendedor)} — código:</strong> <span style="font-size:1.3rem; font-weight:800; letter-spacing:2px; font-family:monospace;">${empEscapar(codigo)}</span><br>
       Digite esse código na tela inicial do vendedor.html no celular dele — só precisa fazer isso uma vez.<br><br>
       <strong>Ou manda esse link pronto direto pra ele</strong> (configura sozinho):<br>
       <input type="text" readonly value="${empEscapar(linkPronto)}" style="width:100%; margin-top:4px; font-size:0.78rem;" onclick="this.select()">
+      <a href="https://wa.me/?text=${encodeURIComponent('Seu acesso de vendedor: ' + linkPronto)}" target="_blank" rel="noopener" class="emp-btn full" style="display:block; text-align:center; margin-top:8px; text-decoration:none; background:#25d366;">📲 Mandar o link pelo WhatsApp</a>
     </div>`;
+  caixa.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 // ============ ESTOQUE ============
+
+// Os produtos ficam presos ao CADASTRO em que foram criados na Vitrine. Se a
+// conta tem mais de um cadastro (ex.: o antigo deixou de ser Vendas, ou
+// ganhou um cadastro novo de loja), a loja aberta aqui pode estar vazia e os
+// produtos estarem no outro. Mostra isso e deixa trazer pra esta loja.
+async function empAvisoProdutosNoutroCadastro(container){
+  if(!container || !empUsuario) return;
+  try{
+    const { data: cads } = await supabaseClientEmp.from('profissionais').select('id, name, plano, created_at').eq('user_id', empUsuario.id).neq('id', empEmpresaAtual);
+    if(!cads || !cads.length) return;
+    const { data: prods } = await supabaseClientEmp.from('produtos').select('id, profissional_id').in('profissional_id', cads.map(c => c.id));
+    if(!prods || !prods.length) return;
+    const porCad = {};
+    prods.forEach(p => { porCad[p.profissional_id] = (porCad[p.profissional_id] || 0) + 1; });
+    const nomeLoja = ((empEmpresas || []).find(e => e.id === empEmpresaAtual) || {}).name || 'esta loja';
+    const linhas = cads.filter(c => porCad[c.id]).map(c => `
+      <div style="display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap;">
+        <span style="flex:1; min-width:160px;"><b>${porCad[c.id]} produto${porCad[c.id] > 1 ? 's' : ''}</b> em "${empEscapar(c.name)}"${c.created_at ? ' (desde ' + new Date(c.created_at).toLocaleDateString('pt-BR') + ')' : ''}</span>
+        <button type="button" class="emp-btn" onclick="empTrazerProdutos('${c.id}', ${porCad[c.id]})">📦 Trazer pra ${empEscapar(nomeLoja)}</button>
+      </div>`).join('');
+    if(!linhas) return;
+    const div = document.createElement('div');
+    div.className = 'emp-card';
+    div.style.cssText = 'border-left:3px solid #d4a017;';
+    div.innerHTML = `<div style="font-size:0.88rem;">🔎 Seus produtos estão em <b>outro cadastro</b> desta conta, não nesta loja:</div>${linhas}
+      <div style="font-size:0.76rem; color:#888; margin-top:8px;">Trazer muda só de qual cadastro o produto é — preço, foto, estoque e oferta continuam iguais, e ele passa a aparecer na Vitrine com o nome desta loja.</div>`;
+    container.appendChild(div);
+  }catch(e){ console.error('produtos noutro cadastro', e); }
+}
+async function empTrazerProdutos(deCadastroId, qtd){
+  if(!confirm(`Trazer ${qtd} produto${qtd > 1 ? 's' : ''} pra esta loja?`)) return;
+  const { error } = await supabaseClientEmp.from('produtos').update({ profissional_id: empEmpresaAtual, filial_id: null }).eq('profissional_id', deCadastroId);
+  if(error){ alert('Não consegui trazer: ' + error.message); return; }
+  alert('✅ Produtos trazidos pra esta loja.');
+  empCarregarAbaAtual();
+}
 
 async function empCarregarEstoque(){
   document.getElementById('emp-lista-estoque').innerHTML = '<div class="emp-vazio">Carregando...</div>';
@@ -2585,7 +2635,7 @@ async function empCarregarEstoque(){
 
 function empRenderEstoque(){
   const container = document.getElementById('emp-lista-estoque');
-  if(!empProdutos.length){ container.innerHTML = '<div class="emp-vazio">Nenhum produto cadastrado ainda — cadastra na Vitrine ou pelo Zeca.</div>'; return; }
+  if(!empProdutos.length){ container.innerHTML = '<div class="emp-vazio">Nenhum produto cadastrado ainda — cadastra na Vitrine ou pelo Zeca.</div>'; empAvisoProdutosNoutroCadastro(container); return; }
   container.innerHTML = empProdutos.map(p => {
     const baixo = p.estoque_minimo && Number(p.quantidade) <= Number(p.estoque_minimo);
     const codigo = p.codigo_barras || p.codigo_interno;
@@ -2945,6 +2995,7 @@ async function empCarregarOferta(){
   const container = document.getElementById('emp-oferta-produtos');
   if(!produtos.length){
     container.innerHTML = '<div class="emp-vazio">Nenhum produto à venda cadastrado ainda — cadastra na Vitrine ou pelo Zeca primeiro.</div>';
+    empAvisoProdutosNoutroCadastro(container);
     return;
   }
   container.innerHTML = produtos.map(p => {
@@ -3567,11 +3618,35 @@ function empRenderFiliaisVinculadas(){
   </div>`).join('');
 }
 
-function empPreencherSelectVincularFilial(){
+async function empPreencherSelectVincularFilial(){
   const jaVinculadas = new Set(empMatrizFiliais.map(f => f.id));
   const candidatas = empEmpresas.filter(e => e.id !== empEmpresaAtual && !e.matriz_id && !jaVinculadas.has(e.id));
   const select = document.getElementById('emp-matriz-select-vincular');
-  select.innerHTML = '<option value="">Escolher empresa pra vincular como filial...</option>' + candidatas.map(e => `<option value="${e.id}">${empEscapar(e.name)}</option>`).join('');
+  // Outros cadastros do mesmo login que ainda NÃO são loja (Vendas ativo):
+  // aparecem na lista, mas bloqueados, pra ficar claro por que não dá.
+  let outros = [];
+  try{
+    const { data } = await supabaseClientEmp.from('profissionais').select('id, name, plano, status_pagamento').eq('user_id', empUsuario.id);
+    const idsLoja = new Set(empEmpresas.map(e => e.id));
+    outros = (data || []).filter(p => !idsLoja.has(p.id));
+  }catch(e){}
+  const nomePlano = p => p.plano === 'entregador' ? 'é cadastro de entregador' : (p.plano !== 'vendas' ? 'precisa do pacote Vendas' : 'assinatura ' + (p.status_pagamento || 'inativa'));
+  select.innerHTML = (candidatas.length
+      ? '<option value="">Escolher empresa pra vincular como filial...</option>'
+      : '<option value="">Nenhuma outra loja nesse login ainda</option>')
+    + candidatas.map(e => `<option value="${e.id}">${empEscapar(e.name)}</option>`).join('')
+    + outros.map(p => `<option value="" disabled>${empEscapar(p.name)} — ${nomePlano(p)}</option>`).join('');
+  let ajuda = document.getElementById('emp-matriz-ajuda-vazio');
+  if(!ajuda){
+    ajuda = document.createElement('div');
+    ajuda.id = 'emp-matriz-ajuda-vazio';
+    ajuda.style.cssText = 'font-size:0.8rem; background:#fff7e6; color:#7c4a03; border-radius:10px; padding:10px; margin:8px 0;';
+    select.closest('.emp-linha').insertAdjacentElement('afterend', ajuda);
+  }
+  ajuda.style.display = candidatas.length ? 'none' : '';
+  ajuda.innerHTML = '💡 Pra ter uma filial aqui, ela precisa ser <b>outro cadastro de loja (pacote Vendas, ativo)</b> no mesmo login — cada filial com o próprio nome/CNPJ. '
+    + 'Cadastra a nova unidade em "Cadastrar minha empresa" (página inicial), logado nessa mesma conta, e ativa o pacote Vendas nela; depois ela aparece nessa lista. '
+    + 'Se for só pra separar unidades dentro desta mesma assinatura, use o botão <b>"+ Filial"</b> lá em cima (grátis).';
 }
 
 function empPreencherFiltroRegiaoMatriz(){

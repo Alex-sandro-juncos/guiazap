@@ -1026,6 +1026,7 @@ function fecharFormProduto(){
   document.getElementById('p-codigo-barras-manual').value = '';
   document.getElementById('p-nome').value = '';
   document.getElementById('p-marca').value = '';
+  if(document.getElementById('p-validade')) document.getElementById('p-validade').value = '';
   document.getElementById('p-codigo-fiscal').value = '';
   document.getElementById('p-cfop').value = '';
   document.getElementById('p-csosn-cst').value = '';
@@ -1145,6 +1146,7 @@ function editarProduto(id){
   document.getElementById('p-profissional').value = p.profissional_id;
   document.getElementById('p-nome').value = p.nome;
   document.getElementById('p-marca').value = p.marca || '';
+  if(document.getElementById('p-validade')) document.getElementById('p-validade').value = p.data_validade ? String(p.data_validade).slice(0, 10) : '';
   document.getElementById('p-codigo-fiscal').value = p.codigo_fiscal || '';
   document.getElementById('p-cfop').value = p.cfop || '';
   document.getElementById('p-csosn-cst').value = p.csosn_cst || '';
@@ -1503,6 +1505,7 @@ async function salvarProdutoNucleo(){
     profissional_id: document.getElementById('p-profissional').value,
     nome: document.getElementById('p-nome').value.trim(),
     marca: document.getElementById('p-marca').value.trim() || null,
+    data_validade: (document.getElementById('p-validade') || {}).value || null,
     codigo_fiscal: document.getElementById('p-codigo-fiscal').value.trim() || null,
     cfop: document.getElementById('p-cfop').value.trim() || null,
     csosn_cst: document.getElementById('p-csosn-cst').value.trim() || null,

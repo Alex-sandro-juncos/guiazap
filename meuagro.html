@@ -1298,7 +1298,7 @@ function agroCalcParcelas(origem){
   const juros = p.total && Math.abs(somaParcelas - p.total) >= 0.05;
   resumo.innerHTML = `<b>${p.qtd}x de ${agroFmt(p.parcela)}</b> ${nomePeriodo} = ${agroFmt(somaParcelas)}` +
     (juros ? `<br><span style="color:#a4402f;">Total informado ${agroFmt(p.total)} — diferença de ${agroFmt(somaParcelas - p.total)} (juros?). Vou lançar ${p.qtd} parcelas de ${agroFmt(p.parcela)}.</span>` : '') +
-    `<br>1ª vence ${fmtD(p.venc1)}${p.qtd > 1 ? ' · última ' + fmtD(ultima) : ''}${p.primeiraPaga ? ' · 1ª já paga' : ''}`;
+    `<br>1ª vence ${fmtD(p.venc1)}${p.qtd > 1 ? ' · última ' + fmtD(ultima) : ''}${p.primeiraPaga ? ' · 1ª já paga' : ''}<br><span style="color:#666;">🔔 Te aviso por notificação 3 dias antes, no dia de cada vencimento e se atrasar.</span>`;
 }
 
 function agroDadosParcelado(){
@@ -1366,6 +1366,17 @@ async function agroAdicionarParcelado(tipo, descricao, categoria, dataNegociacao
     linhas.push(linha);
   }
 
+  // Num insert de várias linhas o banco exige que todas tenham as MESMAS
+  // colunas — a 1ª parcela (paga) não tinha status/vencimento e só ela tinha
+  // horas/litros, e o lançamento inteiro era recusado.
+  const igualarColunas = () => {
+    const todas = new Set();
+    linhas.forEach(l => Object.keys(l).forEach(k => todas.add(k)));
+    linhas.forEach(l => todas.forEach(k => {
+      if(!(k in l)) l[k] = k === 'status_pagamento' ? 'pago' : null;
+    }));
+  };
+  igualarColunas();
   let { error } = await supabaseClientAgro.from('agro_lancamentos').insert(linhas);
   if(error && /produto|quantidade|unidade|preco_unitario/i.test(error.message)){
     linhas.forEach(l => ['produto', 'quantidade', 'unidade', 'preco_unitario'].forEach(k => delete l[k]));
@@ -1380,7 +1391,7 @@ async function agroAdicionarParcelado(tipo, descricao, categoria, dataNegociacao
   btn.textContent = 'Adicionar';
 
   if(error){
-    if(/status|vencimento|maquina|horas|litros|talhao|column|schema/i.test(error.message)){
+    if(/status_pagamento|data_vencimento/i.test(error.message) && /column|schema/i.test(error.message)){
       alert('Pra lançar parcelado precisa rodar o sql/agro-melhorias.sql no Supabase (contas a pagar). Nada foi lançado.');
     } else {
       alert('Erro ao lançar as parcelas: ' + error.message);

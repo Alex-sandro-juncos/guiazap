@@ -84,6 +84,11 @@
 [functions."relatorio-semanal"]
   schedule = "0 9 * * 1"
 
+# Todo dia às 8h31 (horário de Brasília = 11h31 UTC): aviso das contas a
+# pagar/receber que vencem em 3 dias, hoje, ou que já venceram (Lar, Agro, Empresa)
+[functions."lembrar-vencimentos"]
+  schedule = "31 11 * * *"
+
 # Bloqueia acesso ao histórico do Git — mesmo que o Netlify já ignore isso
 # por padrão na maioria dos casos, isso garante que ninguém nunca consiga
 # baixar /.git/* pela web (o histórico pode ter chave antiga que já foi

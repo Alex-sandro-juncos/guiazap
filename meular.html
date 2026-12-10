@@ -226,6 +226,30 @@
           <option value="variavel">🔀 Variável</option>
         </select>
       </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; margin:6px 0;">
+        <input type="checkbox" id="lar-novo-parcelado" style="width:20px; height:20px;" onchange="larAlternarParcelado()">
+        💳 Parcelado (compra em prestações / empréstimo)
+      </label>
+      <div id="lar-parc-bloco" style="display:none; background:#f1f5fb; border:1px solid #d3deee; border-radius:12px; padding:10px; margin:4px 0 8px;">
+        <div class="lar-form-linha">
+          <input type="text" id="lar-parc-total" placeholder="Valor total (ex: 1.500,00)" inputmode="decimal" oninput="larCalcParcelas('total')">
+          <input type="text" id="lar-parc-qtd" placeholder="Nº de parcelas" inputmode="numeric" oninput="larCalcParcelas('qtd')">
+        </div>
+        <div class="lar-form-linha">
+          <input type="text" id="lar-parc-valor" placeholder="Valor da parcela" inputmode="decimal" oninput="larCalcParcelas('parcela')">
+          <select id="lar-parc-periodo" aria-label="Parcelas mensais ou anuais" onchange="larCalcParcelas()">
+            <option value="1">📆 Mensais</option>
+            <option value="12">🗓️ Anuais</option>
+          </select>
+        </div>
+        <label for="lar-parc-venc" style="display:block; font-size:0.8rem; color:#666; margin:4px 0;">⏰ Vencimento da 1ª parcela</label>
+        <input type="date" id="lar-parc-venc" aria-label="Vencimento da primeira parcela" onchange="larCalcParcelas()" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; margin:8px 0 2px;">
+          <input type="checkbox" id="lar-parc-primeira-paga" style="width:18px; height:18px;" onchange="larCalcParcelas()">
+          A 1ª parcela já foi paga (entrada)
+        </label>
+        <div id="lar-parc-resumo" style="font-size:0.82rem; color:#1e3a8a; margin-top:6px;"></div>
+      </div>
       <div style="margin:8px 0;">
         <label for="lar-novo-data" style="display:block; font-size:0.8rem; color:#666; margin-bottom:4px;">📅 Data da negociação</label>
         <input type="date" id="lar-novo-data" aria-label="Data da negociação" style="width:100%; padding:10px; border:1px solid #ddd; border-radius:10px; font-size:1rem; box-sizing:border-box;">
@@ -233,6 +257,7 @@
       <button type="button" class="lar-btn-add" id="lar-btn-add" onclick="larAdicionarLancamento()">Adicionar</button>
     </div>
 
+    <div id="lar-contas"></div>
     <div id="lar-lista"></div>
   </div>
 
@@ -303,7 +328,7 @@ function larEscapar(str){
   return d.innerHTML;
 }
 function larFmt(v){
-  return 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+  return 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function larChaveDia(d){
   return d.toLocaleDateString('en-CA');
@@ -355,7 +380,9 @@ async function larCarregarLancamentos(){
   const intervalo = larIntervaloPeriodo();
   if(intervalo){ query = query.gte('data', intervalo.inicio).lte('data', intervalo.fim); }
   const { data } = await query;
-  larLancamentos = data || [];
+  // Parcelas ainda não pagas não entram no saldo/gráfico — ficam em "Contas a pagar"
+  larLancamentos = (data || []).filter(l => l.status_pagamento !== 'pendente');
+  larCarregarContas();
   larRenderTotais();
   larRenderGrafico();
   larRenderCategorias();
@@ -494,6 +521,153 @@ function larRenderLista(){
   }).join('');
 }
 
+// ============ PARCELADO (compra em prestações / empréstimo) ============
+// Cada parcela vira um lançamento "pendente" com vencimento e aparece em
+// "Contas a pagar". Quando paga ("✅ Paguei"), vira paga e entra no saldo do dia.
+var larParcUltimo = null;
+function larNumCampo(id){
+  const t = String((document.getElementById(id) || {}).value || '').replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+  const n = parseFloat(t);
+  return isFinite(n) && n > 0 ? n : null;
+}
+function larFmtCampo(v){ return Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function larSomarMeses(dataISO, meses){
+  const [a, m, d] = dataISO.split('-').map(Number);
+  const alvo = new Date(a, m - 1 + meses, 1);
+  const ultimo = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+  alvo.setDate(Math.min(d, ultimo));
+  return alvo.getFullYear() + '-' + String(alvo.getMonth() + 1).padStart(2, '0') + '-' + String(alvo.getDate()).padStart(2, '0');
+}
+function larAlternarParcelado(){
+  const ligado = document.getElementById('lar-novo-parcelado').checked;
+  document.getElementById('lar-parc-bloco').style.display = ligado ? '' : 'none';
+  const campoValor = document.getElementById('lar-novo-valor');
+  campoValor.style.display = ligado ? 'none' : '';
+  if(ligado){
+    const venc = document.getElementById('lar-parc-venc');
+    if(!venc.value) venc.value = larSomarMeses(dataDeHojeLocal(), 1);
+    if(campoValor.value && !document.getElementById('lar-parc-total').value) document.getElementById('lar-parc-total').value = campoValor.value;
+    larCalcParcelas();
+  }
+}
+function larDadosParcelado(){
+  const total = larNumCampo('lar-parc-total');
+  const qtd = Math.floor(larNumCampo('lar-parc-qtd') || 0) || null;
+  let parcela = larNumCampo('lar-parc-valor');
+  if(!parcela && total && qtd) parcela = Math.round((total / qtd) * 100) / 100;
+  const passo = parseInt(document.getElementById('lar-parc-periodo').value, 10) || 1;
+  const venc1 = document.getElementById('lar-parc-venc').value || larSomarMeses(dataDeHojeLocal(), 1);
+  const primeiraPaga = document.getElementById('lar-parc-primeira-paga').checked;
+  return { ok: !!(qtd && qtd <= 360 && parcela), total, qtd, parcela, passo, venc1, primeiraPaga };
+}
+function larCalcParcelas(origem){
+  if(origem) larParcUltimo = origem;
+  const total = larNumCampo('lar-parc-total');
+  const qtd = Math.floor(larNumCampo('lar-parc-qtd') || 0) || null;
+  const parcela = larNumCampo('lar-parc-valor');
+  if(qtd){
+    if((origem === 'total' || origem === 'qtd') && total && (larParcUltimo !== 'parcela' || !parcela || origem === 'total')){
+      document.getElementById('lar-parc-valor').value = larFmtCampo(Math.round((total / qtd) * 100) / 100);
+    } else if((origem === 'parcela' || (origem === 'qtd' && !total)) && parcela){
+      document.getElementById('lar-parc-total').value = larFmtCampo(parcela * qtd);
+    }
+  }
+  const p = larDadosParcelado();
+  const resumo = document.getElementById('lar-parc-resumo');
+  if(!p.ok){ resumo.innerHTML = (p.qtd || p.total || p.parcela) ? '<span style="color:#888;">Preenche o nº de parcelas e o valor total ou da parcela.</span>' : ''; return; }
+  const fmtD = d => new Date(d + 'T12:00:00').toLocaleDateString('pt-BR');
+  const ultima = larSomarMeses(p.venc1, p.passo * (p.qtd - 1));
+  resumo.innerHTML = `<b>${p.qtd}x de ${larFmt(p.parcela)}</b> ${p.passo === 12 ? 'por ano' : 'por mês'} = ${larFmt(p.parcela * p.qtd)}<br>1ª vence ${fmtD(p.venc1)}${p.qtd > 1 ? ' · última ' + fmtD(ultima) : ''}${p.primeiraPaga ? ' · 1ª já paga' : ''}<br><span style="color:#666;">🔔 Te aviso por notificação 3 dias antes, no dia de cada vencimento e se atrasar.</span>`;
+}
+function larLimparParcelado(){
+  const chk = document.getElementById('lar-novo-parcelado');
+  if(!chk) return;
+  chk.checked = false;
+  ['lar-parc-total', 'lar-parc-qtd', 'lar-parc-valor', 'lar-parc-venc'].forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('lar-parc-periodo').value = '1';
+  document.getElementById('lar-parc-primeira-paga').checked = false;
+  document.getElementById('lar-parc-resumo').innerHTML = '';
+  larParcUltimo = null;
+  larAlternarParcelado();
+}
+async function larAdicionarParcelado(tipo, descricao, categoria, dataNegociacao){
+  const p = larDadosParcelado();
+  if(!descricao){ alert('Digita uma descrição curta (ex: geladeira, empréstimo do banco).'); return; }
+  if(!p.ok){ alert('Preenche o nº de parcelas e o valor total ou o valor da parcela.'); return; }
+  if(p.qtd > 1 && !confirm(`Lançar ${p.qtd} parcelas de ${larFmt(p.parcela)}?`)) return;
+  const btn = document.getElementById('lar-btn-add');
+  btn.disabled = true; btn.textContent = 'Lançando parcelas...';
+  const hoje = dataDeHojeLocal();
+  const cat = categoria || (window.categoriaAutomatica ? categoriaAutomatica(descricao, 'lar', tipo) : null);
+  const natureza = naturezaDoLancamento(document.getElementById('lar-novo-natureza').value, descricao, categoria);
+  const linhas = [];
+  for(let k = 1; k <= p.qtd; k++){
+    const paga = k === 1 && p.primeiraPaga;
+    linhas.push({
+      tipo, valor: p.parcela, categoria: cat,
+      descricao: p.qtd > 1 ? `${descricao} (parcela ${k}/${p.qtd})` : descricao,
+      data: dataNegociacao || hoje,
+      status_pagamento: paga ? 'pago' : 'pendente',
+      data_vencimento: paga ? null : larSomarMeses(p.venc1, p.passo * (k - 1)),
+      natureza: natureza || null
+    });
+  }
+  let { error } = await supabaseClientLar.from('lar_lancamentos').insert(linhas);
+  if(error && /natureza/i.test(error.message)){
+    linhas.forEach(l => delete l.natureza);
+    ({ error } = await supabaseClientLar.from('lar_lancamentos').insert(linhas));
+  }
+  btn.disabled = false; btn.textContent = 'Adicionar';
+  if(error){
+    alert(/status_pagamento|data_vencimento/i.test(error.message) ? 'Pra lançar parcelado precisa rodar o sql/lar-parcelado.sql no Supabase. Nada foi lançado.' : 'Erro ao lançar as parcelas: ' + error.message);
+    return;
+  }
+  const pend = p.qtd - (p.primeiraPaga ? 1 : 0);
+  alert(`✅ ${p.qtd} parcela${p.qtd > 1 ? 's' : ''} de ${larFmt(p.parcela)} lançada${p.qtd > 1 ? 's' : ''}.` + (pend ? ` ${pend} em "Contas a ${tipo === 'receita' ? 'receber' : 'pagar'}".` : ''));
+  document.getElementById('lar-novo-descricao').value = '';
+  document.getElementById('lar-novo-categoria').value = '';
+  document.getElementById('lar-novo-natureza').value = '';
+  document.getElementById('lar-novo-valor').value = '';
+  larLimparParcelado();
+  if(document.getElementById('lar-novo-data')) document.getElementById('lar-novo-data').value = hoje;
+  larCarregarLancamentos();
+}
+
+// ============ CONTAS A PAGAR / A RECEBER ============
+async function larCarregarContas(){
+  const el = document.getElementById('lar-contas');
+  if(!el) return;
+  const { data, error } = await supabaseClientLar.from('lar_lancamentos').select('*').eq('user_id', larUsuario.id).eq('status_pagamento', 'pendente').order('data_vencimento', { ascending: true }).limit(60);
+  if(error || !data || !data.length){ el.innerHTML = ''; return; }
+  const hoje = dataDeHojeLocal();
+  const em30 = larSomarMeses(hoje, 1);
+  const pagar = data.filter(l => l.tipo === 'despesa'), receber = data.filter(l => l.tipo === 'receita');
+  const soma = arr => arr.reduce((s, l) => s + Number(l.valor), 0);
+  const proxMes = soma(pagar.filter(l => l.data_vencimento && l.data_vencimento <= em30));
+  const linha = l => {
+    const venc = l.data_vencimento ? new Date(l.data_vencimento + 'T12:00:00').toLocaleDateString('pt-BR') : 'sem data';
+    const atrasada = l.data_vencimento && l.data_vencimento < hoje;
+    return `<div style="display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid #eee; font-size:0.85rem;">
+      <div style="flex:1;"><div style="font-weight:600;">${larEscapar(l.descricao)}</div>
+        <div style="font-size:0.75rem; color:${atrasada ? '#a4402f' : '#888'}; font-weight:${atrasada ? '700' : '400'};">${atrasada ? '⚠️ venceu ' : 'vence '}${venc}</div></div>
+      <b style="color:${l.tipo === 'receita' ? '#2e7d32' : '#a4402f'};">${larFmt(l.valor)}</b>
+      <button type="button" onclick="larMarcarPaga('${l.id}')" style="background:#2e7d32; color:#fff; border:none; border-radius:8px; padding:6px 8px; font-weight:700; font-size:0.75rem;">${l.tipo === 'receita' ? '✅ Recebi' : '✅ Paguei'}</button>
+      <button type="button" class="lar-lista-apagar" onclick="larApagarLancamento('${l.id}')" title="Apagar">🗑️</button>
+    </div>`;
+  };
+  el.innerHTML = `<div class="lar-form-add" style="border-left:3px solid #3b6ea5;">
+    <h3 style="font-size:0.9rem; margin:0 0 4px;">📅 Contas a pagar${receber.length ? ' e a receber' : ''}</h3>
+    <div style="font-size:0.78rem; color:#666; margin-bottom:4px;">A pagar: <b>${larFmt(soma(pagar))}</b>${proxMes ? ` · nos próximos 30 dias: <b>${larFmt(proxMes)}</b>` : ''}${receber.length ? ` · A receber: <b>${larFmt(soma(receber))}</b>` : ''}</div>
+    ${data.slice(0, 12).map(linha).join('')}
+    ${data.length > 12 ? `<div style="font-size:0.75rem; color:#888; padding-top:6px;">+ ${data.length - 12} parcelas mais pra frente</div>` : ''}
+  </div>`;
+}
+async function larMarcarPaga(id){
+  const { error } = await supabaseClientLar.from('lar_lancamentos').update({ status_pagamento: 'pago', data: dataDeHojeLocal() }).eq('id', id);
+  if(error){ alert('Erro: ' + error.message); return; }
+  larCarregarLancamentos();
+}
+
 async function larApagarLancamento(id){
   if(!confirm('Apagar esse lançamento?')) return;
   await supabaseClientLar.from('lar_lancamentos').delete().eq('id', id);
@@ -630,6 +804,9 @@ async function larAdicionarLancamento(){
   const descricao = document.getElementById('lar-novo-descricao').value.trim();
   const categoria = document.getElementById('lar-novo-categoria').value.trim();
   const dataNegociacao = (document.getElementById('lar-novo-data') || {}).value || null;
+
+  const chkParc = document.getElementById('lar-novo-parcelado');
+  if(chkParc && chkParc.checked) return larAdicionarParcelado(tipo, descricao, categoria, dataNegociacao);
 
   if(!valor || valor <= 0){ alert('Digita um valor válido.'); return; }
   if(!descricao){ alert('Digita uma descrição curta.'); return; }

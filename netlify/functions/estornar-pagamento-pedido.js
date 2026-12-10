@@ -74,29 +74,81 @@ exports.handler = async function (event) {
       return { statusCode: 200, body: JSON.stringify({ ok: true, estornado: false, motivo: 'pedido nunca foi pago via Mercado Pago' }) };
     }
 
-    // 3. Usa o token da EMPRESA se ela tiver conta própria conectada — o
-    // estorno precisa ser feito com a MESMA conta que recebeu o pagamento,
-    // senão o Mercado Pago rejeita a operação
-    let tokenParaEstornar = MP_ACCESS_TOKEN;
-    const conexaoResp = await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${pedido.profissional_id}&select=mp_access_token,conectado`, { headers: headersServico });
-    const conexaoData = await conexaoResp.json();
-    if (conexaoData[0] && conexaoData[0].conectado && conexaoData[0].mp_access_token) {
-      tokenParaEstornar = conexaoData[0].mp_access_token;
+    // 3. Token da conta que RECEBEU o pagamento (a da empresa, se conectada —
+    // renovando se venceu), senão a do GuiaZap.
+    const tokensParaTentar = [];
+    const conexaoResp = await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${pedido.profissional_id}&select=mp_access_token,mp_refresh_token,mp_token_expira_em,conectado`, { headers: headersServico });
+    const conexao = conexaoResp.ok ? (await conexaoResp.json())[0] : null;
+    if (conexao && conexao.conectado && conexao.mp_access_token) {
+      let tk = conexao.mp_access_token;
+      const vencido = conexao.mp_token_expira_em && new Date(conexao.mp_token_expira_em) < new Date(Date.now() + 60000);
+      if (vencido && conexao.mp_refresh_token && process.env.MP_CLIENT_ID) {
+        try {
+          const rr = await fetch('https://api.mercadopago.com/oauth/token', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: process.env.MP_CLIENT_ID, client_secret: process.env.MP_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: conexao.mp_refresh_token })
+          });
+          const d = await rr.json();
+          if (rr.ok && d.access_token) {
+            tk = d.access_token;
+            await fetch(`${SUPABASE_URL}/rest/v1/mp_conexoes?profissional_id=eq.${pedido.profissional_id}`, {
+              method: 'PATCH', headers: headersServico,
+              body: JSON.stringify({ mp_access_token: d.access_token, mp_refresh_token: d.refresh_token, mp_token_expira_em: new Date(Date.now() + (d.expires_in || 15552000) * 1000).toISOString() })
+            });
+          }
+        } catch (e) { console.error('renovar token MP', e); }
+      }
+      tokensParaTentar.push(tk);
+    }
+    if (MP_ACCESS_TOKEN) tokensParaTentar.push(MP_ACCESS_TOKEN);
+
+    // 4. Antes de estornar, vê como o pagamento está no Mercado Pago. Só se
+    // estorna pagamento APROVADO. Pix ainda não pago (pendente) se cancela;
+    // recusado/cancelado/já estornado não tem dinheiro pra devolver — aí só
+    // recusa o pedido. Antes tentava estornar sempre e dava "erro ao estornar".
+    let token = null, pagamento = null;
+    for (const tk of tokensParaTentar) {
+      const pr = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(pedido.mp_payment_id)}`, { headers: { Authorization: `Bearer ${tk}` } });
+      if (pr.ok) { pagamento = await pr.json(); token = tk; break; }
     }
 
-    // Chama a API de estorno do Mercado Pago
-    const estornoResp = await fetch(`https://api.mercadopago.com/v1/payments/${pedido.mp_payment_id}/refunds`, {
+    const recusarSemEstorno = async (motivo) => {
+      await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${pedidoId}`, { method: 'PATCH', headers: headersServico, body: JSON.stringify({ status: 'recusado' }) });
+      return { statusCode: 200, body: JSON.stringify({ ok: true, estornado: false, motivo }) };
+    };
+
+    if (!pagamento) {
+      // Não achou o pagamento em nenhuma conta: se o pedido nunca foi marcado
+      // como pago, não tem dinheiro a devolver.
+      if (!pedido.pago_em) return await recusarSemEstorno('pagamento não encontrado no Mercado Pago e o pedido não consta como pago');
+      return { statusCode: 500, body: JSON.stringify({ error: 'não achei esse pagamento no Mercado Pago (a conta conectada mudou?). Devolva pelo app do Mercado Pago e depois recuse.' }) };
+    }
+
+    if (pagamento.status === 'refunded' || pagamento.status === 'charged_back') {
+      return await recusarSemEstorno('pagamento já estava devolvido');
+    }
+    if (pagamento.status === 'pending' || pagamento.status === 'in_process' || pagamento.status === 'authorized') {
+      await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(pedido.mp_payment_id)}`, {
+        method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'cancelled' })
+      }).catch(() => {});
+      return await recusarSemEstorno('pagamento ainda não tinha sido feito — foi cancelado');
+    }
+    if (pagamento.status !== 'approved') {
+      return await recusarSemEstorno('pagamento não aprovado (' + pagamento.status + ') — nada a devolver');
+    }
+
+    // Aprovado: estorna
+    const estornoResp = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(pedido.mp_payment_id)}/refunds`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${tokenParaEstornar}`,
-        'Content-Type': 'application/json'
-      }
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'X-Idempotency-Key': 'estorno-' + pedidoId }
     });
-    const estornoData = await estornoResp.json();
+    const estornoData = await estornoResp.json().catch(() => ({}));
 
     if (!estornoResp.ok) {
       console.error('erro ao estornar pagamento:', JSON.stringify(estornoData));
-      return { statusCode: 500, body: JSON.stringify({ error: 'erro ao estornar', detalhe: estornoData }) };
+      const motivoMp = estornoData && (estornoData.message || (estornoData.cause && estornoData.cause[0] && estornoData.cause[0].description));
+      return { statusCode: 500, body: JSON.stringify({ error: 'o Mercado Pago não aceitou o estorno' + (motivoMp ? ' (' + motivoMp + ')' : '') + '. Se precisar, devolva pelo app do Mercado Pago e recuse de novo.', detalhe: estornoData }) };
     }
 
     // Marca como recusado (e estornado) no banco

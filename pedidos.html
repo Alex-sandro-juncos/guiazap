@@ -214,7 +214,7 @@ async function carregarPedidos(){
 
   todosPedidos = data || [];
   numerarPedidos(todosPedidos);
-  await preencherCodigosPedidos(todosPedidos);
+  await Promise.all([preencherCodigosPedidos(todosPedidos), preencherNomesClientesPedidos(todosPedidos)]);
   renderPedidos();
 }
 
@@ -362,7 +362,7 @@ function renderPedidos(){
     return `
       <div class="card-pedido" data-numero="${p.numero || ''}">
         <div class="topo-pedido">
-          <b style="font-size:0.85rem;">${p.numero ? `<span style="display:inline-block; background:#0f766e; color:#fff; border-radius:8px; padding:2px 8px; margin-right:6px; font-size:0.9rem;">nº ${p.numero}</span>` : ''}${escapeHtmlPedidos(nomeEmpresa)}</b>
+          <b style="font-size:0.85rem;">${p.numero ? `<span style="display:inline-block; background:#0f766e; color:#fff; border-radius:8px; padding:2px 8px; margin-right:6px; font-size:0.9rem;">nº ${p.numero}</span>` : ''}${escapeHtmlPedidos(p.nomeCliente || nomeEmpresa)}</b>${p.nomeCliente && _temVariasEmpresasPedidos() ? `<div style="font-size:0.72rem; opacity:0.6; font-weight:400; margin-top:2px;">🏪 ${escapeHtmlPedidos(nomeEmpresa)}</div>` : ''}
           <span class="status-pedido status-${p.status}">${statusTextoPedidos(p.status)}</span>
         </div>
         <div class="itens-pedido">${itens}</div>
@@ -757,6 +757,22 @@ async function chamarMotoboyEscolhido(acao, motoboyId, entregadorId){
   return n;
 }
 
+// Nome de quem fez o pedido (o mesmo nome que aparece no Papo), pra mostrar
+// na frente do número em vez do nome da própria loja.
+async function preencherNomesClientesPedidos(lista){
+  const ids = [...new Set((lista || []).map(p => p.cliente_user_id).filter(Boolean))];
+  if(!ids.length) return;
+  try{
+    const { data } = await supabaseClientPedidos.from('perfis_usuario').select('user_id, nome_exibicao').in('user_id', ids);
+    const nomes = {};
+    (data || []).forEach(r => { if(r.nome_exibicao) nomes[r.user_id] = r.nome_exibicao; });
+    lista.forEach(p => { if(nomes[p.cliente_user_id]) p.nomeCliente = nomes[p.cliente_user_id]; });
+  }catch(e){ console.error('nomes dos clientes', e); }
+}
+function _temVariasEmpresasPedidos(){
+  return new Set((todosPedidos || []).map(p => p.profissional_id)).size > 1;
+}
+
 // ---------- ACOMPANHAR O CHAMADO DE ENTREGA ----------
 // Depois de chamar, o card mostra "procurando entregador…" e a cada 8 s
 // pergunta ao servidor se alguém aceitou. Quando aceita: som, vibração,
@@ -876,6 +892,7 @@ function imprimirCupomPedido(pedidoId){
     <div class="cupom-titulo">${escapeHtmlPedidos(nomeEmpresa)}</div>
     <div class="cupom-linha">${p.numero ? `<b style="font-size:1.3em;">PEDIDO Nº ${p.numero}</b> · ` : ''}#${p.id.slice(0, 8).toUpperCase()}</div>
     <div class="cupom-linha">${dataFormatada}</div>
+    ${p.nomeCliente ? `<div class="cupom-linha">Cliente: <b>${escapeHtmlPedidos(p.nomeCliente)}</b></div>` : ''}
     <hr>
     ${itensHtml}
     <hr>

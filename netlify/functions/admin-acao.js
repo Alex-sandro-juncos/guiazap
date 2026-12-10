@@ -28,7 +28,7 @@ exports.handler = async function (event) {
     const body = JSON.parse(event.body || '{}');
     const { acao, tabela, id } = body;
 
-    if (!['suspender', 'excluir', 'ativar', 'verificar', 'desverificar', 'plano_completo', 'plano_basico', 'plano_premium', 'plano_vendas', 'plano_entregador', 'add_pacote_vendas', 'add_pacote_entregador', 'remover_pacote', 'confirmar_whatsapp_verificacao', 'aprovar_selo', 'rejeitar_selo', 'aprovar_depoimento', 'aprovar_post', 'dispensar_analise_denuncias'].includes(acao) || !['profissionais', 'produtos', 'depoimentos', 'blog_posts'].includes(tabela) || !id) {
+    if (!['suspender', 'excluir', 'ativar', 'verificar', 'desverificar', 'plano_completo', 'plano_basico', 'plano_premium', 'plano_vendas', 'plano_entregador', 'add_pacote', 'add_pacote_vendas', 'add_pacote_entregador', 'remover_pacote', 'confirmar_whatsapp_verificacao', 'aprovar_selo', 'rejeitar_selo', 'aprovar_depoimento', 'aprovar_post', 'dispensar_analise_denuncias'].includes(acao) || !['profissionais', 'produtos', 'depoimentos', 'blog_posts'].includes(tabela) || !id) {
       return { statusCode: 400, body: JSON.stringify({ error: 'parâmetros inválidos' }) };
     }
 
@@ -175,7 +175,7 @@ exports.handler = async function (event) {
     // reativa um que já existia desativado). "Remover pacote" desativa o
     // cadastro desse pacote (guarda o histórico de pedidos/corridas); se for
     // o único cadastro da conta, volta pro Básico.
-    if ((acao === 'add_pacote_vendas' || acao === 'add_pacote_entregador' || acao === 'remover_pacote') && tabela === 'profissionais') {
+    if ((acao === 'add_pacote' || acao === 'add_pacote_vendas' || acao === 'add_pacote_entregador' || acao === 'remover_pacote') && tabela === 'profissionais') {
       const H = { 'Content-Type': 'application/json', apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` };
       const rr = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${id}&select=*`, { headers: H });
       const atual = rr.ok ? (await rr.json())[0] : null;
@@ -191,7 +191,9 @@ exports.handler = async function (event) {
         return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: algumAtivo ? 'Pacote removido: esse cadastro foi desativado (os outros pacotes da conta continuam).' : 'Era o único cadastro da conta: voltou pro Básico.' }) };
       }
 
-      const plano = acao === 'add_pacote_vendas' ? 'vendas' : 'entregador';
+      const PLANOS = ['basico', 'completo', 'premium', 'vendas', 'entregador'];
+      const plano = acao === 'add_pacote' ? String(body.plano || '') : (acao === 'add_pacote_vendas' ? 'vendas' : 'entregador');
+      if (!PLANOS.includes(plano)) return { statusCode: 400, body: JSON.stringify({ error: 'pacote inválido' }) };
       if (atual.plano === plano) return { statusCode: 400, body: JSON.stringify({ error: 'esse cadastro já é desse pacote' }) };
       const existente = outros.find(o => o.plano === plano);
       if (existente) {
@@ -211,6 +213,8 @@ exports.handler = async function (event) {
       if (plano === 'entregador') {
         novo.cat = 'Entregador';
         novo.veiculo_tipos = 'moto';
+      } else if (atual.plano === 'entregador' && String(atual.cat || '').toLowerCase() === 'entregador') {
+        novo.cat = 'Loja';
       }
       let ins = await fetch(`${SUPABASE_URL}/rest/v1/profissionais`, { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify(novo) });
       if (!ins.ok) {
@@ -227,7 +231,18 @@ exports.handler = async function (event) {
           return { statusCode: 500, body: JSON.stringify({ error: 'erro ao criar o cadastro do pacote: ' + String(det || t).slice(0, 200) }) };
         }
       }
-      return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: plano === 'entregador' ? 'Pacote Corridas e Fretes adicionado! A pessoa já aparece no Banco de Entregadores e recebe corridas no GuiaCorridas (veículo: moto — ela pode mudar no cadastro).' : 'Pacote Vendas adicionado! A conta ganhou um cadastro de loja.' }) };
+      // O banco pode trocar o plano/status de um cadastro NOVO (proteção contra
+      // alguém se dar plano pago ao se cadastrar). Por isso, depois de criar,
+      // grava de novo o pacote e o "ativo" — e confere.
+      const criado = (await ins.json().catch(() => []))[0];
+      if (!criado || !criado.id) return { statusCode: 500, body: JSON.stringify({ error: 'o cadastro foi criado, mas não consegui ler de volta — confira na lista' }) };
+      const fix = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${criado.id}`, { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify({ plano, status_pagamento: 'ativo' }) });
+      const final = fix.ok ? (await fix.json())[0] : null;
+      if (!final || final.plano !== plano || final.status_pagamento !== 'ativo') {
+        return { statusCode: 500, body: JSON.stringify({ error: `criei o cadastro, mas o banco deixou como "${(final || criado).plano}" / "${(final || criado).status_pagamento}". Use os botões dele pra acertar.` }) };
+      }
+      const NOMES = { basico: 'Básico', completo: 'Completo', premium: 'Premium', vendas: 'Vendas', entregador: 'Corridas e Fretes' };
+      return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: plano === 'entregador' ? 'Pacote Corridas e Fretes adicionado! A pessoa já aparece no Banco de Entregadores e recebe corridas no GuiaCorridas (veículo: moto — ela pode mudar no cadastro).' : 'Pacote ' + NOMES[plano] + ' adicionado! A conta ganhou mais um cadastro com esse pacote.' }) };
     }
 
     if ((acao === 'plano_completo' || acao === 'plano_basico' || acao === 'plano_premium' || acao === 'plano_vendas' || acao === 'plano_entregador') && tabela === 'profissionais') {

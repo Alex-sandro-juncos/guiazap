@@ -65,20 +65,31 @@ exports.handler = async function (event) {
       }
       const novoId = criarData[0].id;
       const codigo = crypto.randomBytes(4).toString('hex').toUpperCase();
-      await fetch(`${SUPABASE_URL}/rest/v1/empresa_vendedores_externos?id=eq.${novoId}`, {
+      const upNovo = await fetch(`${SUPABASE_URL}/rest/v1/empresa_vendedores_externos?id=eq.${novoId}`, {
         method: 'PATCH', headers,
         body: JSON.stringify({ codigo_acesso_hash: hashCodigoAcesso(codigo, profissionalId, novoId) })
       });
+      if (!upNovo.ok) {
+        console.error('código do vendedor novo', await upNovo.text());
+        return { statusCode: 500, body: JSON.stringify({ error: 'criei o vendedor, mas não consegui gravar o código — toca em "gerar código novo" nele' }) };
+      }
       return { statusCode: 200, body: JSON.stringify({ ok: true, vendedorId: novoId, nome, codigo }) };
     }
 
     if (action === 'renovarCodigoVendedor') {
       if (!vendedorId) return { statusCode: 400, body: JSON.stringify({ error: 'vendedorId é obrigatório' }) };
       const codigo = crypto.randomBytes(4).toString('hex').toUpperCase();
-      await fetch(`${SUPABASE_URL}/rest/v1/empresa_vendedores_externos?id=eq.${vendedorId}&profissional_id=eq.${profissionalId}`, {
-        method: 'PATCH', headers,
+      // Confere se gravou mesmo — antes devolvia o código novo mesmo se o
+      // banco não tivesse salvo, e o vendedor ficava com um código que não entra.
+      const up = await fetch(`${SUPABASE_URL}/rest/v1/empresa_vendedores_externos?id=eq.${vendedorId}&profissional_id=eq.${profissionalId}`, {
+        method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' },
         body: JSON.stringify({ codigo_acesso_hash: hashCodigoAcesso(codigo, profissionalId, vendedorId) })
       });
+      const linhas = up.ok ? await up.json() : [];
+      if (!linhas.length) {
+        console.error('renovar código vendedor', up.status, up.ok ? 'nenhuma linha' : await up.text());
+        return { statusCode: 404, body: JSON.stringify({ error: 'não achei esse vendedor nesta loja — atualiza a página e tenta de novo' }) };
+      }
       return { statusCode: 200, body: JSON.stringify({ ok: true, codigo }) };
     }
 
