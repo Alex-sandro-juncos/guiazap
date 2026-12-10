@@ -28,7 +28,7 @@ exports.handler = async function (event) {
     const body = JSON.parse(event.body || '{}');
     const { acao, tabela, id } = body;
 
-    if (!['suspender', 'excluir', 'ativar', 'verificar', 'desverificar', 'plano_completo', 'plano_basico', 'plano_premium', 'plano_vendas', 'plano_entregador', 'confirmar_whatsapp_verificacao', 'aprovar_selo', 'rejeitar_selo', 'aprovar_depoimento', 'aprovar_post', 'dispensar_analise_denuncias'].includes(acao) || !['profissionais', 'produtos', 'depoimentos', 'blog_posts'].includes(tabela) || !id) {
+    if (!['suspender', 'excluir', 'ativar', 'verificar', 'desverificar', 'plano_completo', 'plano_basico', 'plano_premium', 'plano_vendas', 'plano_entregador', 'add_pacote_vendas', 'add_pacote_entregador', 'remover_pacote', 'confirmar_whatsapp_verificacao', 'aprovar_selo', 'rejeitar_selo', 'aprovar_depoimento', 'aprovar_post', 'dispensar_analise_denuncias'].includes(acao) || !['profissionais', 'produtos', 'depoimentos', 'blog_posts'].includes(tabela) || !id) {
       return { statusCode: 400, body: JSON.stringify({ error: 'parâmetros inválidos' }) };
     }
 
@@ -167,6 +167,67 @@ exports.handler = async function (event) {
       });
       if (!resp.ok) return { statusCode: 500, body: JSON.stringify({ error: 'erro ao atualizar verificação' }) };
       return { statusCode: 200, body: JSON.stringify({ sucesso: true }) };
+    }
+
+    // ---- Pacotes na mesma conta ----
+    // Cada pacote (Vendas, Corridas e Fretes) é um cadastro próprio da conta.
+    // "Adicionar pacote" cria o segundo cadastro copiando os dados deste (ou
+    // reativa um que já existia desativado). "Remover pacote" desativa o
+    // cadastro desse pacote (guarda o histórico de pedidos/corridas); se for
+    // o único cadastro da conta, volta pro Básico.
+    if ((acao === 'add_pacote_vendas' || acao === 'add_pacote_entregador' || acao === 'remover_pacote') && tabela === 'profissionais') {
+      const H = { 'Content-Type': 'application/json', apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` };
+      const rr = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${id}&select=*`, { headers: H });
+      const atual = rr.ok ? (await rr.json())[0] : null;
+      if (!atual) return { statusCode: 404, body: JSON.stringify({ error: 'cadastro não encontrado' }) };
+      const rOutros = atual.user_id ? await fetch(`${SUPABASE_URL}/rest/v1/profissionais?user_id=eq.${atual.user_id}&id=neq.${id}&select=id,plano,status_pagamento,name`, { headers: H }) : null;
+      const outros = rOutros && rOutros.ok ? await rOutros.json() : [];
+
+      if (acao === 'remover_pacote') {
+        const algumAtivo = outros.some(o => o.status_pagamento === 'ativo');
+        const corpo = algumAtivo ? { status_pagamento: 'pendente' } : { plano: 'basico', zeca_plano_pago: false };
+        const up = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${id}`, { method: 'PATCH', headers: H, body: JSON.stringify(corpo) });
+        if (!up.ok) return { statusCode: 500, body: JSON.stringify({ error: 'erro ao remover pacote: ' + (await up.text()).slice(0, 200) }) };
+        return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: algumAtivo ? 'Pacote removido: esse cadastro foi desativado (os outros pacotes da conta continuam).' : 'Era o único cadastro da conta: voltou pro Básico.' }) };
+      }
+
+      const plano = acao === 'add_pacote_vendas' ? 'vendas' : 'entregador';
+      if (atual.plano === plano) return { statusCode: 400, body: JSON.stringify({ error: 'esse cadastro já é desse pacote' }) };
+      const existente = outros.find(o => o.plano === plano);
+      if (existente) {
+        if (existente.status_pagamento === 'ativo') return { statusCode: 400, body: JSON.stringify({ error: `a conta já tem esse pacote em "${existente.name}"` }) };
+        const up = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${existente.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ status_pagamento: 'ativo' }) });
+        if (!up.ok) return { statusCode: 500, body: JSON.stringify({ error: 'erro ao reativar: ' + (await up.text()).slice(0, 200) }) };
+        return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: `Pacote reativado no cadastro "${existente.name}".` }) };
+      }
+      if (!atual.user_id) return { statusCode: 400, body: JSON.stringify({ error: 'esse cadastro não está ligado a uma conta' }) };
+      // Copia os dados do cadastro, sem o que é único/pessoal desse cadastro
+      const novo = {};
+      const pular = /^(id|created_at|updated_at|verificado|selo_.*|.*slug.*|.*codigo.*|mp_.*|.*token.*|pix_.*|stripe_.*|ultimo_envio_massa|zeca_.*|em_analise_por_denuncias|verificacao_.*|matriz_id|nf_.*|regime_tributario|veiculo_tipos)$/i;
+      Object.keys(atual).forEach(k => { if (!pular.test(k)) novo[k] = atual[k]; });
+      novo.plano = plano;
+      novo.status_pagamento = 'ativo';
+      novo.zeca_plano_pago = false;
+      if (plano === 'entregador') {
+        novo.cat = 'Entregador';
+        novo.veiculo_tipos = 'moto';
+      }
+      let ins = await fetch(`${SUPABASE_URL}/rest/v1/profissionais`, { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify(novo) });
+      if (!ins.ok) {
+        const t = await ins.text();
+        console.error('add pacote', t);
+        // Coluna que não existe (veiculo_tipos/zeca_plano_pago): tenta sem elas
+        if (/column|schema/i.test(t)) {
+          delete novo.veiculo_tipos; delete novo.zeca_plano_pago;
+          ins = await fetch(`${SUPABASE_URL}/rest/v1/profissionais`, { method: 'POST', headers: Object.assign({ Prefer: 'return=representation' }, H), body: JSON.stringify(novo) });
+        }
+        if (!ins.ok) {
+          let det = await ins.text().catch(() => t);
+          try { const j = JSON.parse(det); det = j.message || det; } catch (e) {}
+          return { statusCode: 500, body: JSON.stringify({ error: 'erro ao criar o cadastro do pacote: ' + String(det || t).slice(0, 200) }) };
+        }
+      }
+      return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: plano === 'entregador' ? 'Pacote Corridas e Fretes adicionado! A pessoa já aparece no Banco de Entregadores e recebe corridas no GuiaCorridas (veículo: moto — ela pode mudar no cadastro).' : 'Pacote Vendas adicionado! A conta ganhou um cadastro de loja.' }) };
     }
 
     if ((acao === 'plano_completo' || acao === 'plano_basico' || acao === 'plano_premium' || acao === 'plano_vendas' || acao === 'plano_entregador') && tabela === 'profissionais') {

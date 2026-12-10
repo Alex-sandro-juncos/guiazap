@@ -217,6 +217,12 @@ async function executarAcaoAdmin(acao, tabela, id, nome){
                   ? `Mudar "${nome}" pro Pacote Vendas? Ela ganha acesso à Vitrine de produtos, carrinho de pedidos, atendimento automático e cálculo de frete — além de tudo do Premium.`
                   : acao === 'plano_entregador'
                     ? `Mudar "${nome}" pro Pacote Corridas e Fretes? Ela passa a aparecer no Banco de Entregadores.`
+                    : acao === 'add_pacote_entregador'
+                      ? `Adicionar o Pacote Corridas e Fretes na conta de "${nome}"?\n\nA loja continua como está; a conta ganha um SEGUNDO cadastro, de entregador.`
+                      : acao === 'add_pacote_vendas'
+                        ? `Adicionar o Pacote Vendas na conta de "${nome}"?\n\nO cadastro atual continua; a conta ganha um SEGUNDO cadastro, de loja.`
+                        : acao === 'remover_pacote'
+                          ? `Remover o pacote deste cadastro ("${nome}")?\n\nSe a conta tiver outro pacote ativo, só este cadastro é desativado (o histórico fica guardado). Se for o único, volta pro Básico.`
                     : acao === 'confirmar_whatsapp_verificacao'
                   ? `Confirmar que "${nome}" mandou a mensagem certa no WhatsApp do GuiaZap?`
                   : acao === 'aprovar_selo'
@@ -235,12 +241,13 @@ async function executarAcaoAdmin(acao, tabela, id, nome){
     body: JSON.stringify({ acao, tabela, id })
   });
 
+  const resultadoAcao = await resp.json().catch(() => ({}));
   if(!resp.ok){
-    alert('Erro ao executar ação.');
+    alert('Erro ao executar ação' + (resultadoAcao.error ? ': ' + resultadoAcao.error : '.'));
     return;
   }
 
-  alert(acao === 'excluir' ? 'Excluído com sucesso.' : 'Suspenso com sucesso.');
+  alert(resultadoAcao.mensagem || (acao === 'excluir' ? 'Excluído com sucesso.' : acao.startsWith('plano_') ? 'Plano alterado.' : acao === 'ativar' ? 'Ativado.' : acao === 'suspender' ? 'Suspenso com sucesso.' : 'Feito.'));
   await carregarDadosAdmin();
 }
 
@@ -575,10 +582,20 @@ function renderAdmin(){
     }
     if(abaAtual === 'empresas'){
       const ativo = item.status_pagamento === 'ativo';
+      // Mesma conta com mais de um cadastro (ex.: loja no Vendas + entregador
+      // no Corridas e Fretes): cada pacote é um cadastro separado. Mostra os
+      // outros aqui, e não oferece "Mudar p/" um pacote que a conta já tem
+      // noutro cadastro (mudar converteria ESTE cadastro e ele perderia o dele).
+      const outros = item.user_id ? (dadosAdmin.profissionais || []).filter(o => o.user_id === item.user_id && o.id !== item.id) : [];
+      const nomePlano = pl => ({ vendas: '💼 Vendas', entregador: '🛵 Corridas e Fretes', premium: '⭐ Premium', completo: 'Completo', basico: 'Básico' }[pl] || pl);
+      const outroCom = pl => outros.find(o => o.plano === pl && o.status_pagamento === 'ativo');
+      const linhaPacotes = outros.length ? `<div class="meta" style="background:#eef6ff; color:#1e3a8a; padding:6px 8px; border-radius:8px; margin-top:4px;">📦 Pacotes desta conta: <b>${nomePlano(item.plano)}</b> (este) · ${outros.map(o => `<b>${nomePlano(o.plano)}</b> em "${escapeHtmlAdmin(o.name)}"${o.status_pagamento !== 'ativo' ? ' (' + escapeHtmlAdmin(o.status_pagamento) + ')' : ''}`).join(' · ')}</div>` : '';
+      const jaTemNoutro = (pl, rotulo) => `<span class="meta" style="align-self:center; padding:6px 8px; border:1px dashed #bbb; border-radius:8px;">${rotulo} já ativo em "${escapeHtmlAdmin(outroCom(pl).name)}"</span>`;
       return `<div class="admin-item">
         <div class="tipo">${item.verificado ? '✅ ' : ''}${escapeHtmlAdmin(item.name)} <span style="font-weight:400; color:#888; font-size:0.75rem;">(${escapeHtmlAdmin(item.status_pagamento)}, plano ${escapeHtmlAdmin(item.plano)})</span></div>
         <div class="meta">${escapeHtmlAdmin(item.cat)} · ${escapeHtmlAdmin(item.cidade)}/${escapeHtmlAdmin(item.estado)} · ${escapeHtmlAdmin(item.user_email || '')}</div>
         <div class="meta">📅 Adesão: ${item.created_at ? new Date(item.created_at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'sem data'}</div>
+        ${linhaPacotes}
         <div class="admin-acoes">
           ${ativo
             ? `<button class="admin-btn-suspender" onclick="executarAcaoAdmin('suspender', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Suspender</button>`
@@ -594,11 +611,17 @@ function renderAdmin(){
             ? `<button class="admin-btn-plano" style="background:#6b46c1;" onclick="executarAcaoAdmin('plano_completo', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Remover Premium</button>`
             : `<button class="admin-btn-plano" style="background:#6b46c1;" onclick="executarAcaoAdmin('plano_premium', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Mudar p/ Premium</button>`}
           ${item.plano === 'vendas'
-            ? `<button class="admin-btn-plano" style="background:#0f766e;" onclick="executarAcaoAdmin('plano_premium', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Remover Vendas</button>`
-            : `<button class="admin-btn-plano" style="background:#0f766e;" onclick="executarAcaoAdmin('plano_vendas', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">💼 Mudar p/ Vendas</button>`}
+            ? (outros.length
+                ? `<button class="admin-btn-plano" style="background:#0f766e;" onclick="executarAcaoAdmin('remover_pacote', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">➖ Remover pacote Vendas</button>`
+                : `<button class="admin-btn-plano" style="background:#0f766e;" onclick="executarAcaoAdmin('plano_premium', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Remover Vendas</button>`)
+            : outroCom('vendas') ? jaTemNoutro('vendas', '💼 Vendas') : `<button class="admin-btn-plano" style="background:#0f766e;" onclick="executarAcaoAdmin('plano_vendas', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">💼 Mudar p/ Vendas</button>`}
           ${item.plano === 'entregador'
-            ? `<button class="admin-btn-plano" style="background:#1c1c1c;" onclick="executarAcaoAdmin('plano_basico', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Remover Corridas e Fretes</button>`
-            : `<button class="admin-btn-plano" style="background:#1c1c1c;" onclick="executarAcaoAdmin('plano_entregador', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">🛵 Mudar p/ Corridas e Fretes</button>`}
+            ? (outros.length
+                ? `<button class="admin-btn-plano" style="background:#1c1c1c;" onclick="executarAcaoAdmin('remover_pacote', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">➖ Remover pacote Corridas e Fretes</button>`
+                : `<button class="admin-btn-plano" style="background:#1c1c1c;" onclick="executarAcaoAdmin('plano_basico', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Remover Corridas e Fretes</button>`)
+            : outroCom('entregador') ? jaTemNoutro('entregador', '🛵 Corridas e Fretes') : `<button class="admin-btn-plano" style="background:#1c1c1c;" onclick="executarAcaoAdmin('plano_entregador', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">🛵 Mudar p/ Corridas e Fretes</button>`}
+          ${item.user_id && item.plano !== 'entregador' && !(outroCom('entregador') && outroCom('entregador').status_pagamento === 'ativo') ? `<button class="admin-btn-plano" style="background:#374151;" onclick="executarAcaoAdmin('add_pacote_entregador', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">➕ Adicionar pacote Corridas e Fretes</button>` : ''}
+          ${item.user_id && item.plano !== 'vendas' && !(outroCom('vendas') && outroCom('vendas').status_pagamento === 'ativo') ? `<button class="admin-btn-plano" style="background:#115e59;" onclick="executarAcaoAdmin('add_pacote_vendas', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">➕ Adicionar pacote Vendas</button>` : ''}
           <button class="admin-btn-excluir" onclick="executarAcaoAdmin('excluir', 'profissionais', '${item.id}', '${escapeAttrAdmin(item.name)}')">Excluir</button>
         </div>
       </div>`;
