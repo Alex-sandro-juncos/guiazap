@@ -153,6 +153,25 @@
       <input type="text" id="codigo-guiazap-input" readonly style="width:100%; padding:8px; border:1px solid #ddd; border-radius:6px; font-size:1rem; margin-bottom:6px; text-align:center; font-weight:800; letter-spacing:2px;">
       <button type="button" class="btn-auth-outline-header" onclick="copiarCodigoGuiaZap()" style="width:100%;">📋 Copiar código</button>
     </div>
+    <!-- Antes ficava lá embaixo, depois da busca: tocava em "Trocar senha"
+         e parecia que nada acontecia. Agora abre logo abaixo dos botões. -->
+  <div id="trocar-senha-box" class="auth-box" style="display:none; width:100%; margin-top:10px; box-sizing:border-box;">
+    <p style="font-size:0.78rem; color:#444; margin:0 0 6px;">🔒 Nova senha (pelo menos 6 letras ou números):</p>
+    <div class="auth-row">
+      <div class="campo-com-olho">
+        <input id="nova-senha" type="password" placeholder="Nova senha">
+        <button type="button" class="btn-ver-senha" onclick="toggleVerSenha('nova-senha', this)">👁️</button>
+      </div>
+      <div class="campo-com-olho">
+        <input id="confirmar-nova-senha" type="password" placeholder="Confirme a nova senha">
+        <button type="button" class="btn-ver-senha" onclick="toggleVerSenha('confirmar-nova-senha', this)">👁️</button>
+      </div>
+    </div>
+    <div class="auth-actions">
+      <button type="button" class="btn-auth" onclick="trocarSenha()">Salvar nova senha</button>
+      <span class="auth-msg" id="trocar-senha-msg"></span>
+    </div>
+  </div>
   </div>
 </header>
 
@@ -210,23 +229,6 @@
         <button type="button" class="chip-filtro-rapido" id="chip-premium-rapido" onclick="toggleFiltroPremiumRapido()">👑 Premium</button>
         <button type="button" class="chip-filtro-rapido" id="chip-aberto-agora" onclick="toggleFiltroAbertoAgora()">🕐 Aberto agora</button>
       </div>
-    </div>
-  </div>
-
-  <div id="trocar-senha-box" class="auth-box" style="display:none;">
-    <div class="auth-row">
-      <div class="campo-com-olho">
-        <input id="nova-senha" type="password" placeholder="Nova senha">
-        <button type="button" class="btn-ver-senha" onclick="toggleVerSenha('nova-senha', this)">👁️</button>
-      </div>
-      <div class="campo-com-olho">
-        <input id="confirmar-nova-senha" type="password" placeholder="Confirme a nova senha">
-        <button type="button" class="btn-ver-senha" onclick="toggleVerSenha('confirmar-nova-senha', this)">👁️</button>
-      </div>
-    </div>
-    <div class="auth-actions">
-      <button type="button" class="btn-auth" onclick="trocarSenha()">Salvar nova senha</button>
-      <span class="auth-msg" id="trocar-senha-msg"></span>
     </div>
   </div>
 

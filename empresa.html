@@ -9,6 +9,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.116.0/dist/umd/supabase.js" integrity="sha384-iLddHTLokph6Omwoyid4XKxHaWa6w41BnoEj0q5oOrzmYPpHIKt1wyjReA7s//pP" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous" defer></script>
 <style>
   body.emp-pagina { background: #f7f5f0; }
   .emp-topo {
@@ -101,6 +102,13 @@
     box-shadow: 0 1px 4px rgba(0,0,0,0.05);
   }
   .emp-item-info { flex: 1; min-width: 0; }
+  /* Estoque: nome inteiro numa linha e os botões embaixo (antes os 6 botões
+     espremiam o nome em "Batat...") */
+  .emp-item-estoque { flex-wrap: wrap; }
+  .emp-item-estoque .emp-item-info { flex: 1 1 calc(100% - 70px); }
+  .emp-item-estoque .emp-item-nome { white-space: normal; }
+  .emp-item-estoque .emp-item-valor { font-size: 1.2rem; }
+  .emp-item-estoque .emp-btn-icone { flex: 1 1 0; }
   .emp-item-nome { font-size: 0.9rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .emp-item-meta { font-size: 0.74rem; color: #999; margin-top: 2px; }
   .emp-item-valor { font-weight: 800; font-size: 0.9rem; white-space: nowrap; }
@@ -514,6 +522,14 @@
   <!-- ESTOQUE -->
   <div id="emp-secao-estoque" style="display:none;">
     <div class="emp-vazio" style="padding-top:0;">Estoque é por produto da Vitrine — cadastra o produto lá (ou pelo Zeca) e mexe na quantidade aqui. Produto sem código de barras de fábrica (carne, batata, ração a granel...) pode ganhar um código interno pra usar no PDV — botão 🏷️ em cada item.</div>
+    <div class="emp-linha" style="position:sticky; top:0; z-index:5; background:#f5f3ef; padding:6px 0;">
+      <input type="search" id="emp-estoque-busca" placeholder="🔍 Buscar produto: nome ou código de barras" oninput="empRenderEstoque()" onkeydown="if(event.key==='Enter'){ this.blur(); }" autocomplete="off">
+      <button type="button" class="emp-btn secundario" onclick="empAbrirScannerEstoque()" title="Ler código de barras com a câmera" style="flex:0 0 auto;">📷</button>
+    </div>
+    <div id="emp-estoque-scanner" style="display:none; margin-bottom:10px;">
+      <div id="emp-estoque-leitor" style="width:100%; border-radius:12px; overflow:hidden;"></div>
+      <button type="button" class="emp-btn secundario full" onclick="empFecharScannerEstoque()" style="margin-top:6px;">Fechar câmera</button>
+    </div>
     <div id="emp-lista-estoque"></div>
 
     <div class="emp-card">
@@ -552,7 +568,7 @@
 
     <div class="emp-card">
       <h3>⏰ Validade e descarte (perecíveis)</h3>
-      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Define a validade de um produto perecível (carne, hortaliças, laticínios...) pra receber aviso antes de vencer, e registra o descarte quando precisar jogar fora — isso já entra como perda no relatório.</div>
+      <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Define a validade de um produto perecível (carne, hortaliças, laticínios...) pra receber aviso antes de vencer, e registra a perda no botão 🗑️ de cada produto na aba <b>Estoque</b> — escolhendo o tipo (vencido, estragado, quebrado, furto, consumo próprio...). Tira do estoque, lança como despesa "Desperdício/Perda" no caixa e aparece separado por tipo em <b>Relatórios → Desperdício e economia</b>.</div>
     </div>
 
     <div class="emp-card">
@@ -2633,10 +2649,46 @@ async function empCarregarEstoque(){
   empCarregarConfigNotaFiscal();
 }
 
+// Leitor de código de barras com a câmera (mesma biblioteca da Vitrine)
+var empScannerEstoque = null;
+async function empAbrirScannerEstoque(){
+  if(typeof Html5Qrcode === 'undefined'){ alert('Não consegui abrir a câmera aqui. Digite o código no campo de busca (leitor USB também funciona: é só bipar com o campo selecionado).'); return; }
+  document.getElementById('emp-estoque-scanner').style.display = '';
+  empScannerEstoque = new Html5Qrcode('emp-estoque-leitor', { verbose: false });
+  try{
+    await empScannerEstoque.start({ facingMode: 'environment' }, { fps: 15, qrbox: { width: 260, height: 120 } }, async codigo => {
+      await empFecharScannerEstoque();
+      const campo = document.getElementById('emp-estoque-busca');
+      campo.value = codigo;
+      empRenderEstoque();
+      try{ navigator.vibrate && navigator.vibrate(80); }catch(e){}
+    }, () => {});
+  }catch(e){
+    alert('Não consegui ligar a câmera: ' + (e && e.message ? e.message : e));
+    empFecharScannerEstoque();
+  }
+}
+async function empFecharScannerEstoque(){
+  try{ if(empScannerEstoque){ await empScannerEstoque.stop(); empScannerEstoque.clear(); } }catch(e){}
+  empScannerEstoque = null;
+  document.getElementById('emp-estoque-scanner').style.display = 'none';
+}
+
 function empRenderEstoque(){
   const container = document.getElementById('emp-lista-estoque');
   if(!empProdutos.length){ container.innerHTML = '<div class="emp-vazio">Nenhum produto cadastrado ainda — cadastra na Vitrine ou pelo Zeca.</div>'; empAvisoProdutosNoutroCadastro(container); return; }
-  container.innerHTML = empProdutos.map(p => {
+  // Busca por nome (sem ligar pra acento/maiúscula) ou por código de barras/interno
+  const termo = ((document.getElementById('emp-estoque-busca') || {}).value || '').trim();
+  const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const termoN = norm(termo), soDigitos = termo.replace(/\D/g, '');
+  const lista = !termo ? empProdutos : empProdutos.filter(p => {
+    if(soDigitos.length >= 3 && [p.codigo_barras, p.codigo_interno].some(c => String(c || '').replace(/\D/g, '').includes(soDigitos))) return true;
+    if([p.codigo_barras, p.codigo_interno].some(c => norm(c).includes(termoN))) return true;
+    return termoN.split(/\s+/).every(pedaco => norm(p.nome).includes(pedaco));
+  });
+  if(!lista.length){ container.innerHTML = `<div class="emp-vazio">Nenhum produto com "${empEscapar(termo)}". Confere o nome ou o código.</div>`; return; }
+  const contagem = termo ? `<div style="font-size:0.8rem; color:#666; margin:0 0 6px;">${lista.length} de ${empProdutos.length} produto${empProdutos.length > 1 ? 's' : ''}</div>` : '';
+  container.innerHTML = contagem + lista.map(p => {
     const baixo = p.estoque_minimo && Number(p.quantidade) <= Number(p.estoque_minimo);
     const codigo = p.codigo_barras || p.codigo_interno;
     const soGerenciamento = p.visivel_guiazap === false;
@@ -2650,7 +2702,7 @@ function empRenderEstoque(){
       else tagValidade = `<span class="emp-tag">📅 val. ${empDataParaBr(p.data_validade)}</span>`;
     }
 
-    return `<div class="emp-item">
+    return `<div class="emp-item emp-item-estoque">
       <div class="emp-item-info">
         <div class="emp-item-nome">${empEscapar(p.nome)}</div>
         <div class="emp-item-meta">${baixo ? '<span class="emp-tag alerta">estoque baixo</span> ' : ''}${codigo ? `<span class="emp-tag">${empEscapar(codigo)}</span>` : 'sem código'} <span class="emp-tag${soGerenciamento ? ' alerta' : ''}">${soGerenciamento ? '🏪 só gerenciamento' : '🌐 gerenciamento + GuiaZap'}</span> ${tagValidade}</div>
@@ -2886,33 +2938,75 @@ function empDataParaBr(iso){
 // etc): baixa do estoque + lança como DESPESA no caixa (categoria
 // "Desperdício/Perda"), pra entrar no relatório de perdas/economia —
 // nunca fica "invisível", vira custo rastreado igual qualquer outro.
-async function empDescartarProduto(produtoId, nomeProduto, quantidadeAtual, precoUnitario){
-  const texto = prompt(`Descartar "${nomeProduto}" — quantidade:`, '1');
-  const quantidade = empParseValor(texto);
-  if(!quantidade || quantidade <= 0) return;
-  if(quantidade > Number(quantidadeAtual || 0)){
-    if(!confirm(`Só tem ${Number(quantidadeAtual || 0)} em estoque — descartar ${quantidade} mesmo assim?`)) return;
-  }
+// Tipos de perda — o tipo vai no começo da descrição ("Perda: Vencido — ..."),
+// e o relatório separa por ele.
+var EMP_TIPOS_PERDA = [
+  { id: 'Vencido', ic: '📅' },
+  { id: 'Estragado/avariado', ic: '🥀' },
+  { id: 'Quebrado/danificado', ic: '💥' },
+  { id: 'Furto/sumiu', ic: '🕵️' },
+  { id: 'Consumo próprio/degustação', ic: '🍽️' },
+  { id: 'Outro', ic: '❓' }
+];
+function empTipoDaPerda(descricao){
+  const d = String(descricao || '');
+  const m = d.match(/^Perda:\s*([^—]+?)\s*—/);
+  if(m) return m[1].trim();
+  // lançamentos antigos: "Descarte — Produto (qtd) — motivo"
+  const velho = (d.split('—')[2] || '').toLowerCase();
+  if(/venc/.test(velho)) return 'Vencido';
+  if(/estrag|podre|avari|mofo/.test(velho)) return 'Estragado/avariado';
+  if(/quebr|danif|amass/.test(velho)) return 'Quebrado/danificado';
+  if(/furt|roub|sumi/.test(velho)) return 'Furto/sumiu';
+  return 'Outro';
+}
 
-  const motivo = prompt('Motivo do descarte (ex: vencido, estragado, quebrado):', 'vencido');
-  if(motivo === null) return;
-
+function empDescartarProduto(produtoId, nomeProduto, quantidadeAtual, precoUnitario){
   const precoBase = parseFloat(String(precoUnitario || '').replace(/[^\d,.-]/g,'').replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',','.')) || 0;
-  const valorPerdaTexto = prompt('Valor perdido nesse descarte (R$):', precoBase ? (precoBase * quantidade).toFixed(2) : '');
-  const valorPerda = empParseValor(valorPerdaTexto) || 0;
+  const antigo = document.getElementById('emp-modal-perda'); if(antigo) antigo.remove();
+  const m = document.createElement('div');
+  m.id = 'emp-modal-perda';
+  m.style.cssText = 'position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:3000; display:flex; align-items:flex-end; justify-content:center;';
+  m.innerHTML = `<div style="background:#fff; width:100%; max-width:520px; border-radius:18px 18px 0 0; padding:18px; max-height:90vh; overflow:auto;">
+    <h3 style="margin:0 0 4px;">🗑️ Registrar perda</h3>
+    <div style="font-size:0.85rem; color:#666; margin-bottom:10px;">${nomeProduto} · em estoque: ${Number(quantidadeAtual || 0)}</div>
+    <div style="font-weight:700; font-size:0.85rem; margin-bottom:6px;">Que tipo de perda?</div>
+    <div id="emp-perda-tipos" style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px;">
+      ${EMP_TIPOS_PERDA.map((t, i) => `<button type="button" data-tipo="${t.id}" class="emp-btn ${i === 0 ? '' : 'secundario'}" style="font-size:0.85rem;" onclick="document.querySelectorAll('#emp-perda-tipos button').forEach(b => b.className = 'emp-btn secundario'); this.className = 'emp-btn';">${t.ic} ${t.id}</button>`).join('')}
+    </div>
+    <div class="emp-linha">
+      <input type="text" id="emp-perda-qtd" inputmode="decimal" value="1" placeholder="Quantidade" oninput="const q = empParseValor(this.value) || 0; if(${precoBase}) document.getElementById('emp-perda-valor').value = (q * ${precoBase}).toFixed(2).replace('.', ',');">
+      <input type="text" id="emp-perda-valor" inputmode="decimal" value="${precoBase ? precoBase.toFixed(2).replace('.', ',') : ''}" placeholder="Valor perdido (R$)">
+    </div>
+    <input type="text" id="emp-perda-obs" placeholder="Observação (opcional — ex: caiu da prateleira)" style="width:100%; box-sizing:border-box; margin-bottom:10px;">
+    <button type="button" class="emp-btn full" onclick="empSalvarPerda('${produtoId}', '${String(nomeProduto).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', ${Number(quantidadeAtual || 0)})">Registrar perda</button>
+    <button type="button" class="emp-btn secundario full" style="margin-top:6px;" onclick="document.getElementById('emp-modal-perda').remove()">Cancelar</button>
+  </div>`;
+  m.addEventListener('click', e => { if(e.target === m) m.remove(); });
+  document.body.appendChild(m);
+}
 
-  const novaQtd = Math.max(0, Number(quantidadeAtual || 0) - quantidade);
+async function empSalvarPerda(produtoId, nomeProduto, quantidadeAtual){
+  const btnTipo = document.querySelector('#emp-perda-tipos button.emp-btn:not(.secundario)');
+  const tipo = btnTipo ? btnTipo.dataset.tipo : 'Outro';
+  const quantidade = empParseValor(document.getElementById('emp-perda-qtd').value);
+  const valorPerda = empParseValor(document.getElementById('emp-perda-valor').value) || 0;
+  const obs = document.getElementById('emp-perda-obs').value.trim();
+  if(!quantidade || quantidade <= 0){ alert('Coloca a quantidade perdida.'); return; }
+  if(quantidade > quantidadeAtual && !confirm(`Só tem ${quantidadeAtual} em estoque — registrar ${quantidade} mesmo assim?`)) return;
+  const novaQtd = Math.max(0, quantidadeAtual - quantidade);
   await supabaseClientEmp.from('produtos').update({ quantidade: novaQtd }).eq('id', produtoId);
   await supabaseClientEmp.from('empresa_estoque_movimentos').insert({
-    produto_id: produtoId, filial_id: empFilialAtual || null, tipo: 'saida', quantidade, motivo: `descarte: ${motivo || 'sem motivo informado'}`
+    produto_id: produtoId, filial_id: empFilialAtual || null, tipo: 'saida', quantidade, motivo: `perda: ${tipo}${obs ? ' — ' + obs : ''}`
   });
   if(valorPerda > 0){
     await supabaseClientEmp.from('empresa_caixa').insert({
       profissional_id: empEmpresaAtual, filial_id: empFilialAtual || null, tipo: 'despesa', categoria: 'Desperdício/Perda',
-      descricao: `Descarte — ${nomeProduto} (${quantidade}) — ${motivo || 'sem motivo informado'}`, valor: valorPerda
+      descricao: `Perda: ${tipo} — ${nomeProduto} (${quantidade})${obs ? ' — ' + obs : ''}`.slice(0, 200), valor: valorPerda
     });
   }
-  alert('Descarte registrado.');
+  document.getElementById('emp-modal-perda').remove();
+  alert(`Perda registrada (${tipo}). Estoque de ${nomeProduto}: ${novaQtd}.`);
   empCarregarEstoque();
 }
 
@@ -3532,6 +3626,17 @@ async function empCarregarRelatorio(periodo){
       <h3>💸 Desperdício e economia</h3>
       ${totalDesperdicio > 0 ? `
         <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Total perdido com descarte (vencido, estragado, quebrado...) nesse período: <strong style="color:#a4402f;">${empFmt(totalDesperdicio)}</strong>${despesa > 0 ? ` — ${percentualDesperdicio.toFixed(1)}% de todas as despesas.` : ''} Reduzindo esse desperdício, dá pra economizar até esse valor.</div>
+        <div style="font-weight:700; font-size:0.85rem; margin:4px 0 6px;">Por tipo de perda</div>
+        ${(() => {
+          const porTipo = {};
+          desperdicios.forEach(l => { const t = empTipoDaPerda(l.descricao); porTipo[t] = (porTipo[t] || 0) + Number(l.valor); });
+          return Object.entries(porTipo).sort((a, b) => b[1] - a[1]).map(([t, v]) => {
+            const ic = (EMP_TIPOS_PERDA.find(x => x.id === t) || { ic: '❓' }).ic;
+            const pct = totalDesperdicio > 0 ? Math.round(v / totalDesperdicio * 100) : 0;
+            return `<div class="emp-item"><div class="emp-item-info"><div class="emp-item-nome">${ic} ${empEscapar(t)} <span style="font-weight:400; color:#999;">(${pct}%)</span></div></div><div class="emp-item-valor despesa">${empFmt(v)}</div></div>`;
+          }).join('');
+        })()}
+        <div style="font-weight:700; font-size:0.85rem; margin:12px 0 6px;">Maiores perdas</div>
         ${desperdiciosOrdenados.map(l => `<div class="emp-item"><div class="emp-item-info"><div class="emp-item-nome">${empEscapar(l.descricao || 'Descarte')}</div></div><div class="emp-item-valor despesa">${empFmt(l.valor)}</div></div>`).join('')}
       ` : '<div class="emp-vazio">Nenhum descarte registrado nesse período — usa o botão 🗑️ na aba Estoque quando precisar jogar algo fora.</div>'}
     </div>

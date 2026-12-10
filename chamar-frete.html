@@ -544,6 +544,7 @@ async function chamarUmEntregador(profissionalId){
     return;
   }
 
+  alert('📦 Chamado enviado!\n\n🔑 Seu código de confirmação vai aparecer no topo da conversa com o entregador, no Papo. Só passe o código pra ele quando receber o frete.');
   window.location.href = 'chat.html?empresa=' + profissionalId;
 }
 
@@ -562,7 +563,7 @@ async function chamarTodosEntregadores(jaConfirmado){
   }
 
   msgGeral.style.color = 'var(--verde-escuro)';
-  msgGeral.textContent = `✅ Chamado enviado pra ${enviados} entregador${enviados > 1 ? 'es' : ''}! Assim que alguém responder, a conversa aparece no seu Papo.`;
+  msgGeral.textContent = `✅ Chamado enviado pra ${enviados} entregador${enviados > 1 ? 'es' : ''}! Assim que alguém responder, a conversa aparece no seu Papo — e lá no topo dela fica o 🔑 código de confirmação, pra passar pro entregador só quando receber o frete.`;
 }
 
 initFrete();

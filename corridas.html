@@ -364,7 +364,7 @@ async function responderCorrida(corridaId, palavra){
 }
 
 async function confirmarEntregaFrete(corridaId){
-  const codigo = prompt('Digite o código de 4 dígitos que quem chamou o frete te passou.\n(Frete antigo, sem código? Deixe em branco e toque em OK.)');
+  const codigo = prompt('Digite o código de 4 dígitos de quem chamou o frete.\nEle aparece pra essa pessoa no Papo, na conversa com você (🔑 no topo da conversa) — peça pra ela abrir e te falar.\n(Frete antigo, sem código? Deixe em branco e toque em OK.)');
   if(codigo === null) return;
   const limpo = codigo.trim();
   await responderCorrida(corridaId, limpo || 'entreguei');

@@ -97,7 +97,7 @@
   <div class="abas-pedidos">
     <button type="button" class="ativa" data-status="" onclick="mudarAbaPedidos('', this)">Todos</button>
     <button type="button" data-status="aguardando_confirmacao" onclick="mudarAbaPedidos('aguardando_confirmacao', this)">🟡 Novos</button>
-    <button type="button" data-status="aceito,preparando" onclick="mudarAbaPedidos('aceito,preparando', this)">👨‍🍳 Em andamento</button>
+    <button type="button" data-status="aceito,preparando,pronto,saiu_entrega" onclick="mudarAbaPedidos('aceito,preparando,pronto,saiu_entrega', this)">👨‍🍳 Em andamento</button>
     <button type="button" data-status="pronto,saiu_entrega" onclick="mudarAbaPedidos('pronto,saiu_entrega', this)">🛵 Pronto/Entrega</button>
     <button type="button" data-status="concluido" onclick="mudarAbaPedidos('concluido', this)">✅ Concluídos</button>
   </div>
@@ -309,7 +309,23 @@ function mudarAbaPedidos(status, btn){
   renderPedidos();
 }
 
+// Quantos pedidos tem em cada aba — "(2)" do lado do nome, pra não achar
+// que um pedido sumiu quando ele só mudou de aba.
+function _atualizarContagemAbasPedidos(){
+  const empresaFiltro = (document.getElementById('filtro-empresa-pedidos') || {}).value;
+  const base = todosPedidos.filter(p => !empresaFiltro || p.profissional_id === empresaFiltro);
+  document.querySelectorAll('.abas-pedidos button').forEach(b => {
+    if(!b.dataset.rotulo) b.dataset.rotulo = b.textContent.trim();
+    const st = b.dataset.status;
+    if(!st){ b.textContent = b.dataset.rotulo; return; }
+    const lista = st.split(',');
+    const n = base.filter(p => lista.includes(p.status)).length;
+    b.textContent = b.dataset.rotulo + (n ? ' (' + n + ')' : '');
+  });
+}
+
 function renderPedidos(){
+  _atualizarContagemAbasPedidos();
   const empresaFiltro = document.getElementById('filtro-empresa-pedidos').value;
   const statusFiltro = abaStatusAtual ? abaStatusAtual.split(',') : null;
 

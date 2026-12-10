@@ -1200,8 +1200,13 @@ async function forgotPassword(){
 
 function toggleTrocarSenha(){
   const box = document.getElementById('trocar-senha-box');
-  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  const abrir = box.style.display === 'none';
+  box.style.display = abrir ? 'block' : 'none';
   document.getElementById('trocar-senha-msg').textContent = '';
+  if(abrir){
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => { try{ document.getElementById('nova-senha').focus(); }catch(e){} }, 350);
+  }
 }
 
 async function trocarSenha(){

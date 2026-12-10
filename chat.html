@@ -1804,8 +1804,17 @@ async function mostrarCodigoFreteConversa(conversaId){
   box.style.display = 'none';
   box.textContent = '';
   try{
-    const { data, error } = await supabaseClientChat.rpc('codigo_frete_da_conversa', { p_conversa: conversaId });
-    if(error || !data || conversaAtual !== conversaId) return;
+    let { data, error } = await supabaseClientChat.rpc('codigo_frete_da_conversa', { p_conversa: conversaId });
+    // Sem código pelo banco: pede ao servidor (que cria se a corrida não tiver)
+    if(error || !data){
+      try{
+        const { data: { session } } = await supabaseClientChat.auth.getSession();
+        const r = await fetch('/.netlify/functions/codigo-frete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session ? session.access_token : ''}` }, body: JSON.stringify({ conversaId }) });
+        const j = await r.json().catch(() => ({}));
+        data = j && j.codigo ? j.codigo : null;
+      }catch(e){ data = null; }
+    }
+    if(!data || conversaAtual !== conversaId) return;
     box.innerHTML = '🔑 Código de confirmação do seu frete: <span style="font-size:1.15rem; letter-spacing:2px;"></span><br><span style="font-weight:600; font-size:0.78rem;">Só passe esse código pro entregador quando receber a entrega.</span>';
     box.querySelector('span').textContent = data;
     box.style.display = 'block';
