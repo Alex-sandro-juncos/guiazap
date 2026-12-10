@@ -30,6 +30,20 @@
   .btn-voto.aprovado.ativo { background: #e8f5e9; border-color: #1a7a3c; color: #1a7a3c; }
   .btn-voto.nao-gostei.ativo { background: #fdeaea; border-color: #a4402f; color: #a4402f; }
   .btn-acao-video { background: none; border: none; font-size: 1.1rem; cursor: pointer; margin-left: auto; }
+  .btn-comentarios { border: none; background: #f3f0fa; color: #6b46c1; border-radius: 50px; padding: 7px 14px; font-size: 0.82rem; font-weight: 700; cursor: pointer; margin-top: 10px; }
+  .comentarios-video { border-top: 1px solid #eee; margin-top: 10px; padding-top: 10px; }
+  .coment { display: flex; gap: 8px; margin-bottom: 10px; }
+  .coment-avatar { width: 30px; height: 30px; border-radius: 50%; background: #6b46c1; color: #fff; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .coment-corpo { flex: 1; min-width: 0; }
+  .coment-bolha { background: #f5f5f7; border-radius: 12px; padding: 7px 10px; font-size: 0.85rem; color: #222; word-wrap: break-word; white-space: pre-wrap; }
+  .coment-nome { font-weight: 700; font-size: 0.78rem; color: #333; }
+  .coment-dono { font-size: 0.62rem; background: #e8f5e9; color: #1a7a3c; padding: 1px 6px; border-radius: 50px; margin-left: 4px; }
+  .coment-acoes { font-size: 0.72rem; color: #888; margin: 3px 0 0 6px; display: flex; gap: 12px; }
+  .coment-acoes button { background: none; border: none; color: #6b46c1; font-weight: 700; font-size: 0.72rem; cursor: pointer; padding: 0; }
+  .coment-respostas { margin-top: 8px; padding-left: 10px; border-left: 2px solid #e8e2f5; }
+  .coment-form { display: flex; gap: 6px; margin-top: 6px; }
+  .coment-form textarea { flex: 1; border: 1px solid #ddd; border-radius: 12px; padding: 8px 10px; font-size: 16px; font-family: inherit; resize: none; min-height: 40px; }
+  .coment-form button { border: none; background: #6b46c1; color: #fff; border-radius: 12px; padding: 0 14px; font-weight: 700; cursor: pointer; }
   .vazio-videos { text-align: center; padding: 50px 20px; color: #999; font-size: 0.85rem; }
 </style>
 </head>
@@ -75,6 +89,9 @@ let ordemAtualVideos = 'recentes';
 let usuarioAtualVideos = null;
 let meusVotosVideos = {};
 let jaContabilizouView = new Set();
+var comentariosPorVideo = {};   // video_id -> [comentários]
+var comentariosAbertos = new Set();
+var respondendoComentario = null; // id do comentário que está sendo respondido
 
 function escapeHtmlVideos(str){
   const d = document.createElement('div');
@@ -162,6 +179,7 @@ async function renderVideos(){
   }
 
   const contagens = await Promise.all(lista.map(v => contarVotos(v.id)));
+  await carregarComentariosVideos(lista.map(v => v.id));
 
   container.innerHTML = lista.map((v, i) => {
     const votoMeu = meusVotosVideos[v.id];
@@ -178,15 +196,131 @@ async function renderVideos(){
           <button type="button" class="btn-voto aprovado${votoMeu === 'aprovado' ? ' ativo' : ''}" onclick="votarVideo('${v.id}', 'aprovado')">+ Aprovado (${aprovados})</button>
           <button type="button" class="btn-voto nao-gostei${votoMeu === 'nao_gostei' ? ' ativo' : ''}" onclick="votarVideo('${v.id}', 'nao_gostei')">– Não gostei (${naoGostei})</button>
           <button type="button" class="btn-acao-video" onclick="compartilharVideoWhatsapp('${v.id}', '${escapeHtmlVideos(v.titulo).replace(/'/g,"\\'")}')" title="Compartilhar no WhatsApp">📤</button>
-          <button type="button" class="btn-acao-video" onclick="compartilharVideoNoChat('${v.id}', '${escapeHtmlVideos(v.titulo).replace(/'/g,"\\'")}')" title="Enviar no Papo do GuiaZap">💬</button>
+          <button type="button" class="btn-acao-video" onclick="compartilharVideoNoChat('${v.id}', '${escapeHtmlVideos(v.titulo).replace(/'/g,"\\'")}')" title="Enviar no Papo do GuiaZap">📨</button>
           ${souDono
             ? `<button type="button" class="btn-acao-video" onclick="excluirVideo('${v.id}')" title="Excluir meu vídeo">🗑</button>`
             : `<button type="button" class="btn-acao-video" onclick="denunciarVideo('${v.id}')" title="Denunciar">🚩</button>`}
         </div>
+        <button type="button" class="btn-comentarios" onclick="alternarComentarios('${v.id}')">💬 ${rotuloComentarios(v.id)}</button>
+        <div class="comentarios-video" id="coments-${v.id}" style="display:${comentariosAbertos.has(v.id) ? '' : 'none'};">${comentariosAbertos.has(v.id) ? htmlComentarios(v) : ''}</div>
       </div>
     </div>
   `;
   }).join('');
+}
+
+// ============ COMENTÁRIOS (com respostas dentro do comentário) ============
+async function carregarComentariosVideos(ids){
+  if(!ids.length) return;
+  const { data, error } = await supabaseClientVideos.from('videos_comentarios')
+    .select('id, video_id, user_id, parent_id, nome_autor, texto, created_at')
+    .in('video_id', ids).order('created_at', { ascending: true }).limit(2000);
+  if(error){ console.warn('comentários:', error.message); return; }
+  comentariosPorVideo = {};
+  (data || []).forEach(c => { (comentariosPorVideo[c.video_id] = comentariosPorVideo[c.video_id] || []).push(c); });
+}
+
+function rotuloComentarios(videoId){
+  const n = (comentariosPorVideo[videoId] || []).length;
+  if(comentariosAbertos.has(videoId)) return 'Fechar comentários';
+  return n ? `${n} comentário${n > 1 ? 's' : ''}` : 'Comentar';
+}
+
+function htmlUmComentario(c, v, ehResposta){
+  const souDono = usuarioAtualVideos && v.profissionais.user_id === usuarioAtualVideos.id;
+  const meu = usuarioAtualVideos && c.user_id === usuarioAtualVideos.id;
+  const doDonoDoVideo = c.user_id === v.profissionais.user_id;
+  const respostas = ehResposta ? [] : (comentariosPorVideo[v.id] || []).filter(r => r.parent_id === c.id);
+  const inicial = escapeHtmlVideos(String(c.nome_autor || '?').trim().charAt(0).toUpperCase() || '?');
+  return `<div class="coment" id="coment-${c.id}">
+    <div class="coment-avatar"${doDonoDoVideo ? ' style="background:#0f766e;"' : ''}>${inicial}</div>
+    <div class="coment-corpo">
+      <div class="coment-bolha"><div class="coment-nome">${escapeHtmlVideos(c.nome_autor || 'Usuário')}${doDonoDoVideo ? '<span class="coment-dono">dono do vídeo</span>' : ''}</div>${escapeHtmlVideos(c.texto)}</div>
+      <div class="coment-acoes">
+        <span>${tempoRelativoVideo(c.created_at)}</span>
+        <button type="button" onclick="responderComentario('${v.id}', '${ehResposta ? c.parent_id : c.id}', '${escapeHtmlVideos(c.nome_autor || '').replace(/'/g, '')}')">Responder</button>
+        ${meu || souDono ? `<button type="button" style="color:#a4402f;" onclick="apagarComentario('${v.id}', '${c.id}')">Apagar</button>` : ''}
+      </div>
+      ${respostas.length || respondendoComentario === c.id ? `<div class="coment-respostas">
+        ${respostas.map(r => htmlUmComentario(r, v, true)).join('')}
+        ${respondendoComentario === c.id ? htmlFormComentario(v.id, c.id) : ''}
+      </div>` : ''}
+    </div>
+  </div>`;
+}
+
+function htmlFormComentario(videoId, parentId){
+  if(!usuarioAtualVideos){
+    return `<div style="font-size:0.8rem; color:#888; margin-top:6px;">Pra comentar, <a href="index.html" style="color:#6b46c1; font-weight:700;">entra na sua conta</a>.</div>`;
+  }
+  const id = parentId ? 'resp-' + parentId : 'novo-' + videoId;
+  return `<div class="coment-form">
+    <textarea id="txt-${id}" maxlength="1000" rows="1" placeholder="${parentId ? 'Escreva sua resposta...' : 'Escreva um comentário...'}" oninput="this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,120)+'px';"></textarea>
+    <button type="button" onclick="enviarComentario('${videoId}', ${parentId ? `'${parentId}'` : 'null'}, this)">Enviar</button>
+  </div>`;
+}
+
+function htmlComentarios(v){
+  const todos = comentariosPorVideo[v.id] || [];
+  const principais = todos.filter(c => !c.parent_id);
+  return (principais.length ? principais.map(c => htmlUmComentario(c, v, false)).join('') : '<div style="font-size:0.8rem; color:#999; margin-bottom:6px;">Nenhum comentário ainda. Seja o primeiro!</div>')
+    + htmlFormComentario(v.id, null);
+}
+
+function redesenharComentarios(videoId){
+  const v = todosVideos.find(x => String(x.id) === String(videoId));
+  const caixa = document.getElementById('coments-' + videoId);
+  if(!v || !caixa) return;
+  const aberto = comentariosAbertos.has(videoId);
+  caixa.style.display = aberto ? '' : 'none';
+  caixa.innerHTML = aberto ? htmlComentarios(v) : '';
+  const btn = caixa.previousElementSibling;
+  if(btn && btn.classList.contains('btn-comentarios')) btn.textContent = '💬 ' + rotuloComentarios(videoId);
+}
+
+function alternarComentarios(videoId){
+  if(comentariosAbertos.has(videoId)) comentariosAbertos.delete(videoId); else comentariosAbertos.add(videoId);
+  respondendoComentario = null;
+  redesenharComentarios(videoId);
+}
+
+function responderComentario(videoId, parentId, nome){
+  if(!usuarioAtualVideos){ alert('Entra na sua conta (página inicial) pra responder.'); return; }
+  respondendoComentario = parentId;
+  redesenharComentarios(videoId);
+  const campo = document.getElementById('txt-resp-' + parentId);
+  if(campo){
+    if(nome) campo.value = '@' + nome + ' ';
+    campo.focus();
+    campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+async function enviarComentario(videoId, parentId, btn){
+  if(!usuarioAtualVideos){ alert('Entra na sua conta (página inicial) pra comentar.'); return; }
+  const campo = document.getElementById('txt-' + (parentId ? 'resp-' + parentId : 'novo-' + videoId));
+  const texto = (campo && campo.value || '').trim();
+  if(!texto){ if(campo) campo.focus(); return; }
+  btn.disabled = true; btn.textContent = '...';
+  const { data, error } = await supabaseClientVideos.from('videos_comentarios')
+    .insert({ video_id: videoId, parent_id: parentId, user_id: usuarioAtualVideos.id, texto })
+    .select('id, video_id, user_id, parent_id, nome_autor, texto, created_at').single();
+  btn.disabled = false; btn.textContent = 'Enviar';
+  if(error){
+    alert(/relation|does not exist|schema/i.test(error.message) ? 'Os comentários ainda não estão ligados (falta rodar o sql/videos-comentarios.sql no Supabase).' : 'Não deu pra comentar: ' + error.message);
+    return;
+  }
+  (comentariosPorVideo[videoId] = comentariosPorVideo[videoId] || []).push(data);
+  respondendoComentario = null;
+  redesenharComentarios(videoId);
+}
+
+async function apagarComentario(videoId, comentarioId){
+  if(!confirm('Apagar esse comentário? As respostas dele também somem.')) return;
+  const { error } = await supabaseClientVideos.from('videos_comentarios').delete().eq('id', comentarioId);
+  if(error){ alert('Não deu pra apagar: ' + error.message); return; }
+  comentariosPorVideo[videoId] = (comentariosPorVideo[videoId] || []).filter(c => c.id !== comentarioId && c.parent_id !== comentarioId);
+  redesenharComentarios(videoId);
 }
 
 async function contarVotos(videoId){

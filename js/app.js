@@ -636,6 +636,40 @@ function _nomeGrupoStoryIndex(grupo){
   return grupo.tipo === 'empresa' ? grupo.empresa.name : grupo.nome;
 }
 
+// Manda a novidade aberta pro lugar falado. Devolve false se não disse onde.
+function _compartilharStoryPorVozIndex(t, soOnde){
+  if(/^(cancelar|cancela|deixa|nao|nada)\b/.test(t)){ falarVozIndex('Ok, não compartilhei.'); return true; }
+  const slide = storyEmpresaAtual && storyEmpresaAtual.slidesFlat ? storyEmpresaAtual.slidesFlat[storySlideAtual] : null;
+  if(!slide){ falarVozIndex('Não achei a novidade aberta.'); return true; }
+  const link = slide.foto;
+  const texto = `Vi essa novidade de ${slide.nome} no GuiaZap!`;
+  const L = encodeURIComponent(link), T = encodeURIComponent(texto);
+  let url = null, fala = '';
+  if(/\b(whatsapp|whats|zap|wats|uats)\b/.test(t)){ url = `https://wa.me/?text=${T}%20${L}`; fala = 'Abrindo o WhatsApp pra você escolher pra quem mandar.'; }
+  else if(/\b(facebook|face)\b/.test(t)){ url = `https://www.facebook.com/sharer/sharer.php?u=${L}`; fala = 'Abrindo o Facebook.'; }
+  else if(/\b(telegram|telegran)\b/.test(t)){ url = `https://t.me/share/url?url=${L}&text=${T}`; fala = 'Abrindo o Telegram.'; }
+  else if(/\b(twitter|x)\b/.test(t)){ url = `https://twitter.com/intent/tweet?text=${T}&url=${L}`; fala = 'Abrindo o X.'; }
+  else if(/\b(papo|chat|guiazap|conversa)\b/.test(t)){
+    localStorage.setItem('retomarModoVozAoCarregar', '1');
+    if(typeof marcarRetomarModoVozDireto === 'function') marcarRetomarModoVozDireto();
+    falarVozIndex('Abrindo o Papo pra você escolher pra quem mandar.');
+    setTimeout(() => compartilharNoChat(link, '📸 ' + texto), 1200);
+    return true;
+  }
+  else if(/\b(copiar|copia|link)\b/.test(t)){
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(
+      () => falarVozIndex('Link copiado. É só colar onde quiser.'),
+      () => falarVozIndex('Não consegui copiar o link nesse celular.'));
+    return true;
+  }
+  if(!url) return false;
+  falarVozIndex(fala);
+  // Sem toque na tela o navegador bloqueia janela nova: abre na mesma aba
+  localStorage.setItem('retomarModoVozAoCarregar', '1');
+  setTimeout(() => { window.location.href = url; }, 900);
+  return true;
+}
+
 function _storyViewerAbertoIndex(){
   const v = document.getElementById('story-viewer');
   return !!(v && v.style.display !== 'none' && v.style.display !== '');
@@ -667,8 +701,8 @@ function _descreverSlideStoryVozIndex(){
   if(slide.produto_nome) fala += 'Produto: ' + slide.produto_nome + (slide.produto_preco ? ', ' + slide.produto_preco + ' reais' : '') + '. ';
   if(slide.texto) fala += slide.texto + '. ';
   if(!slide.produto_nome && !slide.texto) fala += 'Só a foto, sem texto. ';
-  if(_souDonoDoSlideStory(slide)) fala += 'Essa novidade é sua. Fala "próximo", "voltar", "excluir"' + (slide.produto_id ? ', "ver produto"' : '') + ', ou "fechar".';
-  else fala += 'Fala "próximo", "voltar", ' + (slide.tipo === 'pessoa' ? '"conversar"' : '"comprar"') + (slide.produto_id ? ', "ver produto"' : '') + ', ou "fechar".';
+  if(_souDonoDoSlideStory(slide)) fala += 'Essa novidade é sua. Fala "próximo", "voltar", "compartilhar", "excluir"' + (slide.produto_id ? ', "ver produto"' : '') + ', ou "fechar".';
+  else fala += 'Fala "próximo", "voltar", "compartilhar", ' + (slide.tipo === 'pessoa' ? '"conversar"' : '"comprar"') + (slide.produto_id ? ', "ver produto"' : '') + ', ou "fechar".';
   return fala;
 }
 
@@ -700,6 +734,17 @@ function tratarStoriesPorVozIndex(t){
       }
       _estadoStoriesVozIndex = null;
       if(/^nao\b|cancelar|deixa/.test(t)){ falarVozIndex('Ok, não excluí.'); return true; }
+    }
+    // Compartilhar (antes "compartilhar o produto" caía no "ver produto" e ia pra Vitrine)
+    const esperandoOnde = _estadoStoriesVozIndex && _estadoStoriesVozIndex.etapa === 'compartilhar';
+    if(esperandoOnde || /\b(compartilhar|compartilha|compartilhe|enviar|envia|manda|mandar|divulgar|repassar|encaminhar)\b/.test(t)){
+      if(esperandoOnde) _estadoStoriesVozIndex = null;
+      if(_compartilharStoryPorVozIndex(t, esperandoOnde)) return true;
+      if(esperandoOnde){ falarVozIndex('Não entendi onde. Fala "WhatsApp", "Papo", "Facebook", "Telegram" ou "copiar link". Ou "cancelar".'); _estadoStoriesVozIndex = { etapa: 'compartilhar' }; return true; }
+      clearTimeout(storyTimer);
+      _estadoStoriesVozIndex = { etapa: 'compartilhar' };
+      falarVozIndex('Compartilhar onde? WhatsApp, Papo, Facebook, Telegram, ou copiar o link?');
+      return true;
     }
     if(/\b(excluir|exclui|apagar|apaga|deletar|remover|tirar)\b/.test(t)){
       const slide = storyEmpresaAtual && storyEmpresaAtual.slidesFlat ? storyEmpresaAtual.slidesFlat[storySlideAtual] : null;

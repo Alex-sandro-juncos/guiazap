@@ -4026,9 +4026,7 @@ async function empPreencherSelectVincularFilial(){
     select.closest('.emp-linha').insertAdjacentElement('afterend', ajuda);
   }
   ajuda.style.display = candidatas.length ? 'none' : '';
-  ajuda.innerHTML = '💡 Pra ter uma filial aqui, ela precisa ser <b>outro cadastro de loja (pacote Vendas, ativo)</b> no mesmo login — cada filial com o próprio nome/CNPJ. '
-    + 'Cadastra a nova unidade em "Cadastrar minha empresa" (página inicial), logado nessa mesma conta, e ativa o pacote Vendas nela; depois ela aparece nessa lista. '
-    + 'Se for só pra separar unidades dentro desta mesma assinatura, use o botão <b>"+ Filial"</b> lá em cima (grátis).';
+  ajuda.innerHTML = '💡 Cada conta do GuiaZap tem <b>uma loja só</b> (o 2º cadastro só pode ser Corridas e Fretes). Pra separar unidades desta loja — outra cidade, outro ponto — use o botão <b>"+ Filial"</b> lá em cima: é grátis e fica tudo nesta mesma assinatura.';
 }
 
 function empPreencherFiltroRegiaoMatriz(){
@@ -4068,7 +4066,7 @@ function empAoEscolherFilialMatriz(sel){
     alert(`"${nome}" é um cadastro de entregador (faz corridas), não é uma loja — por isso não pode ser filial.`);
     return;
   }
-  alert(`"${nome}" ainda não é uma loja: está no pacote ${plano || 'sem pacote'}, e filial precisa ser um cadastro com pacote Vendas ativo (cada filial com assinatura própria).\n\nPra usar ele como filial: ativa o pacote Vendas nele (na página inicial, em Planos, entrando por esse cadastro). Depois ele aparece aqui pra vincular.\n\nSe só quer separar uma unidade dentro desta mesma loja, sem outra assinatura, usa o botão "+ Filial" lá em cima — é grátis.`);
+  alert(`"${nome}" não é uma loja Vendas, e cada conta tem uma loja só (o 2º cadastro só pode ser Corridas e Fretes).\n\nPra separar unidades desta loja, usa o botão "+ Filial" lá em cima — é grátis.`);
 }
 
 async function empVincularFilial(){

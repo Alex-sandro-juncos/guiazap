@@ -4896,6 +4896,9 @@ async function _processarComandoVozVitrineInterno(transcricao){
       entregarVozAoZeca(_pedidoZecaV, () => pararModoVozVitrine(), () => iniciarModoVozVitrine(false));
       return;
     }
+    // "editar pêssego em calda", "alterar o bolo", "mudar o preço do mel":
+    // edita o PRÓPRIO produto (antes virava uma busca na Vitrine inteira)
+    if(await tratarEditarMeuProdutoPorFalaV(transcricao)) return;
     // Respondendo à lista de opções parecidas ("todos", "o segundo"...)
     if(tratarRespostaOpcoesBuscaV(transcricao)) return;
     if(/(buscar|busca|procurar|pesquisar|pesquisa|achar)\s+(por|pela|com|com uma|pela)?\s*(foto|imagem|camera|câmera)|tirar (uma )?foto pra (buscar|procurar|pesquisar)|(foto|imagem) (pra|para) (buscar|procurar|pesquisar)/.test(_tV) && typeof destacarBotaoBuscaPorImagem === 'function'){
@@ -6231,6 +6234,35 @@ async function processarComandoDesativarSomenteVoz(transcricao){
 let _estadoEdicaoProdutoVoz = null;
 // formato: { etapa: 'buscar' | 'campo' | 'valor' | 'confirmar', produtoId, campo, valorNovo }
 
+async function tratarEditarMeuProdutoPorFalaV(transcricao){
+  const t = normalizarTextoV(transcricao).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = t.match(/^(?:eu )?(?:quero |queria |vou |pode )?(?:editar|edita|edite|alterar|altera|altere|mudar|muda|mude|modificar|modifica|corrigir|corrige|atualizar|atualiza)\s+(.+)$/);
+  if(!m) return false;
+  let resto = m[1];
+  if(/\b(carrinho|pedido|pin|cartao|cidade|endereco|senha|foto|fotos|imagem|figura)\b/.test(resto)) return false;
+  // "o preço do mel", "a categoria da batata": guarda qual campo foi falado
+  let campo = null;
+  const mc = resto.match(/^(?:o |a )?(preco|valor|nome|categoria|disponibilidade|estoque)\s+(?:do |da |de |dos |das )?(.+)$/);
+  if(mc){ campo = mc[1] === 'valor' ? 'preco' : mc[1]; resto = mc[2]; }
+  resto = resto.replace(/^(o |a |os |as |do |da |meu |minha |produto )+/, '').trim();
+  if(!resto || resto === 'produto') return false;
+  if(!currentUserV){ falarVozVitrine('Pra editar produto, entra na sua conta primeiro.'); return true; }
+  const meus = meusProdutosParaVoz();
+  if(!meus.length){ falarVozVitrine('Você não tem produtos cadastrados nessa conta pra editar.'); return true; }
+  _estadoEdicaoProdutoVoz = { etapa: 'buscar' };
+  await processarEtapaEdicaoProdutoVoz(resto);
+  // Já falou o campo junto: pula a pergunta "o que você quer mudar?"
+  if(campo && _estadoEdicaoProdutoVoz && _estadoEdicaoProdutoVoz.etapa === 'campo'){
+    const p = produtos.find(x => x.id === _estadoEdicaoProdutoVoz.produtoId);
+    if(p) _focarProdutoVozV && _focarProdutoVozV(p);
+    await processarEtapaEdicaoProdutoVoz(campo === 'preco' ? 'preço' : campo);
+  } else if(_estadoEdicaoProdutoVoz && _estadoEdicaoProdutoVoz.etapa === 'campo'){
+    const p = produtos.find(x => x.id === _estadoEdicaoProdutoVoz.produtoId);
+    if(p && typeof _focarProdutoVozV === 'function') _focarProdutoVozV(p);
+  }
+  return true;
+}
+
 function meusProdutosParaVoz(){
   if(!currentUserV) return [];
   return produtos.filter(p => p.profissionais && p.profissionais.user_id === currentUserV.id);
@@ -6258,7 +6290,9 @@ async function processarEtapaEdicaoProdutoVoz(transcricao){
       // "Bolo cenoura grande" (todas as palavras faladas estão no nome)
       const limpa = x => normalizarTextoV(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
       const palavras = limpa(transcricao).split(' ').filter(w => w.length > 1 && !/^(de|do|da|o|a|os|as|um|uma|e|com)$/.test(w));
-      if(palavras.length) encontrados = meus.filter(p => { const n = ' ' + limpa(p.nome) + ' '; return palavras.every(w => n.includes(w)); });
+      // plural/singular não atrapalha ("caldas" acha "Pêssego em calda")
+      const bate = (n, w) => n.includes(w) || (w.length > 3 && /s$/.test(w) && n.includes(w.slice(0, -1))) || (w.length > 3 && n.includes(' ' + w + 's'));
+      if(palavras.length) encontrados = meus.filter(p => { const n = ' ' + limpa(p.nome) + ' '; return palavras.filter(w => w !== 'em').every(w => bate(n, w)); });
     }
 
     if(encontrados.length === 0){

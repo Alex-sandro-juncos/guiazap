@@ -195,6 +195,12 @@ exports.handler = async function (event) {
       const plano = acao === 'add_pacote' ? String(body.plano || '') : (acao === 'add_pacote_vendas' ? 'vendas' : 'entregador');
       if (!PLANOS.includes(plano)) return { statusCode: 400, body: JSON.stringify({ error: 'pacote inválido' }) };
       if (atual.plano === plano) return { statusCode: 400, body: JSON.stringify({ error: 'esse cadastro já é desse pacote' }) };
+      // REGRA: a conta tem UM pacote de loja; só o Corridas e Fretes pode ser o 2º cadastro
+      const atuais = [atual, ...outros].filter(o => o.status_pagamento === 'ativo' || o.id === atual.id);
+      if (plano !== 'entregador' && atuais.some(o => o.plano !== 'entregador')) {
+        const loja = atuais.find(o => o.plano !== 'entregador');
+        return { statusCode: 400, body: JSON.stringify({ error: `a conta já tem loja em "${loja.name}" (${loja.plano}). Cada conta tem um pacote de loja só — pra mudar, use "Mudar p/" nesse cadastro.` }) };
+      }
       const existente = outros.find(o => o.plano === plano);
       if (existente) {
         if (existente.status_pagamento === 'ativo') return { statusCode: 400, body: JSON.stringify({ error: `a conta já tem esse pacote em "${existente.name}"` }) };
@@ -247,6 +253,22 @@ exports.handler = async function (event) {
 
     if ((acao === 'plano_completo' || acao === 'plano_basico' || acao === 'plano_premium' || acao === 'plano_vendas' || acao === 'plano_entregador') && tabela === 'profissionais') {
       const novoPlano = acao === 'plano_vendas' ? 'vendas' : acao === 'plano_entregador' ? 'entregador' : acao === 'plano_completo' ? 'completo' : acao === 'plano_premium' ? 'premium' : 'basico';
+      {
+        // REGRA: um pacote de loja por conta (+ Corridas e Fretes à parte)
+        const HH = { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` };
+        const ra = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${id}&select=id,user_id,plano`, { headers: HH });
+        const este = ra.ok ? (await ra.json())[0] : null;
+        if (este && este.user_id) {
+          const ro = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?user_id=eq.${este.user_id}&id=neq.${id}&status_pagamento=eq.ativo&select=name,plano`, { headers: HH });
+          const irmaos = ro.ok ? await ro.json() : [];
+          const choca = novoPlano === 'entregador' ? irmaos.find(o => o.plano === 'entregador') : irmaos.find(o => o.plano !== 'entregador');
+          if (choca) {
+            return { statusCode: 400, body: JSON.stringify({ error: novoPlano === 'entregador'
+              ? `a conta já tem Corridas e Fretes em "${choca.name}".`
+              : `a conta já tem loja em "${choca.name}" (${choca.plano}). Cada conta tem um pacote de loja só — mude o pacote nesse cadastro.` }) };
+          }
+        }
+      }
       // Mudança MANUAL de plano (você, pelo admin) nunca conta como "pago"
       // pro limite do Zeca — mesmo que dê o plano Vendas de graça pra
       // alguém (ex: campanha em Mangueirinha), o Zeca trata como nível
