@@ -129,13 +129,32 @@ exports.handler = async function (event) {
         return resp(400, { error: 'código não confere.' + (dica || ' Confere com o cliente (é o código do pedido de R$ ' + Number(ped.total || 0).toFixed(2).replace('.', ',') + ').') });
       }
 
-      // Código certo: conclui o pedido pelo mesmo caminho do robô do Papo
-      const rpc = await fetch(`${SUPABASE_URL}/rest/v1/rpc/guiazap_concluir_pedido_da_corrida`, { method: 'POST', headers, body: JSON.stringify({ p_corrida_id: corridaId }) });
-      if (!rpc.ok) {
-        console.error('concluir pedido (rpc)', await rpc.text());
-        return resp(500, { error: 'código certo, mas não consegui concluir o pedido (falta rodar o sql/robo-conclui-pedido.sql?)' });
+      // Código certo: conclui o pedido. 1º a função própria do entregador
+      // (sql/entregador-conclui-pedido.sql, já cria o repasse); se ela ainda
+      // não existir, tenta a do robô; por último, atualiza o pedido direto.
+      let concluiu = false, erroConcluir = '';
+      const r1 = await fetch(`${SUPABASE_URL}/rest/v1/rpc/guiazap_concluir_pedido_entregador`, { method: 'POST', headers, body: JSON.stringify({ p_pedido_id: ped.id, p_entregador_user: usuario.id }) });
+      if (r1.ok) {
+        const j1 = await r1.json().catch(() => ({}));
+        if (j1 && j1.ok) concluiu = true; else erroConcluir = (j1 && j1.erro) || 'erro';
+      } else {
+        erroConcluir = await r1.text();
+        console.error('concluir (entregador)', erroConcluir);
+        const r2 = await fetch(`${SUPABASE_URL}/rest/v1/rpc/guiazap_concluir_pedido_da_corrida`, { method: 'POST', headers, body: JSON.stringify({ p_corrida_id: corridaId }) });
+        if (r2.ok) concluiu = true;
+        else {
+          console.error('concluir (robô)', await r2.text());
+          const r3 = await fetch(`${SUPABASE_URL}/rest/v1/pedidos?id=eq.${ped.id}`, { method: 'PATCH', headers: Object.assign({ Prefer: 'return=representation' }, headers), body: JSON.stringify({ status: 'concluido', motoboy_user_id: usuario.id, updated_at: agora }) });
+          if (r3.ok && (await r3.json()).length) concluiu = true;
+          else erroConcluir = 'rode o sql/entregador-conclui-pedido.sql no Supabase';
+        }
       }
-      // Entregador do GuiaZap (não é motoboy da loja): o repasse do frete fica pra ele
+      if (!concluiu) {
+        let det = erroConcluir;
+        try { const j = JSON.parse(det); det = j.message || det; } catch (e) {}
+        return resp(500, { error: 'código certo, mas não consegui concluir o pedido (' + String(det).slice(0, 160) + ')' });
+      }
+      // Repasse do frete pro entregador (se a função usada não criou)
       if (Number(ped.taxa_entrega || 0) > 0) {
         const rr = await fetch(`${SUPABASE_URL}/rest/v1/repasses_motoboy?pedido_id=eq.${ped.id}&select=id`, { headers });
         const ja = rr.ok ? await rr.json() : [];
