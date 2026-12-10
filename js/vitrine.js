@@ -1252,6 +1252,50 @@ async function enviarMidiaExtraProduto(event, tipo){
   event.target.value = '';
 }
 
+// Gera fotos EXTRAS com IA: o mesmo produto de outro ângulo, em close e em
+// uso. Uma de cada vez (cada uma leva uns 20-30 s); dá pra apagar a que não
+// gostar na miniatura. Cada uma conta no limite diário de fotos com IA.
+async function gerarFotosExtrasComIA(){
+  const nome = document.getElementById('p-nome').value.trim();
+  const descricao = document.getElementById('p-descricao').value.trim();
+  const categoria = document.getElementById('p-categoria').value.trim();
+  const msg = document.getElementById('p-midia-extra-msg');
+  if(!nome){ msg.textContent = 'Preencha o nome do produto primeiro.'; msg.style.color = '#a4402f'; return; }
+  const angulos = [['lateral', 'outro ângulo'], ['detalhe', 'detalhe de perto'], ['uso', 'em uso']];
+  let feitas = 0;
+  for(let i = 0; i < angulos.length; i++){
+    const [angulo, rotulo] = angulos[i];
+    msg.style.color = '#6b46c1';
+    msg.textContent = `🎨 Gerando foto ${i + 1} de ${angulos.length} (${rotulo})… pode levar até 30 segundos cada.`;
+    try{
+      const { data: { session } } = await supabaseClientV.auth.getSession();
+      const resp = await fetch('/.netlify/functions/gerar-foto-produto-ia', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ nomeProduto: nome, descricaoProduto: descricao, categoria, profissionalId: document.getElementById('p-profissional').value, angulo })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if(!resp.ok || data.error || !data.fotoUrl){
+        msg.style.color = '#a4402f';
+        msg.textContent = `⚠️ ${data.error || 'Erro ao gerar a foto'}${feitas ? ` — ${feitas} foto${feitas > 1 ? 's' : ''} já entrou` : ''}.`;
+        break;
+      }
+      _midiasExtraProduto.push({ tipo: 'foto', url: data.fotoUrl });
+      feitas++;
+      renderMidiasExtraPreview();
+    }catch(e){
+      console.error(e);
+      msg.style.color = '#a4402f';
+      msg.textContent = '⚠️ Erro ao gerar a foto. Tenta de novo.';
+      break;
+    }
+  }
+  if(feitas === angulos.length){
+    msg.style.color = 'var(--verde-escuro)';
+    msg.textContent = `✓ ${feitas} fotos geradas! Confere nas miniaturas (dá pra apagar a que não gostar) e toca em Salvar.`;
+  }
+}
+
 // ---------- GALERIA DO PRODUTO EM TELA CHEIA ----------
 
 let _galeriaMidias = [];

@@ -57,6 +57,9 @@
   }
   .emp-card h3 { font-size: 0.95rem; margin: 0 0 10px; }
   .emp-linha { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .emp-campo-hora { flex: 1 1 120px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .emp-campo-hora span { font-size: 0.78rem; font-weight: 700; color: #555; }
+  .emp-campo-hora input { width: 100%; }
   .emp-linha select, .emp-linha input {
     flex: 1;
     min-width: 120px;
@@ -349,6 +352,15 @@
       </label>
       <div id="emp-caixa-perda-bloco" style="display:none; background:#fbf1ef; border:1px solid #ecd6d0; border-radius:12px; padding:10px; margin:0 0 10px;">
         <div class="emp-linha"><select id="emp-caixa-perda-tipo" aria-label="Tipo de perda"></select></div>
+        <div class="emp-linha">
+          <input type="text" id="emp-caixa-perda-qtd" placeholder="Quantidade (ex: 3)" inputmode="decimal" oninput="empCalcPerdaCaixa()">
+          <select id="emp-caixa-perda-un" aria-label="Unidade" onchange="empCalcPerdaCaixa()">
+            <option value="un">unidades</option><option value="kg">kg</option><option value="g">gramas</option><option value="L">litros</option>
+            <option value="cx">caixas</option><option value="pct">pacotes</option><option value="dz">dúzias</option><option value="sc">sacos</option>
+          </select>
+        </div>
+        <div class="emp-linha"><input type="text" id="emp-caixa-perda-preco" placeholder="Preço de cada (opcional — calcula o Valor)" inputmode="decimal" oninput="empCalcPerdaCaixa()"></div>
+        <div id="emp-caixa-perda-resumo" style="font-size:0.8rem; color:#7a2f22; margin-bottom:4px;"></div>
         <div style="font-size:0.76rem; color:#7a4a3f;">Entra como despesa "Desperdício/Perda" e aparece separada por tipo. Pra também tirar do estoque, use o 🗑️ do produto na aba Estoque.</div>
       </div>
       <label style="display:flex; align-items:center; gap:6px; font-size:0.8rem; color:#555; margin:-2px 0 8px;">
@@ -410,13 +422,39 @@
   <!-- CLIENTES -->
   <div id="emp-secao-clientes" style="display:none;">
     <div class="emp-card">
-      <h3>Novo cliente</h3>
+      <h3 id="emp-cliente-titulo">Novo cliente</h3>
+      <input type="hidden" id="emp-cliente-editando">
       <div class="emp-linha">
-        <input type="text" id="emp-cliente-nome" placeholder="Nome">
-        <input type="text" id="emp-cliente-telefone" placeholder="Telefone (opcional)">
+        <input type="text" id="emp-cliente-nome" placeholder="Nome completo *">
+        <input type="tel" id="emp-cliente-telefone" placeholder="Telefone / WhatsApp" inputmode="tel">
       </div>
+      <div class="emp-linha">
+        <input type="text" id="emp-cliente-cpf" placeholder="CPF (opcional)" inputmode="numeric">
+        <input type="date" id="emp-cliente-nascimento" aria-label="Data de nascimento" title="Data de nascimento">
+      </div>
+      <div class="emp-linha"><input type="text" id="emp-cliente-endereco" placeholder="Endereço (rua, número, bairro)"></div>
+      <div class="emp-linha">
+        <input type="email" id="emp-cliente-email" placeholder="E-mail (opcional)">
+        <input type="text" id="emp-cliente-referencia" placeholder="Referência (parente/vizinho e telefone)">
+      </div>
+      <div style="background:#f6f2fd; border:1px solid #e2d6f5; border-radius:12px; padding:10px; margin:4px 0 10px;">
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.88rem; font-weight:700; margin-bottom:8px;">
+          <input type="checkbox" id="emp-cliente-fiado" style="width:auto;" checked> 📒 Pode comprar na notinha (fiado)
+        </label>
+        <div class="emp-linha">
+          <input type="text" id="emp-cliente-limite" placeholder="Limite da notinha (R$) — vazio = sem limite" inputmode="decimal">
+          <input type="text" id="emp-cliente-dia" placeholder="Dia de acertar (1 a 31)" inputmode="numeric">
+        </div>
+        <div style="font-size:0.75rem; color:#666;">O PDV não deixa vender fiado acima do limite nem pra quem não está liberado.</div>
+      </div>
+      <div class="emp-linha"><input type="text" id="emp-cliente-obs" placeholder="Observações (ex: paga todo dia 10, prefere Pix)"></div>
       <button type="button" class="emp-btn full" id="emp-cliente-btn" onclick="empAdicionarCliente()">Cadastrar</button>
+      <button type="button" class="emp-btn secundario full" id="emp-cliente-cancelar" onclick="empLimparFormCliente()" style="display:none; margin-top:6px;">Cancelar edição</button>
     </div>
+    <div class="emp-linha" style="margin-top:4px;">
+      <input type="search" id="emp-cliente-busca" placeholder="🔍 Buscar cliente: nome, telefone ou CPF" oninput="empRenderClientes()" autocomplete="off">
+    </div>
+    <div id="emp-clientes-resumo"></div>
     <div id="emp-lista-clientes"></div>
   </div>
 
@@ -502,12 +540,12 @@
         <input type="date" id="emp-ponto-data">
       </div>
       <div class="emp-linha">
-        <input type="time" id="emp-ponto-entrada" placeholder="Entrada">
-        <input type="time" id="emp-ponto-saida-almoco" placeholder="Saída almoço">
+        <label class="emp-campo-hora" for="emp-ponto-entrada"><span>🟢 Entrada</span><input type="time" id="emp-ponto-entrada" aria-label="🟢 Entrada"></label>
+        <label class="emp-campo-hora" for="emp-ponto-saida-almoco"><span>🍽️ Saída almoço</span><input type="time" id="emp-ponto-saida-almoco" aria-label="🍽️ Saída almoço"></label>
       </div>
       <div class="emp-linha">
-        <input type="time" id="emp-ponto-volta-almoco" placeholder="Volta almoço">
-        <input type="time" id="emp-ponto-saida" placeholder="Saída">
+        <label class="emp-campo-hora" for="emp-ponto-volta-almoco"><span>↩️ Volta almoço</span><input type="time" id="emp-ponto-volta-almoco" aria-label="↩️ Volta almoço"></label>
+        <label class="emp-campo-hora" for="emp-ponto-saida"><span>🔴 Saída</span><input type="time" id="emp-ponto-saida" aria-label="🔴 Saída"></label>
       </div>
       <div class="emp-linha">
         <input type="text" id="emp-ponto-obs" placeholder="Observação (opcional — ex: atestado, folga)">
@@ -693,7 +731,7 @@
       <h3>🏢 Filiais com assinatura própria</h3>
       <div class="emp-vazio" style="padding:0 0 10px; text-align:left;">Diferente do botão "+ Filial" lá em cima (que é só uma etiqueta grátis pra organizar dados dentro desta MESMA assinatura), aqui é pra quando cada unidade virou um cadastro/CNPJ separado, com assinatura própria — mas você (dono) continua vendo tudo junto daqui, como se fosse a própria empresa. Só empresas que você mesmo já cadastrou nesse login podem virar filial.</div>
       <div class="emp-linha">
-        <select id="emp-matriz-select-vincular"><option value="">Escolher empresa pra vincular como filial...</option></select>
+        <select id="emp-matriz-select-vincular" onchange="empAoEscolherFilialMatriz(this)"><option value="">Escolher empresa pra vincular como filial...</option></select>
         <input type="text" id="emp-matriz-regiao-nova" placeholder="Região (opcional, ex: Sul, SP capital...)" style="max-width:200px;">
       </div>
       <button type="button" class="emp-btn full" onclick="empVincularFilial()">Vincular como filial desta matriz</button>
@@ -1228,7 +1266,7 @@ function empAlternarModoSimples(){
 function empCarregarAbaAtual(){
   if(empAbaAtual === 'caixa') empCarregarCaixa();
   if(empAbaAtual === 'pedidos') empCarregarPedidos();
-  if(empAbaAtual === 'clientes') empRenderClientes();
+  if(empAbaAtual === 'clientes'){ empRenderClientes(); empCarregarClientes().then(empRenderClientes); }
   if(empAbaAtual === 'fornecedores') empRenderFornecedores();
   if(empAbaAtual === 'compras') empCarregarCompras();
   if(empAbaAtual === 'equipe') empRenderEquipe();
@@ -1622,6 +1660,21 @@ async function empAnalisarFotosNota(){
   }
 }
 
+// Quantidade × preço de cada = Valor do lançamento
+function empCalcPerdaCaixa(){
+  const q = empParseValor(document.getElementById('emp-caixa-perda-qtd').value);
+  const p = empParseValor(document.getElementById('emp-caixa-perda-preco').value);
+  const un = document.getElementById('emp-caixa-perda-un').value;
+  const resumo = document.getElementById('emp-caixa-perda-resumo');
+  if(q && p){
+    const total = Math.round(q * p * 100) / 100;
+    document.getElementById('emp-caixa-valor').value = total.toFixed(2).replace('.', ',');
+    resumo.innerHTML = `${String(q).replace('.', ',')} ${un} × ${empFmt(p)} = <b>${empFmt(total)}</b> (já foi pro Valor)`;
+  } else {
+    resumo.textContent = q ? `${String(q).replace('.', ',')} ${un} — coloca o preço de cada pra calcular, ou o valor total no campo Valor.` : '';
+  }
+}
+
 function empAlternarPerdaCaixa(){
   const ligado = document.getElementById('emp-caixa-eh-perda').checked;
   document.getElementById('emp-caixa-perda-bloco').style.display = ligado ? '' : 'none';
@@ -1641,7 +1694,9 @@ async function empAdicionarCaixa(){
   if(ehPerda && descricao){
     tipo = 'despesa';
     categoria = 'Desperdício/Perda';
-    descricao = `Perda: ${document.getElementById('emp-caixa-perda-tipo').value} — ${descricao}`;
+    const qtdPerda = empParseValor(document.getElementById('emp-caixa-perda-qtd').value);
+    const unPerda = document.getElementById('emp-caixa-perda-un').value;
+    descricao = `Perda: ${document.getElementById('emp-caixa-perda-tipo').value} — ${descricao}${qtdPerda ? ' (' + String(qtdPerda).replace('.', ',') + ' ' + unPerda + ')' : ''}`;
   }
   const valor = empParseValor(document.getElementById('emp-caixa-valor').value);
   const impostoDet = empDadosImposto(valor);
@@ -1704,7 +1759,12 @@ async function empAdicionarCaixa(){
   document.getElementById('emp-caixa-valor').value = '';
   document.getElementById('emp-caixa-imposto').value = '';
   empLimparImposto();
-  if(document.getElementById('emp-caixa-eh-perda')){ document.getElementById('emp-caixa-eh-perda').checked = false; empAlternarPerdaCaixa(); }
+  if(document.getElementById('emp-caixa-eh-perda')){
+    document.getElementById('emp-caixa-eh-perda').checked = false;
+    ['emp-caixa-perda-qtd', 'emp-caixa-perda-preco'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('emp-caixa-perda-resumo').textContent = '';
+    empAlternarPerdaCaixa();
+  }
   document.getElementById('emp-caixa-retirada-socio').checked = false;
   document.getElementById('emp-caixa-pendente').checked = false;
   document.getElementById('emp-caixa-vencimento').value = '';
@@ -2063,22 +2123,103 @@ async function empCarregarClientes(){
   let query = supabaseClientEmp.from('empresa_clientes').select('*').eq('profissional_id', empEmpresaAtual).eq('ativo', true).order('nome');
   const { data } = await query;
   empClientes = data || [];
+  // O que cada cliente deve na notinha: contas a receber pendentes ligadas a ele
+  empNotinhaPorCliente = {};
+  try{
+    const { data: pend } = await supabaseClientEmp.from('empresa_caixa').select('id, cliente_id, valor, descricao, data, data_vencimento')
+      .eq('profissional_id', empEmpresaAtual).eq('tipo', 'receita').eq('status_pagamento', 'pendente').not('cliente_id', 'is', null).order('data', { ascending: true });
+    (pend || []).forEach(l => { (empNotinhaPorCliente[l.cliente_id] = empNotinhaPorCliente[l.cliente_id] || []).push(l); });
+  }catch(e){}
 }
+var empNotinhaPorCliente = {};
+var empClienteAberto = null;
+
+function empDevendo(id){ return (empNotinhaPorCliente[id] || []).reduce((s, l) => s + Number(l.valor), 0); }
 
 function empRenderClientes(){
   const container = document.getElementById('emp-lista-clientes');
-  const lista = empFilialAtual ? empClientes.filter(c => c.filial_id === empFilialAtual) : empClientes;
-  if(!lista.length){ container.innerHTML = '<div class="emp-vazio">Nenhum cliente cadastrado ainda.</div>'; return; }
-  container.innerHTML = lista.map(c => `<div class="emp-item">
-    <div class="emp-item-info">
-      <div class="emp-item-nome">${empEscapar(c.nome)}</div>
-      <div class="emp-item-meta">${c.telefone ? empEscapar(c.telefone) : 'sem telefone'}</div>
-    </div>
-    <button type="button" class="emp-item-apagar" onclick="empRemoverCliente('${c.id}')" title="Remover">🗑️</button>
-  </div>`).join('');
+  let lista = empFilialAtual ? empClientes.filter(c => c.filial_id === empFilialAtual) : empClientes;
+  const resumo = document.getElementById('emp-clientes-resumo');
+  const totalNotinha = lista.reduce((s, c) => s + empDevendo(c.id), 0);
+  const devedores = lista.filter(c => empDevendo(c.id) > 0).length;
+  if(resumo) resumo.innerHTML = totalNotinha > 0 ? `<div class="emp-card-total despesa" style="margin-bottom:8px;"><div class="emp-label">📒 A receber na notinha</div><div class="emp-valor">${empFmt(totalNotinha)}</div><div style="font-size:0.8rem; color:#666;">${devedores} cliente${devedores > 1 ? 's' : ''} devendo</div></div>` : '';
+  const termo = String((document.getElementById('emp-cliente-busca') || {}).value || '').trim().toLowerCase();
+  if(termo){
+    const dig = termo.replace(/\D/g, '');
+    lista = lista.filter(c => String(c.nome || '').toLowerCase().includes(termo) || (dig.length >= 3 && (String(c.telefone || '').replace(/\D/g, '').includes(dig) || String(c.cpf || '').replace(/\D/g, '').includes(dig))));
+  }
+  if(!lista.length){ container.innerHTML = `<div class="emp-vazio">${termo ? 'Nenhum cliente com "' + empEscapar(termo) + '".' : 'Nenhum cliente cadastrado ainda.'}</div>`; return; }
+  // Quem deve aparece primeiro
+  lista = lista.slice().sort((a, b) => empDevendo(b.id) - empDevendo(a.id) || String(a.nome).localeCompare(String(b.nome)));
+  const hoje = new Date();
+  container.innerHTML = lista.map(c => {
+    const deve = empDevendo(c.id);
+    const lim = c.limite_fiado != null ? Number(c.limite_fiado) : null;
+    const passou = lim != null && deve > lim;
+    const atrasado = c.dia_pagamento && deve > 0 && hoje.getDate() > Number(c.dia_pagamento);
+    const meta = [c.telefone ? empEscapar(c.telefone) : 'sem telefone', c.cpf ? 'CPF ' + empEscapar(c.cpf) : '', c.endereco ? '📍 ' + empEscapar(c.endereco) : ''].filter(Boolean).join(' · ');
+    const tagFiado = c.fiado_liberado === false ? '<span class="emp-tag alerta">🚫 notinha bloqueada</span>' :
+      `<span class="emp-tag">📒 ${deve > 0 ? 'deve ' + empFmt(deve) : 'em dia'}${lim != null ? ' · limite ' + empFmt(lim) : ''}${c.dia_pagamento ? ' · acerta dia ' + c.dia_pagamento : ''}</span>`;
+    const itens = empNotinhaPorCliente[c.id] || [];
+    const aberto = empClienteAberto === c.id;
+    return `<div class="emp-card" style="padding:12px; margin-bottom:8px; ${passou || atrasado ? 'border-left:3px solid #a4402f;' : ''}">
+      <div style="display:flex; gap:8px; align-items:flex-start;">
+        <div style="flex:1; min-width:0;">
+          <div class="emp-item-nome" style="white-space:normal;">${empEscapar(c.nome)}</div>
+          <div class="emp-item-meta" style="white-space:normal;">${meta}</div>
+          <div style="margin-top:4px;">${tagFiado}${passou ? ' <span class="emp-tag alerta">passou do limite</span>' : ''}${atrasado ? ' <span class="emp-tag alerta">atrasado</span>' : ''}</div>
+          ${c.observacoes ? `<div style="font-size:0.78rem; color:#777; margin-top:4px;">📝 ${empEscapar(c.observacoes)}</div>` : ''}
+        </div>
+        <div style="text-align:right; font-weight:800; color:${deve > 0 ? '#a4402f' : '#2e7d32'};">${empFmt(deve)}</div>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+        ${itens.length ? `<button type="button" class="emp-btn secundario" style="flex:1;" onclick="empClienteAberto = empClienteAberto === '${c.id}' ? null : '${c.id}'; empRenderClientes();">📒 ${aberto ? 'Fechar' : 'Ver notinha (' + itens.length + ')'}</button>` : ''}
+        ${deve > 0 && c.telefone ? `<button type="button" class="emp-btn secundario" style="flex:1;" onclick="empCobrarClienteWhats('${c.id}')">📲 Cobrar</button>` : ''}
+        <button type="button" class="emp-btn secundario" style="flex:1;" onclick="empEditarCliente('${c.id}')">✏️ Editar</button>
+        <button type="button" class="emp-item-apagar" onclick="empRemoverCliente('${c.id}')" title="Remover">🗑️</button>
+      </div>
+      ${aberto ? `<div style="margin-top:8px; border-top:1px solid #eee; padding-top:6px;">
+        ${itens.map(l => `<div style="display:flex; align-items:center; gap:8px; padding:6px 0; font-size:0.85rem; border-bottom:1px dashed #eee;">
+          <span style="flex:1;">${new Date(l.data + 'T12:00:00').toLocaleDateString('pt-BR')} · ${empEscapar(l.descricao || 'compra')}</span>
+          <b>${empFmt(l.valor)}</b>
+          <button type="button" class="emp-btn" style="padding:6px 8px; font-size:0.75rem;" onclick="empReceberNotinha('${l.id}')">✅ Recebi</button>
+        </div>`).join('')}
+        <button type="button" class="emp-btn full" style="margin-top:8px;" onclick="empReceberTudoCliente('${c.id}')">✅ Recebi tudo (${empFmt(deve)})</button>
+      </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function empReceberNotinha(lancId){
+  const { error } = await supabaseClientEmp.from('empresa_caixa').update({ status_pagamento: 'pago', data: new Date().toLocaleDateString('en-CA') }).eq('id', lancId);
+  if(error){ alert('Erro: ' + error.message); return; }
+  await empCarregarClientes();
+  empRenderClientes();
+}
+async function empReceberTudoCliente(clienteId){
+  const itens = empNotinhaPorCliente[clienteId] || [];
+  if(!itens.length) return;
+  const c = empClientes.find(x => x.id === clienteId) || {};
+  if(!confirm(`Marcar como recebido tudo que ${c.nome || 'o cliente'} deve (${empFmt(empDevendo(clienteId))})? Entra no caixa de hoje.`)) return;
+  const { error } = await supabaseClientEmp.from('empresa_caixa').update({ status_pagamento: 'pago', data: new Date().toLocaleDateString('en-CA') }).in('id', itens.map(l => l.id));
+  if(error){ alert('Erro: ' + error.message); return; }
+  empClienteAberto = null;
+  await empCarregarClientes();
+  empRenderClientes();
+}
+function empCobrarClienteWhats(clienteId){
+  const c = empClientes.find(x => x.id === clienteId);
+  if(!c || !c.telefone) return;
+  const loja = ((empEmpresas || []).find(e => e.id === empEmpresaAtual) || {}).name || '';
+  const itens = empNotinhaPorCliente[clienteId] || [];
+  const texto = `Olá ${String(c.nome).split(' ')[0]}! Tudo bem? Aqui é da ${loja}. Passando pra lembrar da sua notinha: ${empFmt(empDevendo(clienteId))} (${itens.length} compra${itens.length > 1 ? 's' : ''}).${c.dia_pagamento ? ' O combinado é acertar no dia ' + c.dia_pagamento + '.' : ''} Qualquer dúvida é só falar. Obrigado!`;
+  let fone = String(c.telefone).replace(/\D/g, '');
+  if(fone.length <= 11) fone = '55' + fone;
+  window.open(`https://wa.me/${fone}?text=${encodeURIComponent(texto)}`, '_blank');
 }
 
 async function empRemoverCliente(id){
+  if(empDevendo(id) > 0 && !confirm(`Esse cliente ainda deve ${empFmt(empDevendo(id))} na notinha. Remover mesmo assim? (A dívida continua em contas a receber.)`)) return;
   if(!confirm('Remover esse cliente?')) return;
   await supabaseClientEmp.from('empresa_clientes').update({ ativo: false }).eq('id', id);
   await empCarregarClientes();
@@ -2086,17 +2227,71 @@ async function empRemoverCliente(id){
   empPreencherSelectsCaixa();
 }
 
+function empEditarCliente(id){
+  const c = empClientes.find(x => x.id === id);
+  if(!c) return;
+  document.getElementById('emp-cliente-editando').value = id;
+  document.getElementById('emp-cliente-nome').value = c.nome || '';
+  document.getElementById('emp-cliente-telefone').value = c.telefone || '';
+  document.getElementById('emp-cliente-cpf').value = c.cpf || '';
+  document.getElementById('emp-cliente-nascimento').value = c.data_nascimento || '';
+  document.getElementById('emp-cliente-endereco').value = c.endereco || '';
+  document.getElementById('emp-cliente-email').value = c.email || '';
+  document.getElementById('emp-cliente-referencia').value = c.contato_referencia || '';
+  document.getElementById('emp-cliente-fiado').checked = c.fiado_liberado !== false;
+  document.getElementById('emp-cliente-limite').value = c.limite_fiado != null ? String(c.limite_fiado).replace('.', ',') : '';
+  document.getElementById('emp-cliente-dia').value = c.dia_pagamento || '';
+  document.getElementById('emp-cliente-obs').value = c.observacoes || '';
+  document.getElementById('emp-cliente-titulo').textContent = '✏️ Editando ' + c.nome;
+  document.getElementById('emp-cliente-btn').textContent = 'Salvar alterações';
+  document.getElementById('emp-cliente-cancelar').style.display = '';
+  document.getElementById('emp-cliente-titulo').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function empLimparFormCliente(){
+  ['emp-cliente-editando', 'emp-cliente-nome', 'emp-cliente-telefone', 'emp-cliente-cpf', 'emp-cliente-nascimento', 'emp-cliente-endereco', 'emp-cliente-email', 'emp-cliente-referencia', 'emp-cliente-limite', 'emp-cliente-dia', 'emp-cliente-obs'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+  document.getElementById('emp-cliente-fiado').checked = true;
+  document.getElementById('emp-cliente-titulo').textContent = 'Novo cliente';
+  document.getElementById('emp-cliente-btn').textContent = 'Cadastrar';
+  document.getElementById('emp-cliente-cancelar').style.display = 'none';
+}
+
 async function empAdicionarCliente(){
   const nome = document.getElementById('emp-cliente-nome').value.trim();
   const telefone = document.getElementById('emp-cliente-telefone').value.trim();
   if(!nome){ alert('Digita o nome.'); return; }
+  const cpf = document.getElementById('emp-cliente-cpf').value.replace(/\D/g, '');
+  if(cpf && cpf.length !== 11){ alert('CPF tem 11 números — confere.'); return; }
+  const dia = parseInt(document.getElementById('emp-cliente-dia').value, 10);
+  if(document.getElementById('emp-cliente-dia').value && !(dia >= 1 && dia <= 31)){ alert('Dia de acertar: de 1 a 31.'); return; }
+  const limite = empParseValor(document.getElementById('emp-cliente-limite').value);
+  const completo = {
+    nome, telefone: telefone || null,
+    cpf: cpf ? cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : null,
+    data_nascimento: document.getElementById('emp-cliente-nascimento').value || null,
+    endereco: document.getElementById('emp-cliente-endereco').value.trim() || null,
+    email: document.getElementById('emp-cliente-email').value.trim() || null,
+    contato_referencia: document.getElementById('emp-cliente-referencia').value.trim() || null,
+    fiado_liberado: document.getElementById('emp-cliente-fiado').checked,
+    limite_fiado: limite && limite > 0 ? limite : null,
+    dia_pagamento: dia >= 1 && dia <= 31 ? dia : null,
+    observacoes: document.getElementById('emp-cliente-obs').value.trim() || null
+  };
+  const editando = document.getElementById('emp-cliente-editando').value;
   const btn = document.getElementById('emp-cliente-btn');
-  btn.disabled = true; btn.textContent = 'Cadastrando...';
-  const { error } = await supabaseClientEmp.from('empresa_clientes').insert({ profissional_id: empEmpresaAtual, filial_id: empFilialAtual || null, nome, telefone: telefone || null });
-  btn.disabled = false; btn.textContent = 'Cadastrar';
-  if(error){ alert('Erro: ' + error.message); return; }
-  document.getElementById('emp-cliente-nome').value = '';
-  document.getElementById('emp-cliente-telefone').value = '';
+  btn.disabled = true; btn.textContent = 'Salvando...';
+  const salvar = corpo => editando
+    ? supabaseClientEmp.from('empresa_clientes').update(corpo).eq('id', editando)
+    : supabaseClientEmp.from('empresa_clientes').insert({ profissional_id: empEmpresaAtual, filial_id: empFilialAtual || null, ...corpo });
+  let { error } = await salvar(completo);
+  if(error && /column|schema/i.test(error.message)){
+    // Banco ainda sem os campos novos (falta o sql/clientes-notinha.sql): salva o básico
+    ({ error } = await salvar({ nome, telefone: telefone || null }));
+    if(!error) alert('Salvei só nome e telefone — pra guardar CPF, endereço, limite da notinha etc., rode o sql/clientes-notinha.sql no Supabase.');
+  }
+  btn.disabled = false;
+  if(error){ btn.textContent = editando ? 'Salvar alterações' : 'Cadastrar'; alert('Erro: ' + error.message); return; }
+  empLimparFormCliente();
   await empCarregarClientes();
   empRenderClientes();
   empPreencherSelectsCaixa();
@@ -2519,7 +2714,7 @@ async function empCarregarPontoRegistros(){
   if(!registros.length){ container.innerHTML = '<div class="emp-vazio">Nenhum registro ainda pra esse colaborador.</div>'; return; }
   container.innerHTML = registros.map(r => {
     const horas = empCalcularHorasPonto(r);
-    const horarios = [r.entrada, r.saida_almoco, r.volta_almoco, r.saida].filter(Boolean).map(h => h.slice(0,5)).join(' · ');
+    const horarios = [['Entrada', r.entrada], ['Saiu almoço', r.saida_almoco], ['Voltou', r.volta_almoco], ['Saída', r.saida]].filter(p => p[1]).map(p => p[0] + ' ' + p[1].slice(0,5)).join(' · ');
     return `<div class="emp-item">
       <div class="emp-item-info">
         <div class="emp-item-nome">${new Date(r.data + 'T00:00:00').toLocaleDateString('pt-BR')}</div>
@@ -3803,22 +3998,26 @@ function empRenderFiliaisVinculadas(){
 
 async function empPreencherSelectVincularFilial(){
   const jaVinculadas = new Set(empMatrizFiliais.map(f => f.id));
-  const candidatas = empEmpresas.filter(e => e.id !== empEmpresaAtual && !e.matriz_id && !jaVinculadas.has(e.id));
   const select = document.getElementById('emp-matriz-select-vincular');
-  // Outros cadastros do mesmo login que ainda NÃO são loja (Vendas ativo):
-  // aparecem na lista, mas bloqueados, pra ficar claro por que não dá.
-  let outros = [];
+  // Lê na hora do banco (não da lista de quando a página abriu): se o
+  // pacote de um cadastro mudou pra Vendas agora, já aparece liberado
+  let todos = null;
   try{
-    const { data } = await supabaseClientEmp.from('profissionais').select('id, name, plano, status_pagamento').eq('user_id', empUsuario.id);
-    const idsLoja = new Set(empEmpresas.map(e => e.id));
-    outros = (data || []).filter(p => !idsLoja.has(p.id));
+    const { data } = await supabaseClientEmp.from('profissionais').select('id, name, plano, status_pagamento, matriz_id, created_at, cat, regiao').eq('user_id', empUsuario.id);
+    todos = data;
   }catch(e){}
-  const nomePlano = p => p.plano === 'entregador' ? 'é cadastro de entregador' : (p.plano !== 'vendas' ? 'precisa do pacote Vendas' : 'assinatura ' + (p.status_pagamento || 'inativa'));
+  if(!todos) todos = empEmpresas.map(e => Object.assign({ status_pagamento: 'ativo' }, e));
+  // Loja nova que virou Vendas depois de abrir a página: entra na lista de lojas também
+  todos.filter(p => p.plano === 'vendas' && p.status_pagamento === 'ativo' && !empEmpresas.some(e => e.id === p.id)).forEach(p => empEmpresas.push(p));
+  const candidatas = todos.filter(p => p.id !== empEmpresaAtual && p.plano === 'vendas' && p.status_pagamento === 'ativo' && !p.matriz_id && !jaVinculadas.has(p.id));
+  const idsCand = new Set(candidatas.map(p => p.id));
+  const outros = todos.filter(p => p.id !== empEmpresaAtual && !idsCand.has(p.id) && !jaVinculadas.has(p.id));
+  const nomePlano = p => p.plano === 'entregador' ? 'é cadastro de entregador' : (p.plano !== 'vendas' ? 'precisa do pacote Vendas (está no ' + (p.plano || 'sem pacote') + ')' : p.status_pagamento !== 'ativo' ? 'Vendas, mas assinatura ' + (p.status_pagamento || 'inativa') : p.matriz_id ? 'já é filial de outra matriz' : '');
   select.innerHTML = (candidatas.length
       ? '<option value="">Escolher empresa pra vincular como filial...</option>'
       : '<option value="">Nenhuma outra loja nesse login ainda</option>')
     + candidatas.map(e => `<option value="${e.id}">${empEscapar(e.name)}</option>`).join('')
-    + outros.map(p => `<option value="" disabled>${empEscapar(p.name)} — ${nomePlano(p)}</option>`).join('');
+    + outros.map(p => `<option value="bloq:${p.id}" data-plano="${empEscapar(p.plano || '')}" data-status="${empEscapar(p.status_pagamento || '')}" data-filial="${p.matriz_id ? '1' : ''}" data-nome="${empEscapar(p.name)}">🔒 ${empEscapar(p.name)} — ${nomePlano(p)}</option>`).join('');
   let ajuda = document.getElementById('emp-matriz-ajuda-vazio');
   if(!ajuda){
     ajuda = document.createElement('div');
@@ -3849,9 +4048,32 @@ function empAoMudarModoMatriz(){
   document.getElementById('emp-matriz-checkboxes-linha').style.display = modo === 'selecionadas' ? 'flex' : 'none';
 }
 
+// Cadastro que ainda não pode ser filial: em vez de ficar cinza sem
+// explicação, explica o motivo e o que fazer quando a pessoa toca nele
+function empAoEscolherFilialMatriz(sel){
+  if(!String(sel.value).startsWith('bloq:')) return;
+  const op = sel.options[sel.selectedIndex];
+  const nome = op.dataset.nome || 'Esse cadastro';
+  const plano = op.dataset.plano;
+  sel.value = '';
+  if(plano === 'vendas' && op.dataset.filial){
+    alert(`"${nome}" já está vinculada como filial de outra matriz. Entra nessa matriz e desvincula (✂️) primeiro.`);
+    return;
+  }
+  if(plano === 'vendas'){
+    alert(`"${nome}" já está no pacote Vendas, mas a assinatura está "${op.dataset.status || 'inativa'}". Ativa ela (no admin, botão Ativar) e depois ela aparece liberada aqui.`);
+    return;
+  }
+  if(plano === 'entregador'){
+    alert(`"${nome}" é um cadastro de entregador (faz corridas), não é uma loja — por isso não pode ser filial.`);
+    return;
+  }
+  alert(`"${nome}" ainda não é uma loja: está no pacote ${plano || 'sem pacote'}, e filial precisa ser um cadastro com pacote Vendas ativo (cada filial com assinatura própria).\n\nPra usar ele como filial: ativa o pacote Vendas nele (na página inicial, em Planos, entrando por esse cadastro). Depois ele aparece aqui pra vincular.\n\nSe só quer separar uma unidade dentro desta mesma loja, sem outra assinatura, usa o botão "+ Filial" lá em cima — é grátis.`);
+}
+
 async function empVincularFilial(){
   const filialId = document.getElementById('emp-matriz-select-vincular').value;
-  if(!filialId){ alert('Escolhe uma empresa pra vincular.'); return; }
+  if(!filialId || filialId.startsWith('bloq:')){ alert('Escolhe uma empresa pra vincular.'); return; }
   const regiao = document.getElementById('emp-matriz-regiao-nova').value.trim() || null;
   if(!confirm('Vincular essa empresa como filial desta matriz? Ela continua com assinatura própria — isso só liga os relatórios pra você ver junto.')) return;
 

@@ -80,12 +80,20 @@ exports.handler = async function (event) {
       return { statusCode: 405, body: JSON.stringify({ error: 'method not allowed' }) };
     }
 
-    const { nomeProduto, descricaoProduto, categoria, profissionalId } = JSON.parse(event.body || '{}');
+    const { nomeProduto, descricaoProduto, categoria, profissionalId, angulo } = JSON.parse(event.body || '{}');
+    // Fotos extras (galeria): o mesmo produto visto de outro jeito
+    const ANGULOS = {
+      lateral: 'visto de outro ângulo (de lado, em três quartos), mostrando o formato e o volume',
+      detalhe: 'close bem de perto mostrando os detalhes, a textura e o acabamento',
+      uso: 'em uso ou num ambiente real e bonito onde ele costuma ser usado/servido, ainda como foto de catálogo',
+      embalagem: 'mostrando a embalagem ou a porção completa, de cima (vista superior)'
+    };
+    const anguloTxt = angulo && ANGULOS[angulo] ? ANGULOS[angulo] : '';
     if (!nomeProduto) {
       return { statusCode: 400, body: JSON.stringify({ error: 'nomeProduto é obrigatório' }) };
     }
 
-    const chave = normalizarChaveFoto(nomeProduto, categoria, descricaoProduto);
+    const chave = normalizarChaveFoto(nomeProduto, categoria, descricaoProduto) + (anguloTxt ? '|' + angulo : '');
     const urlCache = await buscarFotoCache(chave);
     if (urlCache) {
       // Reaproveitou foto pronta: não gasta OpenAI.
@@ -137,7 +145,9 @@ exports.handler = async function (event) {
     const SUPABASE_URL = process.env.SUPABASE_URL;
     const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    const prompt = `Fotografia profissional de produto para catálogo/cardápio, estilo comercial realista: "${nomeProduto}"${categoria ? `, categoria: ${categoria}` : ''}${descricaoProduto ? `. Detalhes: ${descricaoProduto}` : ''}. Fundo branco ou neutro liso, iluminação de estúdio, foco nítido no produto, sem texto, sem marca d'água, sem pessoas.`;
+    const prompt = anguloTxt
+      ? `Fotografia profissional de produto, estilo comercial realista: "${nomeProduto}"${categoria ? `, categoria: ${categoria}` : ''}${descricaoProduto ? `. Detalhes: ${descricaoProduto}` : ''}. Desta vez ${anguloTxt}. Iluminação bonita, foco nítido, sem texto, sem marca d'água, sem rostos de pessoas.`
+      : `Fotografia profissional de produto para catálogo/cardápio, estilo comercial realista: "${nomeProduto}"${categoria ? `, categoria: ${categoria}` : ''}${descricaoProduto ? `. Detalhes: ${descricaoProduto}` : ''}. Fundo branco ou neutro liso, iluminação de estúdio, foco nítido no produto, sem texto, sem marca d'água, sem pessoas.`;
 
     const respGeracao = await fetch('https://api.openai.com/v1/images/generations', {
       method: 'POST',

@@ -261,8 +261,15 @@ exports.handler = async function (event) {
         },
         body: JSON.stringify({ plano: novoPlano, zeca_plano_pago: false })
       });
-      if (!resp.ok) return { statusCode: 500, body: JSON.stringify({ error: 'erro ao mudar plano' }) };
-      return { statusCode: 200, body: JSON.stringify({ sucesso: true }) };
+      if (!resp.ok) return { statusCode: 500, body: JSON.stringify({ error: 'erro ao mudar plano: ' + (await resp.text()).slice(0, 200) }) };
+      // Confere se o banco gravou mesmo (um gatilho pode desfazer sem dar erro)
+      const rConf = await fetch(`${SUPABASE_URL}/rest/v1/profissionais?id=eq.${id}&select=plano,status_pagamento`, { headers: { apikey: SUPABASE_SERVICE_ROLE_KEY, Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` } });
+      const conf = rConf.ok ? (await rConf.json())[0] : null;
+      if (conf && conf.plano !== novoPlano) {
+        return { statusCode: 500, body: JSON.stringify({ error: `o banco não aceitou a troca — o cadastro continua no plano "${conf.plano}".` }) };
+      }
+      const aviso = conf && conf.status_pagamento !== 'ativo' ? ` Atenção: a assinatura dele está "${conf.status_pagamento}" — aperte Ativar pra liberar.` : '';
+      return { statusCode: 200, body: JSON.stringify({ sucesso: true, mensagem: 'Plano trocado para ' + novoPlano + '.' + aviso }) };
     }
 
     if (acao === 'confirmar_whatsapp_verificacao' && tabela === 'profissionais') {

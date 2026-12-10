@@ -232,6 +232,25 @@
       falar('Vou apertar "' + nomeBotao + '". Tem certeza? Fala "sim" ou "não".');
       return;
     }
+    // Botão de criar/salvar com o formulário dele todo em branco (ex: "criar
+    // vendedor externo" sem o nome): em vez de apertar e dar erro, pergunta
+    // os campos por voz e aperta no fim
+    if(!jaConfirmado && !guiado && el.tagName.toLowerCase() !== 'a' && PALAVRAS_BOTAO_SALVAR.test(rotulo || rotuloDe(el))){
+      const quadro = el.closest('form, .emp-card, .lar-card, .agro-card, .fin-card, .card, [class*="card"]');
+      if(quadro){
+        const texto = Array.from(quadro.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]):not([type="date"]), textarea'))
+          .filter(c => visivel(c) && !c.readOnly && !ehCampoDeBusca(c));
+        if(texto.length && texto.every(c => !String(c.value || '').trim())){
+          const todos = Array.from(quadro.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"]), select, textarea'))
+            .filter(c => visivel(c) && !c.readOnly && !ehCampoDeBusca(c));
+          guiado = { campos: todos, i: 0, botao: el, bloco: quadro, preenchidos: [] };
+          const abertura = 'Pra ' + nomeLimpo(rotulo || rotuloDe(el)).toLowerCase() + ' preciso de ' + (todos.length === 1 ? 'uma informação' : 'algumas informações') + '. Pode falar "cancelar" quando quiser.';
+          falar(abertura);
+          setTimeout(() => { if(guiado) perguntarCampoGuiado(); }, Math.max(3000, abertura.length * 60));
+          return;
+        }
+      }
+    }
     destacar(el);
     confirmouAgora = Date.now();
     // Link pra outra página: o modo voz continua ligado na próxima
@@ -430,6 +449,15 @@
     // "editar a oferta da batata", "mudar a oferta do bolo", "alterar oferta X"
     const mEd = t.match(/^(?:editar|edita|edite|mudar|muda|alterar|altera|ajustar|ajusta|trocar|troca)\s+(?:a |o )?(?:oferta|promocao)\s+(?:do |da |de |dos |das )?(.+)$/);
     if(mEd) return editarDetalhesPorNome(mEd[1].trim());
+    // "colocar o pepino em conserva em oferta por 10 reais por 5 dias",
+    // "oferta do bolo a 15 reais", "pepino em oferta", "quero pôr em promoção a batata"
+    const pedido = entenderPedidoOferta(t);
+    if(pedido){
+      if(pedido.preco != null || pedido.dias != null || pedido.unidades != null) return aplicarOfertaFalada(pedido);
+      const cx = acharCaixinhaPorNome(pedido.nome);
+      if(cx && cx.checked) return editarDetalhesPorNome(pedido.nome);
+      t = 'marcar ' + pedido.nome;
+    }
     let m = t.match(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+(?:o |a |os |as |do |da )?(.+)$/);
     let marcar, nome;
     if(m){ marcar = !/^des/.test(m[1]); nome = m[2]; }
@@ -479,6 +507,90 @@
         falar((marcar ? 'Marquei ' : 'Desmarquei ') + nomeFalado + '.');
       }
     }, 500);
+    return true;
+  }
+
+  // Número falado: "10", "9 90" (o 9,90 sem vírgula), "nove e noventa", "quinze reais"
+  function numeroFalado(txt){
+    const d = String(txt || '').trim().replace(/\b(reais|real|conto|contos|pila)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    let m = d.match(/^(\d+)(?: (\d{1,2}))?(?: centavos?)?$/);
+    if(m) return Number(m[1]) + (m[2] ? Number(m[2].padEnd(2, '0')) / 100 : 0);
+    m = d.match(/^(\d+) e (\d{1,2})(?: centavos?)?$/);
+    if(m) return Number(m[1]) + Number(m[2].padEnd(2, '0')) / 100;
+    return numeroPorExtenso(txt);
+  }
+
+  // Entende um pedido de oferta falado. Devolve { nome, preco, dias, unidades } ou null.
+  function entenderPedidoOferta(t){
+    if(!/\b(oferta|promocao)\b/.test(t)) return null;
+    if(/^(tirar|tira|tire|remover|remove|cancelar|cancela)\b/.test(t)) return null;
+    let resto = ' ' + t + ' ';
+    let preco = null, dias = null, unidades = null;
+    // unidades: "10 unidades", "so 5 unidades", "limite de 20"
+    resto = resto.replace(/\s(?:com |so |somente |apenas |limite de )?(\d+|[a-z]+(?: e [a-z]+)?) (?:unidades?|pecas?|itens?)\b/, (x, n) => { const v = numeroFalado(n); if(v != null){ unidades = Math.round(v); return ' '; } return x; });
+    // dias: "por 5 dias", "durante uma semana", "por 2 semanas"
+    resto = resto.replace(/\s(?:por|durante|valendo|pra|para)\s+(\d+|[a-z]+(?: e [a-z]+)?)\s+(dias?|semanas?)\b/, (x, n, u) => { const v = numeroFalado(n.replace(/^uma?$/, 'um')); if(v != null){ dias = Math.round(v * (/semana/.test(u) ? 7 : 1)); return ' '; } return x; });
+    resto = resto.replace(/\s(?:por|durante)\s+uma semana\b/, () => { dias = 7; return ' '; });
+    // preço: "por 10 reais", "a 9 90", "de 12 reais", "custando 8", "por nove e noventa"
+    // (pega a ÚLTIMA preposição: "caldo de cana de 6 reais" → 6)
+    resto = resto.replace(/^(.*)\s(?:por|a|de|pra|para|custando|valor|preco)\s+((?:r )?(?:\d+(?: \d{1,2})?|[a-z]+(?: e [a-z]+){0,3}))\s*(?:reais|real|conto|contos|pila)?\s*(?:centavos?)?\s*$/, (x, antes, n) => {
+      const limpo = n.replace(/^r /, '').trim();
+      if(!/\d|\b(um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|meio)\b/.test(limpo)) return x;
+      const v = numeroFalado(limpo);
+      if(v != null && v > 0){ preco = v; return antes + ' '; }
+      return x;
+    });
+    let nome = resto
+      .replace(/\b(eu |quero |queria |vamos |pode |por favor|agora )/g, ' ')
+      .replace(/\b(colocar|coloca|coloque|coloquei|por|poe|ponha|ponhar|pois|bota|botar|boto|fazer|faz|faca|criar|cria|lancar|lanca|deixar|deixa|ativar|ativa)\b/g, ' ')
+      .replace(/\b(em|na|de|uma|numa)\s+(oferta|promocao)\b/g, ' ')
+      .replace(/\b(oferta|promocao)\s+(do|da|de|dos|das|pro|pra|para o|para a|no|na)\b/g, ' ')
+      .replace(/\b(oferta|promocao)\b/g, ' ')
+      .replace(/^\s*(o|a|os|as|do|da|no|na)\s+/, ' ')
+      .replace(/\s+/g, ' ').trim()
+      .replace(/^(o|a|os|as|do|da|no|na) /, '').trim();
+    if(!nome || nome.length < 2) return null;
+    if(!acharCaixinhaPorNome(nome)) return null;
+    return { nome, preco, dias, unidades };
+  }
+
+  // Marca o produto (se precisar), preenche preço/dias/unidades e salva, sem perguntar campo por campo
+  function aplicarOfertaFalada(p){
+    const caixa = acharCaixinhaPorNome(p.nome);
+    if(!caixa) return false;
+    const nomeFalado = (caixa.dataset && caixa.dataset.nome) || nomeLimpo(rotuloDe(caixa));
+    destacar(caixa);
+    try{ caixa.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(e){}
+    const preencherESalvar = () => {
+      const det = caixa.id ? document.querySelector('[data-voz-detalhes-de="' + caixa.id + '"]') : null;
+      if(!det){ falar('Coloquei ' + nomeFalado + ' em oferta, mas essa tela não tem campo de preço da oferta.'); return; }
+      det.style.display = '';
+      const campos = Array.from(det.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"])'));
+      const achar = re => campos.find(c => re.test((c.placeholder || '') + ' ' + (c.id || '')));
+      const cPreco = achar(/pre[cç]o/i), cDias = achar(/dias/i), cUnid = achar(/unid/i);
+      if(p.preco != null && cPreco) preencher(cPreco, String(p.preco.toFixed(2)).replace('.', ','));
+      if(p.dias != null && cDias) preencher(cDias, String(p.dias));
+      if(p.unidades != null && cUnid) preencher(cUnid, String(p.unidades));
+      const botao = Array.from(det.querySelectorAll('button')).find(b => PALAVRAS_BOTAO_SALVAR.test(rotuloDe(b)));
+      if(!botao){ falar('Preenchi a oferta de ' + nomeFalado + '. Agora fala "salvar oferta".'); return; }
+      const antes = ultimaFalaEm;
+      try{ botao.click(); } catch(e){}
+      setTimeout(() => {
+        if(ultimaFalaEm > antes) return; // a página já avisou algum erro (ex: preço maior que o normal)
+        const partes = [];
+        if(p.preco != null) partes.push('por ' + String(p.preco.toFixed(2)).replace('.', ',').replace(',00', '') + ' reais');
+        if(p.dias != null) partes.push('por ' + p.dias + (p.dias === 1 ? ' dia' : ' dias'));
+        if(p.unidades != null) partes.push('limite de ' + p.unidades + ' unidades');
+        falar('Pronto, ' + nomeFalado + ' em oferta ' + partes.join(', ') + '.');
+      }, 1500);
+    };
+    if(!caixa.checked){
+      window.__ofertaMarcadaPorVozGZ = Date.now();
+      caixa.click();
+      setTimeout(preencherESalvar, 900);
+    } else {
+      preencherESalvar();
+    }
     return true;
   }
 
@@ -672,7 +784,7 @@
     // No meio de um preenchimento, "marcar X" / "desmarcar X" / "editar a
     // oferta do X" é comando novo, não resposta do campo — antes ficava
     // preso no preenchimento anterior e o "marcar Mel" não fazia nada
-    if(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+\S/.test(t) || /^(editar|edita|mudar|muda|alterar|altera|ajustar|ajusta)\s+(a |o )?(oferta|promocao)\b/.test(t)){
+    if(/^(marcar|marca|marque|desmarcar|desmarca|desmarque)\s+\S/.test(t) || /^(editar|edita|mudar|muda|alterar|altera|ajustar|ajusta)\s+(a |o )?(oferta|promocao)\b/.test(t) || (/\b(oferta|promocao)\b/.test(t) && !guiado.esperandoSalvar && entenderPedidoOferta(t))){
       const antes = guiado;
       guiado = null;
       if(tratarMarcarPorNome(t)) return;

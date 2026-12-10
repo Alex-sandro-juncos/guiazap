@@ -256,6 +256,23 @@ exports.handler = async function (event) {
       if (formaPagamento === 'fiado' && !clienteId) {
         return { statusCode: 400, body: JSON.stringify({ error: 'Fiado/promissória precisa de um cliente vinculado.' }) };
       }
+      // Notinha: respeita o cadastro do cliente (bloqueado / limite)
+      if (formaPagamento === 'fiado') {
+        const rc = await fetch(`${SUPABASE_URL}/rest/v1/empresa_clientes?id=eq.${clienteId}&profissional_id=eq.${profissionalId}&select=*`, { headers });
+        const cli = rc.ok ? (await rc.json())[0] : null;
+        if (!cli) return { statusCode: 400, body: JSON.stringify({ error: 'Cliente não encontrado nesta loja.' }) };
+        if (cli.fiado_liberado === false) {
+          return { statusCode: 400, body: JSON.stringify({ error: `${cli.nome} não está liberado pra comprar na notinha.` }) };
+        }
+        if (cli.limite_fiado != null) {
+          const rp = await fetch(`${SUPABASE_URL}/rest/v1/empresa_caixa?cliente_id=eq.${clienteId}&tipo=eq.receita&status_pagamento=eq.pendente&select=valor`, { headers });
+          const deve = (rp.ok ? await rp.json() : []).reduce((s, l) => s + Number(l.valor || 0), 0);
+          if (deve + valorTotal > Number(cli.limite_fiado) + 0.009) {
+            const fmt = v => 'R$ ' + Number(v).toFixed(2).replace('.', ',');
+            return { statusCode: 400, body: JSON.stringify({ error: `Passa do limite da notinha de ${cli.nome}: deve ${fmt(deve)}, limite ${fmt(cli.limite_fiado)}, essa compra ${fmt(valorTotal)}. Receba uma parte antes ou aumente o limite no cadastro.` }) };
+          }
+        }
+      }
       const statusPagamento = formaPagamento === 'fiado' ? 'pendente' : 'pago';
 
       const rotuloPagamento = {
